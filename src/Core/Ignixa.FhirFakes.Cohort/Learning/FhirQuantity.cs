@@ -8,12 +8,13 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
 /// <summary>
 /// Reads the numeric value and unit of an observation's quantities, and how the catalogued value and unit faults show in
-/// them (<see cref="Messiness.FaultKind"/>): a sentinel is the authored placeholder number <see cref="LeafFaults.Sentinel"/>,
+/// them (<see cref="DataQuality.FaultKind"/>): a sentinel is the authored placeholder number <see cref="LeafFaults.Sentinel"/>,
 /// float noise is a number written with <see cref="NoiseDigits"/> or more significant digits (a short decimal one binary
 /// step off, which no instrument reports), and a unit is keyed by its UCUM code when it carries a known one.
 /// </summary>

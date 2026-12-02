@@ -3,7 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-namespace Ignixa.FhirFakes.Cohort.Messiness;
+namespace Ignixa.FhirFakes.DataQuality;
 
 /// <summary>
 /// The spellings <see cref="FaultKind.UnitVariant"/> writes in place of a UCUM unit: authored case and spelling variants
@@ -11,7 +11,7 @@ namespace Ignixa.FhirFakes.Cohort.Messiness;
 /// all-upper and all-lower case forms. Every variant is non-empty and differs from its unit; a unit with no variant (one
 /// without letters that is not authored) cannot carry the fault.
 /// </summary>
-internal static class UnitVariants
+public static class UnitVariants
 {
     private static readonly string[] GramsPerDeciliter = ["G/DL", "g/dl", "gm/dL"];
     private static readonly string[] MilligramsPerDeciliter = ["MG/DL", "mg/dl"];

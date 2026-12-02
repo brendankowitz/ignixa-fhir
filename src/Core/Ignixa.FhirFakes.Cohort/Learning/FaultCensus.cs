@@ -13,6 +13,7 @@ using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.DataQuality;
 using Ignixa.FhirFakes.Determinism;
 using Ignixa.FhirFakes.Terminology;
 

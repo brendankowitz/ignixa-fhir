@@ -5,6 +5,7 @@
 
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.DataQuality;
 using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
@@ -88,7 +89,7 @@ internal sealed record CohortShapes(
     private const string EdObservationIdentifierSystemKey = "edObservationIdentifierSystem";
 
     /// <summary>
-    /// The canonical of the run's local code system, which <see cref="Messiness.FaultKind.CodeSystemFallback"/> writes codes
+    /// The canonical of the run's local code system, which <see cref="DataQuality.FaultKind.CodeSystemFallback"/> writes codes
     /// in. Optional: a model must define it only while it can inject that fault.
     /// </summary>
     public const string LocalCodeSystemKey = "localCodeSystem";

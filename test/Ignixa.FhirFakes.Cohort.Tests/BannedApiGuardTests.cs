@@ -22,6 +22,7 @@ public class BannedApiGuardTests
         Path.Combine("src", "Core", "Ignixa.FhirFakes.Cohort"),
         Path.Combine("src", "Core", "Ignixa.FhirFakes", "Determinism"),
         Path.Combine("src", "Core", "Ignixa.FhirFakes", "Terminology"),
+        Path.Combine("src", "Core", "Ignixa.FhirFakes", "DataQuality"),
     ];
 
     private static readonly string CalibrationRun = Path.Combine("Operations", "CalibrationRun.cs");

@@ -7,6 +7,7 @@ using System.Text;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Engine;

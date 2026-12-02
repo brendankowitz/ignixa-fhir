@@ -10,6 +10,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
@@ -70,23 +71,6 @@ public class MessinessContextTests
     }
 
     [Fact]
-    public void GivenRate0_05_WhenDecidedOver100k_ThenWithinBinomialBounds()
-    {
-        // Arrange
-        const int Trials = 100_000;
-        const double Rate = 0.05;
-        MessinessContext context = Context(Seed, """{"faults":{"MissingUnit":{"LabObservation":0.05}}}""");
-
-        // Act
-        int faulted = Keys(Trials).Count(key => context.Decide(Lab, key, FaultKind.MissingUnit));
-
-        // Assert
-        double mean = Trials * Rate;
-        double bound = 5 * Math.Sqrt(Trials * Rate * (1 - Rate));
-        Math.Abs(faulted - mean).ShouldBeLessThan(bound);
-    }
-
-    [Fact]
     public void GivenRateAndScale_WhenDecidedOver100k_ThenRateIsTheirProduct()
     {
         // Arrange
@@ -123,21 +107,6 @@ public class MessinessContextTests
     }
 
     [Fact]
-    public void GivenOtherSeed_WhenDecided_ThenDecisionsDiffer()
-    {
-        // Arrange
-        const string Messiness = """{"faults":{"UnitVariant":{"LabObservation":0.5}}}""";
-        MessinessContext first = Context(Seed, Messiness);
-        MessinessContext second = Context(Seed + 1, Messiness);
-
-        // Act
-        int differing = Keys(10_000).Count(key => first.Decide(Lab, key, FaultKind.UnitVariant) != second.Decide(Lab, key, FaultKind.UnitVariant));
-
-        // Assert: independent fair coins differ about half the time.
-        differing.ShouldBeInRange(4_500, 5_500);
-    }
-
-    [Fact]
     public void GivenOtherFaultsAndKindsRated_WhenDecided_ThenDecisionUnchanged()
     {
         // Arrange
@@ -171,31 +140,6 @@ public class MessinessContextTests
     }
 
     [Fact]
-    public void GivenHigherRate_WhenDecided_ThenFaultedSetGrowsMonotonically()
-    {
-        // Arrange
-        MessinessContext low = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.1}}}""");
-        MessinessContext high = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.3}}}""");
-
-        // Act / Assert
-        Keys(10_000).ShouldAllBe(key => !low.Decide(Lab, key, FaultKind.UnitVariant) || high.Decide(Lab, key, FaultKind.UnitVariant));
-    }
-
-    [Fact]
-    public void GivenTwoFaultsOnSameResources_WhenDecided_ThenIndependent()
-    {
-        // Arrange
-        const int Trials = 100_000;
-        MessinessContext context = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.5},"MissingUnit":{"LabObservation":0.5}}}""");
-
-        // Act
-        int both = Keys(Trials).Count(key => context.Decide(Lab, key, FaultKind.UnitVariant) && context.Decide(Lab, key, FaultKind.MissingUnit));
-
-        // Assert
-        Math.Abs(both - (Trials * 0.25)).ShouldBeLessThan(5 * Math.Sqrt(Trials * 0.25 * 0.75));
-    }
-
-    [Fact]
     public void GivenFaultThatDoesNotApplyToKind_WhenDecided_ThenThrows()
     {
         // Arrange
@@ -203,21 +147,6 @@ public class MessinessContextTests
 
         // Act / Assert
         Should.Throw<ArgumentException>(() => context.Decide(ResourceKind.Patient, 1, FaultKind.UnitVariant)).Message.ShouldContain("Patient");
-    }
-
-    [Fact]
-    public void GivenUniform_WhenSampled_ThenUsesFull53Bits()
-    {
-        // Arrange
-        const double TwoTo53 = 9007199254740992.0;
-        MessinessContext context = Context(Seed, """{"faults":{}}""");
-
-        // Act
-        ulong[] scaled = [.. Keys(4_096).Select(key => context.Uniform(key, FaultKind.FloatNoise) * TwoTo53).Select(value => (ulong)value)];
-
-        // Assert: every value is an integer multiple of 2^-53 below 1, and the lowest of the 53 bits varies.
-        Keys(4_096).Select(key => context.Uniform(key, FaultKind.FloatNoise)).ShouldAllBe(u => u >= 0 && u < 1 && u * TwoTo53 == Math.Floor(u * TwoTo53));
-        scaled.Count(value => (value & 1) == 1).ShouldBeInRange(1_800, 2_300);
     }
 
     [Fact]
@@ -260,48 +189,31 @@ public class MessinessContextTests
     }
 
     [Fact]
-    public void GivenCount_WhenChosen_ThenInRangeUniformAndIndependentOfRates()
+    public void GivenDifferentRates_WhenChosenOrDrawn_ThenUnchanged()
     {
         // Arrange
-        MessinessContext low = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.1}}}""");
-        MessinessContext high = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.9}}}""");
-        ulong[] keys = Keys(30_000);
+        MessinessContext low = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.1},"DuplicateIdentifier":{"LabObservation":0.1}}}""");
+        MessinessContext high = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.9},"DuplicateIdentifier":{"LabObservation":0.9}}}""");
+        ulong[] keys = Keys(1_000);
 
-        // Act
-        int[] choices = [.. keys.Select(key => low.Choose(key, FaultKind.UnitVariant, 3))];
-
-        // Assert
-        keys.Select(key => high.Choose(key, FaultKind.UnitVariant, 3)).ShouldBe(choices);
-        choices.ShouldAllBe(choice => choice >= 0 && choice < 3);
-        for (int choice = 0; choice < 3; choice++)
-        {
-            choices.Count(c => c == choice).ShouldBeInRange(9_500, 10_500);
-        }
-
-        Should.Throw<ArgumentOutOfRangeException>(() => low.Choose(keys[0], FaultKind.UnitVariant, 0));
+        // Act / Assert
+        keys.ShouldAllBe(key => low.Choose(key, FaultKind.UnitVariant, 3) == high.Choose(key, FaultKind.UnitVariant, 3));
+        keys.ShouldAllBe(key => low.Draw(key, FaultKind.DuplicateIdentifier) == high.Draw(key, FaultKind.DuplicateIdentifier));
     }
 
     [Fact]
-    public void GivenKeys_WhenDrawn_ThenUniformInUnitIntervalAndIndependentOfRatesAndOfOtherFaults()
+    public void GivenSameSeed_WhenDecidedChosenAndDrawn_ThenEqualsFaultDecisions()
     {
         // Arrange
-        MessinessContext low = Context(Seed, """{"faults":{"DuplicateIdentifier":{"LabObservation":0.1}}}""");
-        MessinessContext high = Context(Seed, """{"faults":{"DuplicateIdentifier":{"LabObservation":0.9}}}""");
-        ulong[] keys = Keys(40_000);
+        MessinessContext context = Context(Seed, """{"faults":{"UnitVariant":{"LabObservation":0.3}}}""");
+        var decisions = new FaultDecisions(Seed);
 
-        // Act
-        double[] draws = [.. keys.Select(key => low.Draw(key, FaultKind.DuplicateIdentifier))];
-
-        // Assert: four equal bins hold 10,000 ± 5 standard deviations each.
-        keys.Select(key => high.Draw(key, FaultKind.DuplicateIdentifier)).ShouldBe(draws);
-        draws.ShouldAllBe(draw => draw >= 0 && draw < 1);
-        for (int bin = 0; bin < 4; bin++)
-        {
-            draws.Count(draw => (int)(draw * 4) == bin).ShouldBeInRange(9_570, 10_430);
-        }
-
-        keys.Count(key => low.Draw(key, FaultKind.ExactDuplicate) == low.Draw(key, FaultKind.DuplicateIdentifier)).ShouldBe(0);
-        Context(Seed + 1, """{"faults":{}}""").Draw(keys[0], FaultKind.DuplicateIdentifier).ShouldNotBe(draws[0]);
+        // Act / Assert
+        Keys(1_000).ShouldAllBe(key =>
+            context.Decide(Lab, key, FaultKind.UnitVariant) == decisions.Decide(key, FaultKind.UnitVariant, 0.3)
+            && context.Choose(key, FaultKind.UnitVariant, 3) == decisions.Choose(key, FaultKind.UnitVariant, 3)
+            && context.Draw(key, FaultKind.UnitVariant) == decisions.Draw(key, FaultKind.UnitVariant));
+        MessinessContext.ResourceKey(Lab, 7, "0:12").ShouldBe(FaultDecisions.ResourceKey((uint)Lab, 7, "0:12"));
     }
 
     private static ulong[] Keys(int count) => [.. Enumerable.Range(0, count).Select(i => MessinessContext.ResourceKey(Lab, i / 100, $"0:{i % 100}"))];

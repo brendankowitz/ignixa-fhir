@@ -10,6 +10,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Operations;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 using static Ignixa.FhirFakes.Cohort.Cli.Tests.Running.RunHarness;
 

@@ -13,6 +13,7 @@ using Ignixa.FhirFakes.Cohort.Operations;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Model;

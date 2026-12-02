@@ -3,12 +3,12 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-namespace Ignixa.FhirFakes.Cohort.Messiness;
+namespace Ignixa.FhirFakes.DataQuality;
 
 /// <summary>
-/// The closed catalogue of faults a cohort can carry: each is a kind of messiness observed in real acute-care data, and
-/// nothing outside this list is ever injected. Values are frozen (they feed fault decisions); see
-/// <see cref="FaultCatalogue"/> for the kinds each applies to and its evidence.
+/// The closed catalogue of data-quality faults: each is a kind of messiness observed in real acute-care data, and
+/// nothing outside this list is ever injected. Values are frozen (they feed <see cref="FaultDecisions"/>). The cohort
+/// engine (<c>Ignixa.FhirFakes.Cohort</c>) applies every kind.
 /// </summary>
 public enum FaultKind
 {
