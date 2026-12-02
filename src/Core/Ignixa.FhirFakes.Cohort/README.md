@@ -1,6 +1,6 @@
 # Ignixa.FhirFakes.Cohort
 
-Ignixa.FhirFakes.Cohort generates deterministic synthetic FHIR R4 `acute-care` cohorts. It is a companion to Ignixa.FhirFakes (which builds individual resources) with its own engine and no dependency on it: the same engine version, model, seed and options always produce the same NDJSON bytes, on any machine and in any shard layout. The library is pure (no file, network or blob I/O); the `ignixa-cohort` CLI (`Ignixa.FhirFakes.Cohort.Cli`) drives runs and writes output.
+Ignixa.FhirFakes.Cohort generates deterministic synthetic FHIR R4 `acute-care` cohorts. It builds on Ignixa.FhirFakes (which builds individual resources), taking its deterministic primitives, US Core terminology and data-quality fault vocabulary, and adds a byte-level engine for scale: the same engine version, model, seed and options always produce the same NDJSON bytes, on any machine and in any shard layout. The library is pure (no file, network or blob I/O); the `ignixa-cohort` CLI (`Ignixa.FhirFakes.Cohort.Cli`) drives runs and writes output.
 
 > **Alpha:** this package is experimental. Its API, model format and generated output may change between releases without notice.
 

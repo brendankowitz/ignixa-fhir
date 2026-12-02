@@ -1,0 +1,193 @@
+# ADR 2612: A deterministic foundation in Ignixa Fakes
+
+## Status
+
+Proposed
+
+## Date
+
+2026-12-02
+
+## Context
+
+`Ignixa.FhirFakes` (stable, ADR 2606) generates fake FHIR data with Bogus. The cohort generator
+(`Ignixa.FhirFakes.Cohort`, alpha, [ADR 2611](./adr-2611-deterministic-cohort-generation.md)) was first built as a
+separate engine with no dependency on it, because Fakes could not reproduce its own output. That produced duplication
+and workarounds in our own codebase:
+
+- **Fakes was not reproducible.** Seeding was opt-in and stream-based (one Bogus `Randomizer` per builder), and outside
+  `PatientBuilder.WithSeed` and `EdgeCasePipeline` most paths ignored the seed: `Random.Shared` in the vital-sign
+  correlation engine, probabilistic branches, population and lifecycle generation; unseeded `new Faker()` and
+  `new Random()` in scenario states; `Guid.NewGuid()` ids in 17 builders, 15 scenario states, the bundle composer and the
+  appointment enricher; and wall-clock reads (`DateTime.UtcNow`) for `meta.lastUpdated`, scenario start times, ages and
+  birth years. A seeded `ScenarioBuilder` or workflow did not give identical output twice.
+- **Determinism primitives existed only in the cohort library**: a stable hash, a counter-based random generator, UUID
+  v8 id derivation and platform-independent math kernels.
+- **Reference data was authored twice.** US Core race and ethnicity URLs, OMB categories, marital status, BCP 47
+  languages and code-system URIs lived in the cohort's demographics provider and emitters as well as in Fakes' profile
+  and code catalogs. Fakes wrote US Core race and ethnicity as text only, without the `ombCategory` coding US Core
+  defines.
+- **Two fault systems.** Fakes' `EdgeCases` mutates resources for parser and validator robustness; the cohort's
+  messiness injects realistic, rated data-quality faults. Their purposes differ, but the cohort's fault kinds and
+  stateless decisions were not available to Fakes users.
+- **Throughput.** The cohort keeps its byte emitters on the hot path; Fakes' object-graph builders were never measured
+  against them (see Evidence).
+
+## Options
+
+### Where the shared foundation lives
+
+1. **New public namespaces in stable `Ignixa.FhirFakes` (chosen).** The alpha cohort library may depend on a stable
+   package (ADR 2606 §4); no new package to classify.
+2. **A new stable core package** both reference. Cleaner layering, but a new package must ship as stable on day one for
+   Fakes to reference it, with no usage history.
+
+### Fakes determinism
+
+1. **Opt-in options with today's defaults.** Non-breaking; callers who do not opt in keep random, wall-clock output.
+2. **Deterministic by default, scoped (chosen).** No wall clock anywhere (a fixed reference instant, injectable);
+   graph generators (scenarios, population, lifecycle, workflows, CLI) default to seed 0 and derive ids from it;
+   standalone builders keep unique ids and values unless seeded, so independent builds never collide. Breaking.
+3. **Deterministic by default everywhere**, standalone builders included. Breaking, and two unseeded builds of the same
+   builder would collide.
+
+### Fault systems
+
+1. **One vocabulary, two appliers (chosen).** The data-quality fault kinds and their stateless decision move into Fakes;
+   Fakes gains an opt-in single-resource applier; the cohort keeps its byte-path applier, rates and ledger. `EdgeCases`
+   stays the robustness family.
+2. **Share only the decision primitive** and document the layering.
+3. **Merge into one engine.** Would change `EdgeCases` semantics, a stable API.
+
+## Decision
+
+Build the foundation into `Ignixa.FhirFakes` and rebase the cohort library on it. Owner decisions: placement option 1,
+determinism option 2 (breaking, scoped), fault option 1, plus the US Core and API-tracking improvements below.
+
+### Shared, frozen primitives (`Ignixa.FhirFakes.Determinism`)
+
+`StableHash`, `KeyedRandom` with `DrawKey(Seed, Entity, Stream, Scope, Slot)`, `DeterministicIds` (UUID v8 from seed,
+domain, discriminator, scope and local key), `DeterministicMath` (`Exp`, `Log`, `Erf`, normal CDF and quantile) and
+`WeightedChoice<T>`, moved verbatim from the cohort library. Values are frozen: a change to any output is a breaking
+change, pinned by known-answer vectors and a bit-pattern golden of the math kernels. The cohort keeps only its two id
+domains (`ResourceIds`).
+
+### Shared terminology (`Ignixa.FhirFakes.Terminology`)
+
+`CodeSystems`, `UsCoreUrls`, `UsCoreDemographics` (OMB race and ethnicity categories, birth sex mapping, HL7 v3 marital
+status, BCP 47 languages and weight tables, each citing its public source) and `WeightedCode`. `FhirCode.Systems`
+aliases `CodeSystems`. The cohort's demographics provider, catalog systems, patient emitter templates (encoded once from
+the constants) and fault census read them. Model data (lab values and reference intervals) stays in the cohort model,
+where `learn` can fit it.
+
+### Reproducible generation by default (`Ignixa.FhirFakes.Generation`)
+
+- `FakeClock.Reference` (fixed at 2025-01-01T00:00:00Z) is the default `TimeProvider` behind every timestamp, including
+  `meta.lastUpdated`, ages, birth years and scenario start dates; `FakeClock.At(instant)` anchors elsewhere and
+  `TimeProvider.System` restores wall-clock time.
+- `FakeGenerationOptions(Seed = 0, Clock)` drives `ScenarioBuilder`, `ScenarioCatalog.Invoke`, `PopulationGenerator`
+  (patient *i* depends only on `(seed, i)`), `PatientLifecycleGenerator` and workflow packs; the CLI exposes `--seed` and
+  `--reference-time`.
+- Inside a scenario each state draws Bogus `Randomizer`s and ids from streams keyed by `(seed, scope path, purpose,
+  counter)`. The path starts with the scenario's name (a population patient's index for population lifecycles), then
+  the state key: its `StateId`, or its type, name and code plus an occurrence index; sub-scenarios, chosen branches and
+  lifecycle events nest further. Ids are hashed from the whole key, so distinct scenarios and patients under one seed
+  get distinct ids, and adding or changing one state changes no other state's values.
+- Standalone builders and the unseeded schema faker keep unique ids and values (one internal `UnseededEntropy` holds
+  every unseeded source), with timestamps from their clock.
+- `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(`, `Guid.NewGuid`, wall-clock reads,
+  unseeded `new Faker()`/`new Randomizer()` outside `UnseededEntropy`; the cohort's banned-API guard also scans
+  `Determinism`, `Terminology` and `DataQuality`.
+
+### One fault vocabulary, two appliers (`Ignixa.FhirFakes.DataQuality`)
+
+`FaultKind` (the 15 data-quality faults, frozen numbers), `FaultDecisions` (the stateless keyed decision, choice and draw
+with the cohort's frozen hash domains), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
+single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). The
+cohort keeps its byte-path applier, catalogue, rates and ledger. `EdgeCases` is unchanged and stays the robustness
+family: hostile values for parsers, against realistic mess at a rate.
+
+### Stronger US Core output and API tracking
+
+- The US Core profile writes an `ombCategory` coding before the required `text` when race or ethnicity maps to an OMB
+  category, adds the birth sex extension, and draws a marital status (adults) and preferred language through
+  `IPatientProfile.ApplyElements`, a default (no-op) interface method called last so earlier seeded draws do not shift.
+- Lab code documentation cites common adult reference intervals, names LOINC 2339-0 as blood glucose and adds
+  `GlucoseSerumOrPlasma` (2345-7).
+- `Microsoft.CodeAnalysis.PublicApiAnalyzers` tracks the Fakes public API: `PublicAPI.Shipped.txt` is the API before
+  this change and `PublicAPI.Unshipped.txt` the additions; no public symbol was removed.
+
+## Compatibility (ADR 2606)
+
+Fakes stays stable and references no pre-release package; the alpha cohort library references stable Fakes, which ADR
+2606 §4 allows. Every API change is additive, but defaults change, which is breaking for callers that relied on them:
+
+| Change | Was | Now | To keep the old behaviour |
+|---|---|---|---|
+| Unseeded scenarios, populations, lifecycles, workflows, CLI `scenario`/`population`/`workflow` | New data and ids per run | Seed 0: identical data and ids | Pass a distinct seed per run |
+| Timestamps (`meta.lastUpdated`, ages, start dates) | Wall clock | `FakeClock.Reference` | Pass `TimeProvider.System` |
+| `WorkflowScenarioOptions.Clock` default | `TimeProvider.System` | `FakeClock.Reference` | Set `Clock = TimeProvider.System` |
+| US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |
+| Seeded scenarios | Patient seeded with the scenario seed | Patient seeded from the state's own stream | None; the same seed still reproduces |
+| CLI output names | Random GUID suffix | Seed or content-derived bundle id | None |
+
+The repository releases every package at one version, so a major version bump is the owner's release decision; this
+branch records the break here and in the documentation and does not bump the version. In-repo callers that relied on
+distinct unseeded output were migrated: the end-to-end fixtures (`E2ETestBase`, `ChainingScenario`,
+`PatientCompartmentScenario`) now take a per-run seed from `ScenarioSeeds`, because they write by id into a shared
+server.
+
+## Evidence
+
+### Throughput: builders against byte emitters
+
+`FakesBuilderBenchmarks` (new) beside the cohort's `CohortEmitBenchmarks` and `CohortEngineBenchmarks`: BenchmarkDotNet
+0.15.8, .NET 10.0.15, Release, one thread, AMD EPYC 9V74 in a Hyper-V VM (8 cores, 16 logical). Fakes output is
+serialized to compact NDJSON into a reused buffer; MB is 10^6 bytes.
+
+| Workload | Per operation | Mean | Throughput per core | Allocated per op |
+|---|---|---:|---:|---:|
+| Cohort chart emitter | 10,000 observations, 8,643,431 B | 4.065 ms | 2,126 MB/s; 2.46 M observations/s | 0 B |
+| Cohort engine, full density | 957,922 resources, 890,122,572 B | 870.9 ms | 1,022 MB/s; 1.10 M resources/s | 220.9 MB |
+| Cohort engine, chart density 0.1 | 336,494 resources, 338,971,169 B | 303.7 ms | 1,116 MB/s | 77.0 MB |
+| Fakes `ObservationBuilder` (chart-shaped) | 1,000 observations, 567,159 B | 9.153 ms | 62 MB/s; 109 K observations/s | 9.7 MB |
+| Fakes `PatientBuilder` (seeded, named) | 100 patients, 26,474 B | 199.6 ms | 0.13 MB/s; 500 patients/s | 217.6 MB |
+| Fakes diabetic scenario | 10 scenarios, 90,860 B | 16.1 ms | 5.6 MB/s; 620 scenarios/s | 16.6 MB |
+
+Per observation, the cohort's emitter is about 23 times faster than Fakes' builder (34 times in bytes) and allocates
+nothing, against about 10 KB. At these rates a petabyte of NDJSON is about 270 core-hours for the cohort engine, about
+4,500 core-hours at the observation builder's rate and about 50,000 at the scenario rate. The cohort therefore keeps its
+byte emitters and shares Fakes' primitives, terminology and fault vocabulary rather than its object graphs; ADR 2611's
+"infeasible at scale" is now a measured factor of 16 to 180 in compute.
+
+Fakes before and after this change, same machine and benchmark: the observation builder (9.062 ms to 9.153 ms) and
+`PatientBuilder` (198.6 ms to 199.6 ms) are unchanged within noise. The diabetic scenario went from 94.6 ms (95.7 MB) to
+16.1 ms (16.6 MB): reseeding one reused Bogus `Faker` per state replaced the per-state and per-observation `Faker`
+construction (a first version that rebuilt the faker per state measured 118.3 ms). The cohort engine's 1,022 MB/s matches
+ADR 2611's 988 MB/s within run-to-run noise, so building on Fakes cost the hot path nothing.
+
+### Cohort output unchanged
+
+Every cohort engine golden is byte-identical after each step (no golden was regenerated; `CohortInfo.EngineVersion`
+stays 5), the cohort suite passes on both target frameworks, and the banned-API guard scans the Fakes folders the cohort
+consumes.
+
+### Fakes reproducibility
+
+Tests generate each entry point twice and compare serialized output, ids and `meta.lastUpdated` included; different
+seeds differ; adding a state leaves other states' resources unchanged; two catalog scenarios run with one seed get
+different patient ids; `NondeterminismGuardTests` keeps unseeded sources confined to `UnseededEntropy`. Moving the
+reseeding onto one reused faker left 5,675 CLI-generated population resources and a seeded scenario bundle
+byte-identical.
+## Consequences
+
+- **Reproducible test data.** Fixtures, snapshots and failure reports regenerate exactly; a scenario's output is a
+  function of its arguments, and the cohort and Fakes share one definition of a draw, an id and a fault decision.
+- **One source of reference data.** US Core vocabularies and code-system URIs are defined once, with their citations.
+- **Breaking defaults.** Callers that generated several unseeded graphs into one store must pass distinct seeds;
+  callers that compared timestamps with "now" must pass a clock.
+- **Frozen surface.** The determinism primitives and fault decisions are public and frozen in a stable package: changing
+  them is a breaking change for Fakes and an engine-version bump for the cohort.
+- **Bogus is part of the contract.** Fakes' reproducibility holds for a given Bogus version; the cohort engine does not
+  use Bogus and is unaffected.
+- **API changes are visible.** The public API files make every change to the stable surface explicit in review.
