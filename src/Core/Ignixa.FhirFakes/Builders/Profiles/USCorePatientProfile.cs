@@ -6,6 +6,8 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Population;
+using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Builders.Profiles;
 
@@ -110,7 +112,7 @@ public sealed class USCorePatientProfile : IPatientProfile
     public INameGenerationStrategy NameGenerationStrategy => USCoreNameGenerationStrategy.Instance;
 
     /// <inheritdoc />
-    public string ProfileUrl => "http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient";
+    public string ProfileUrl => UsCoreUrls.PatientProfile;
 
     /// <inheritdoc />
     public string CountryCode => "US";
@@ -123,38 +125,16 @@ public sealed class USCorePatientProfile : IPatientProfile
         IReadOnlyDictionary<string, object> attributes,
         decimal? bmi)
     {
-        // US Core Race Extension (FHIR extension URL is "us-core-race" per spec)
+        // US Core Race Extension: an OMB category coding where the race maps to one, and the required text.
         if (attributes.TryGetValue(UsCoreRaceAttribute, out var ethnicityValue) && ethnicityValue is string ethnicity && !string.IsNullOrEmpty(ethnicity))
         {
-            yield return new JsonObject
-            {
-                ["url"] = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race",
-                ["extension"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["url"] = "text",
-                        ["valueString"] = ethnicity
-                    }
-                }
-            };
+            yield return BuildOmbExtension(UsCoreUrls.RaceExtension, OmbRaceCategory(ethnicity), ethnicity);
         }
 
         // US Core Ethnicity Extension (for Hispanic origin)
         if (attributes.TryGetValue(UsCoreEthnicityAttribute, out var hispanicOriginValue) && hispanicOriginValue is string hispanicOrigin && !string.IsNullOrEmpty(hispanicOrigin))
         {
-            yield return new JsonObject
-            {
-                ["url"] = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity",
-                ["extension"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["url"] = "text",
-                        ["valueString"] = hispanicOrigin
-                    }
-                }
-            };
+            yield return BuildOmbExtension(UsCoreUrls.EthnicityExtension, OmbEthnicityCategory(hispanicOrigin), hispanicOrigin);
         }
 
         // BMI Extension (if provided)
@@ -166,6 +146,60 @@ public sealed class USCorePatientProfile : IPatientProfile
                 ["valueDecimal"] = bmi.Value
             };
         }
+    }
+
+    /// <summary>
+    /// The OMB race category a race attribute value maps to, or null when it maps to none (Hispanic is an ethnicity,
+    /// and Arab and Other have no single OMB race category), in which case only the text is recorded.
+    /// </summary>
+    internal static FhirCode? OmbRaceCategory(string race) => race switch
+    {
+        Race.White => UsCoreDemographics.White,
+        Race.Black => UsCoreDemographics.BlackOrAfricanAmerican,
+        Race.Asian or Race.AsianChinese or Race.AsianIndian or Race.AsianFilipino or Race.AsianVietnamese
+            or Race.AsianKorean or Race.AsianJapanese => UsCoreDemographics.Asian,
+        Race.NativeAmerican => UsCoreDemographics.AmericanIndianOrAlaskaNative,
+        Race.PacificIslander => UsCoreDemographics.NativeHawaiianOrOtherPacificIslander,
+        _ => null,
+    };
+
+    /// <summary>The OMB ethnicity category an ethnicity attribute value maps to, or null when it maps to none.</summary>
+    internal static FhirCode? OmbEthnicityCategory(string ethnicity) => ethnicity switch
+    {
+        Ethnicity.HispanicOrLatino => UsCoreDemographics.HispanicOrLatino,
+        Ethnicity.NotHispanicOrLatino => UsCoreDemographics.NotHispanicOrLatino,
+        _ => null,
+    };
+
+    // A US Core race or ethnicity extension: an ombCategory coding when there is one, then the required text.
+    private static JsonObject BuildOmbExtension(string url, FhirCode? category, string text)
+    {
+        var extensions = new JsonArray();
+        if (category is not null)
+        {
+            extensions.Add(new JsonObject
+            {
+                ["url"] = "ombCategory",
+                ["valueCoding"] = new JsonObject
+                {
+                    ["system"] = category.System,
+                    ["code"] = category.Code,
+                    ["display"] = category.Display,
+                },
+            });
+        }
+
+        extensions.Add(new JsonObject
+        {
+            ["url"] = "text",
+            ["valueString"] = text,
+        });
+
+        return new JsonObject
+        {
+            ["url"] = url,
+            ["extension"] = extensions,
+        };
     }
 
     /// <inheritdoc />

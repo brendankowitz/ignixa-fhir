@@ -10,15 +10,25 @@ namespace Ignixa.FhirFakes.Scenarios.Codes;
 /// Organized by test panels: Comprehensive Metabolic Panel (CMP), Complete Blood Count (CBC),
 /// Lipid Panel, and other common tests.
 /// </summary>
+/// <remarks>
+/// Ranges in member documentation are common adult reference intervals (Merck Manual Professional, "Normal Laboratory
+/// Values"; MedlinePlus lab test pages); laboratories publish their own.
+/// </remarks>
 public static class LabObservations
 {
     // Comprehensive Metabolic Panel (CMP) - Basic Chemistry
 
-    /// <summary>Glucose - Serum or plasma (fasting: 70-100 mg/dL)</summary>
+    /// <summary>Glucose - Blood, for example a point-of-care reading (fasting: 70-99 mg/dL)</summary>
     public static FhirCode Glucose { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2339-0",
         Display: "Glucose [Mass/volume] in Blood");
+
+    /// <summary>Glucose - Serum or plasma, the laboratory chemistry panel's glucose (fasting: 70-99 mg/dL)</summary>
+    public static FhirCode GlucoseSerumOrPlasma { get; } = new(
+        System: FhirCode.Systems.Loinc,
+        Code: "2345-7",
+        Display: "Glucose [Mass/volume] in Serum or Plasma");
 
     /// <summary>Sodium - Serum or plasma (135-145 mmol/L)</summary>
     public static FhirCode Sodium { get; } = new(
@@ -26,19 +36,19 @@ public static class LabObservations
         Code: "2951-2",
         Display: "Sodium [Moles/volume] in Serum or Plasma");
 
-    /// <summary>Potassium - Serum or plasma (3.5-5.0 mmol/L)</summary>
+    /// <summary>Potassium - Serum or plasma (3.5-5.1 mmol/L)</summary>
     public static FhirCode Potassium { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2823-3",
         Display: "Potassium [Moles/volume] in Serum or Plasma");
 
-    /// <summary>Chloride - Serum or plasma (96-106 mmol/L)</summary>
+    /// <summary>Chloride - Serum or plasma (98-107 mmol/L)</summary>
     public static FhirCode Chloride { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2075-0",
         Display: "Chloride [Moles/volume] in Serum or Plasma");
 
-    /// <summary>Carbon dioxide (CO2) - Serum or plasma (23-29 mmol/L)</summary>
+    /// <summary>Carbon dioxide (CO2) - Serum or plasma (22-29 mmol/L)</summary>
     public static FhirCode CarbonDioxide { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2028-9",
@@ -50,13 +60,13 @@ public static class LabObservations
         Code: "3094-0",
         Display: "Urea nitrogen [Mass/volume] in Serum or Plasma");
 
-    /// <summary>Creatinine - Serum or plasma (0.6-1.2 mg/dL)</summary>
+    /// <summary>Creatinine - Serum or plasma (0.6-1.3 mg/dL)</summary>
     public static FhirCode Creatinine { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2160-0",
         Display: "Creatinine [Mass/volume] in Serum or Plasma");
 
-    /// <summary>Calcium - Serum or plasma (8.5-10.5 mg/dL)</summary>
+    /// <summary>Calcium - Serum or plasma (8.6-10.3 mg/dL)</summary>
     public static FhirCode Calcium { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "17861-6",
