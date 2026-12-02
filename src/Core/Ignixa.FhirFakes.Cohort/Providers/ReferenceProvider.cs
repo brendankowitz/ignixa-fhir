@@ -20,7 +20,7 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// the output is a pure function of the model, the seed and the facility index.
 /// </summary>
 /// <remarks>
-/// Every id is facility-scoped (<see cref="DeterministicIds.DeriveReference"/>) and computable from the seed, the
+/// Every id is facility-scoped (<see cref="ResourceIds.DeriveReference"/>) and computable from the seed, the
 /// facility and a model key alone, so patient-scoped providers reference these resources without lookups and every
 /// reference stays within the facility. The medication catalog is therefore repeated per facility, a per-facility
 /// formulary: each shard owning a facility emits the catalog it references, with no cross-shard coordination.
@@ -67,19 +67,19 @@ internal sealed class ReferenceProvider
 
     /// <summary>The id of facility <paramref name="facility"/>'s Organization, which its patients' <c>managingOrganization</c> references.</summary>
     public static string OrganizationId(ulong seed, long facility) =>
-        DeterministicIds.DeriveReference(seed, ResourceKind.Organization, facility, OrganizationLocalKey);
+        ResourceIds.DeriveReference(seed, ResourceKind.Organization, facility, OrganizationLocalKey);
 
     /// <summary>The id of facility <paramref name="facility"/>'s building Location, which contains its units.</summary>
     public static string SiteLocationId(ulong seed, long facility) =>
-        DeterministicIds.DeriveReference(seed, ResourceKind.Location, facility, SiteLocalKey);
+        ResourceIds.DeriveReference(seed, ResourceKind.Location, facility, SiteLocalKey);
 
     /// <summary>The id of the Location of unit <paramref name="unitKey"/> (a <c>topology.units</c> key) in facility <paramref name="facility"/>.</summary>
     public static string LocationId(ulong seed, long facility, string unitKey) =>
-        DeterministicIds.DeriveReference(seed, ResourceKind.Location, facility, UnitLocalKeyPrefix + unitKey);
+        ResourceIds.DeriveReference(seed, ResourceKind.Location, facility, UnitLocalKeyPrefix + unitKey);
 
     /// <summary>The id of facility <paramref name="facility"/>'s catalog Medication for drug <paramref name="code"/> (an <c>items.drug</c> key).</summary>
     public static string MedicationId(ulong seed, long facility, string code) =>
-        DeterministicIds.DeriveReference(seed, ResourceKind.MedicationCatalogEntry, facility, MedicationLocalKeyPrefix + code);
+        ResourceIds.DeriveReference(seed, ResourceKind.MedicationCatalogEntry, facility, MedicationLocalKeyPrefix + code);
 
     /// <summary>
     /// The id of facility <paramref name="facility"/>'s compound Medication with <paramref name="ingredients"/> (codes of
@@ -93,7 +93,7 @@ internal sealed class ReferenceProvider
     /// <paramref name="ingredientSetKey"/>, for callers that already hold the key.
     /// </summary>
     public static string CompoundMedicationIdBySetKey(ulong seed, long facility, string ingredientSetKey) =>
-        DeterministicIds.DeriveReference(seed, ResourceKind.CompoundMedication, facility, CompoundLocalKeyPrefix + ingredientSetKey);
+        ResourceIds.DeriveReference(seed, ResourceKind.CompoundMedication, facility, CompoundLocalKeyPrefix + ingredientSetKey);
 
     /// <summary>
     /// Emits facility <paramref name="facility"/>'s reference resources through <paramref name="buffer"/>, which must be

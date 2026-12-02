@@ -99,7 +99,6 @@ internal sealed class EncountersProvider : ICohortProvider
 
     // HL7 v2 table 0069 hospital services (the suggested values); weights authored (illustrative), medicine dominating.
     private static readonly WeightedCodes HospitalServices = new(
-        "serviceType",
         [
             ("MED", "Medical Service", 0.6),
             ("SUR", "Surgical Service", 0.25),
@@ -111,7 +110,6 @@ internal sealed class EncountersProvider : ICohortProvider
     // Where an ED patient came from, in the HL7 admit-source codes; weights authored (illustrative). Most patients present
     // themselves or arrive by ambulance from home, which the code system has no code for, so "other" dominates.
     private static readonly WeightedCodes EdAdmitSources = new(
-        "edAdmitSource",
         [EdArrival("other", 0.7), EdArrival("gp", 0.1), EdArrival("nursing", 0.08), EdArrival("hosp-trans", 0.07), EdArrival("mp", 0.05)]);
 
     private readonly EncounterEmitter _emitter;

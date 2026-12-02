@@ -158,7 +158,7 @@ internal sealed class ChartingProvider : ICohortProvider
             qualifyScopes: false,
             values,
             new RoundShapes(
-                new TextItem("8884-9", "Heart rate rhythm", HeartRhythmShare, ChartRhythmScope, "heart rhythms", HeartRhythmTexts, Category: "exam"),
+                new TextItem("8884-9", "Heart rate rhythm", HeartRhythmShare, ChartRhythmScope, HeartRhythmTexts, Category: "exam"),
                 ReferenceRangeShare,
                 ChartRangeScope,
                 AbsentShare: 0));
@@ -185,7 +185,7 @@ internal sealed class ChartingProvider : ICohortProvider
             values,
             RoundShapes.None with
             {
-                Text = new TextItem("8661-1", "Chief complaint - Reported", 1, EdTriageComplaintScope, "chief complaints", ChiefComplaintTexts),
+                Text = new TextItem("8661-1", "Chief complaint - Reported", 1, EdTriageComplaintScope, ChiefComplaintTexts),
             });
         _edVitalSigns = Rounds.Create(
             ResourceKind.EdVitalSignsObservation,
@@ -283,8 +283,8 @@ internal sealed class ChartingProvider : ICohortProvider
     private sealed record TextItem(string Code, string Display, double Share, ulong Scope, WeightedCodes Values, IReadOnlyList<string> Texts, string? Category)
     {
         public TextItem(
-            string code, string display, double share, ulong scope, string vocabulary, (string Code, string Display, double Weight)[] texts, string? Category = null)
-            : this(code, display, share, scope, new WeightedCodes(vocabulary, texts), [.. texts.Select(entry => entry.Display)], Category)
+            string code, string display, double share, ulong scope, (string Code, string Display, double Weight)[] texts, string? Category = null)
+            : this(code, display, share, scope, new WeightedCodes(texts), [.. texts.Select(entry => entry.Display)], Category)
         {
         }
 

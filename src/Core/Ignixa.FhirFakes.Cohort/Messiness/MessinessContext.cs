@@ -6,6 +6,7 @@
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Messiness;
 
@@ -14,7 +15,7 @@ namespace Ignixa.FhirFakes.Cohort.Messiness;
 /// <c>Uniform(hash(seed, resourceKey, fault)) &lt; min(1, rate(kind, fault) * scale)</c>. Values are frozen.
 /// </summary>
 /// <remarks>
-/// A decision draws from its own hash domain, never from <see cref="CounterRng"/>, so deciding (or rating) a fault never
+/// A decision draws from its own hash domain, never from <see cref="KeyedRandom"/>, so deciding (or rating) a fault never
 /// consumes or shifts a provider's draws, and each decision depends only on <c>(seed, resource key, fault)</c> and that
 /// fault's rate: rating another fault or kind changes nothing, and raising a rate only adds faulted resources. Immutable.
 /// </remarks>
@@ -25,7 +26,7 @@ internal sealed class MessinessContext
     private const ulong ChoiceDomain = 0x636F686F72746663UL;
     private const ulong ResourceKeyDomain = 0x636F686F7274726BUL;
 
-    // Spreads the small fault ordinal over the word before mixing, as CounterRng does for its slot.
+    // Spreads the small fault ordinal over the word before mixing, as KeyedRandom does for its slot.
     private const ulong FaultGamma = 0x9E3779B97F4A7C15UL;
 
     private const double TwoToMinus53 = 1.0 / 9007199254740992.0;

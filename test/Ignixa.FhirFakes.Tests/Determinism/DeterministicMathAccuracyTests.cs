@@ -4,19 +4,19 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 using Xunit.Abstractions;
 
-namespace Ignixa.FhirFakes.Cohort.Tests.Primitives;
+namespace Ignixa.FhirFakes.Tests.Determinism;
 
 /// <summary>
-/// Measures <see cref="CohortMath"/> error in ULPs (units in the last place). Exp and Log are compared
+/// Measures <see cref="DeterministicMath"/> error in ULPs (units in the last place). Exp and Log are compared
 /// with the platform libm, which is accurate to under 1 ULP on supported runtimes; Erf and NormalCdf
 /// with a 28-digit <see cref="decimal"/> series; deep tails with 25-digit reference values computed
 /// offline at 50-digit precision.
 /// </summary>
-public class CohortMathAccuracyTests(ITestOutputHelper output)
+public class DeterministicMathAccuracyTests(ITestOutputHelper output)
 {
     private const int SweepPoints = 100_000;
 
@@ -44,27 +44,27 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
 
     [Fact]
     public void GivenWideRange_WhenExp_ThenWithinTwoUlpOfLibm() =>
-        AssertWithinLibm("Exp", CohortMath.Exp, Math.Exp, Draw(1, SweepPoints, -745, 709.78));
+        AssertWithinLibm("Exp", DeterministicMath.Exp, Math.Exp, Draw(1, SweepPoints, -745, 709.78));
 
     [Fact]
     public void GivenUnitRange_WhenExp_ThenWithinTwoUlpOfLibm() =>
-        AssertWithinLibm("Exp", CohortMath.Exp, Math.Exp, Draw(2, SweepPoints, -1, 1));
+        AssertWithinLibm("Exp", DeterministicMath.Exp, Math.Exp, Draw(2, SweepPoints, -1, 1));
 
     [Fact]
     public void GivenEveryBinade_WhenLog_ThenWithinTwoUlpOfLibm()
     {
         // Arrange: uniform over the bit patterns of positive finite doubles, subnormals included.
         double[] xs = Enumerable.Range(0, SweepPoints)
-            .Select(i => BitConverter.Int64BitsToDouble((long)(CounterRng.NextUInt64(Key(3, i)) % 0x7FEFFFFFFFFFFFFFUL) + 1))
+            .Select(i => BitConverter.Int64BitsToDouble((long)(KeyedRandom.NextUInt64(Key(3, i)) % 0x7FEFFFFFFFFFFFFFUL) + 1))
             .ToArray();
 
         // Act & Assert
-        AssertWithinLibm("Log", CohortMath.Log, Math.Log, xs);
+        AssertWithinLibm("Log", DeterministicMath.Log, Math.Log, xs);
     }
 
     [Fact]
     public void GivenNearOne_WhenLog_ThenWithinTwoUlpOfLibm() =>
-        AssertWithinLibm("Log", CohortMath.Log, Math.Log, Draw(4, SweepPoints, 0.5, 2));
+        AssertWithinLibm("Log", DeterministicMath.Log, Math.Log, Draw(4, SweepPoints, 0.5, 2));
 
     [Fact]
     public void GivenModerateRange_WhenErf_ThenWithinBoundOfDecimalSeries()
@@ -73,7 +73,7 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
         double[] xs = [.. Draw(5, ReferenceSweepPoints, -4.5, 4.5), .. Draw(6, ReferenceSweepPoints / 4, 0.9, 1.1)];
 
         // Act & Assert
-        AssertWithinReference("Erf", CohortMath.Erf, x => ErfReference(ToDecimal(x)), xs.Where(x => Math.Abs(x) >= 1e-4), ErfUlpBound);
+        AssertWithinReference("Erf", DeterministicMath.Erf, x => ErfReference(ToDecimal(x)), xs.Where(x => Math.Abs(x) >= 1e-4), ErfUlpBound);
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
         double[] xs = [.. Draw(7, ReferenceSweepPoints, -3.5, 6.5), .. Draw(8, ReferenceSweepPoints / 4, -1.5, -1.3)];
 
         // Act & Assert
-        AssertWithinReference("NormalCdf", CohortMath.NormalCdf, x => 0.5m + (0.5m * ErfReference(ToDecimal(x) / Sqrt2)), xs, NormalCdfUlpBound);
+        AssertWithinReference("NormalCdf", DeterministicMath.NormalCdf, x => 0.5m + (0.5m * ErfReference(ToDecimal(x) / Sqrt2)), xs, NormalCdfUlpBound);
     }
 
     [Theory]
@@ -101,8 +101,8 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
     [InlineData(5.95, "0.9999999999999999605663602")]
     public void GivenReferencePoint_WhenErf_ThenWithinBound(double x, string reference)
     {
-        UlpDistance(CohortMath.Erf(x), Parse(reference)).ShouldBeLessThanOrEqualTo((long)ErfUlpBound);
-        UlpDistance(CohortMath.Erf(-x), -Parse(reference)).ShouldBeLessThanOrEqualTo((long)ErfUlpBound);
+        UlpDistance(DeterministicMath.Erf(x), Parse(reference)).ShouldBeLessThanOrEqualTo((long)ErfUlpBound);
+        UlpDistance(DeterministicMath.Erf(-x), -Parse(reference)).ShouldBeLessThanOrEqualTo((long)ErfUlpBound);
     }
 
     [Theory]
@@ -123,7 +123,7 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
     [InlineData(3.0, "0.9986501019683699054733482")]
     [InlineData(8.0, "0.9999999999999993779039426")]
     public void GivenReferencePoint_WhenNormalCdf_ThenWithinBound(double x, string reference) =>
-        UlpDistance(CohortMath.NormalCdf(x), Parse(reference)).ShouldBeLessThanOrEqualTo((long)NormalCdfUlpBound);
+        UlpDistance(DeterministicMath.NormalCdf(x), Parse(reference)).ShouldBeLessThanOrEqualTo((long)NormalCdfUlpBound);
 
     [Theory]
     [InlineData(1e-300, "-37.04709629936119923654704")]
@@ -142,7 +142,7 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
     [InlineData(0.999, "3.090232306167813277758202")]
     [InlineData(1 - 1e-10, "6.361340889697421864155442")]
     public void GivenReferencePoint_WhenNormalQuantile_ThenWithinBound(double p, string reference) =>
-        UlpDistance(CohortMath.NormalQuantile(p), Parse(reference)).ShouldBeLessThanOrEqualTo(NormalQuantileUlpBound);
+        UlpDistance(DeterministicMath.NormalQuantile(p), Parse(reference)).ShouldBeLessThanOrEqualTo(NormalQuantileUlpBound);
 
     [Fact]
     public void GivenProbabilitiesDownTo1e300_WhenQuantileThenCdf_ThenRoundTripsWithinConditioning()
@@ -161,8 +161,8 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
         double worstScaled = 0;
         foreach (double p in ps)
         {
-            double x = CohortMath.NormalQuantile(p);
-            double relative = Math.Abs(CohortMath.NormalCdf(x) - p) / p;
+            double x = DeterministicMath.NormalQuantile(p);
+            double relative = Math.Abs(DeterministicMath.NormalCdf(x) - p) / p;
 
             // A 1-ULP change in x moves Phi(x) by about kappa ULPs, kappa = |x| phi(x) / Phi(x) (~x^2 in the
             // lower tail), so even a correctly rounded quantile can only round-trip to (kappa + 1) eps.
@@ -219,9 +219,9 @@ public class CohortMathAccuracyTests(ITestOutputHelper output)
     }
 
     private static double[] Draw(ulong scope, int count, double lo, double hi) =>
-        [.. Enumerable.Range(0, count).Select(i => lo + ((hi - lo) * CounterRng.Uniform(Key(scope, i))))];
+        [.. Enumerable.Range(0, count).Select(i => lo + ((hi - lo) * KeyedRandom.Uniform(Key(scope, i))))];
 
-    private static RngKey Key(ulong scope, int slot) => new(Seed: 0x6D617468UL, Patient: 0, Provider: 0, Scope: scope, Slot: (ulong)slot);
+    private static DrawKey Key(ulong scope, int slot) => new(Seed: 0x6D617468UL, Entity: 0, Stream: 0, Scope: scope, Slot: (ulong)slot);
 
     /// <summary>
     /// Maclaurin series of erf in <see cref="decimal"/>; accurate to about 1e-20 absolute for |x| &lt;= 4.5.

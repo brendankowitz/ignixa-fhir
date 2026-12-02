@@ -8,6 +8,7 @@ using System.Globalization;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
 
@@ -97,13 +98,13 @@ internal sealed class PatientContext
     /// <summary>Packs a stay ordinal and an index within the stay (a draw, an event) into one slot.</summary>
     public static ulong Slot(int stayOrdinal, int index) => ((ulong)(uint)stayOrdinal << 32) | (uint)index;
 
-    public RngKey Key(int providerId, ulong scope, ulong slot) => new(Seed, PatientIndex, providerId, scope, slot);
+    public DrawKey Key(int providerId, ulong scope, ulong slot) => new(Seed, PatientIndex, providerId, scope, slot);
 
     /// <summary>The uniform draw in [0, 1) addressed by <see cref="Key"/>.</summary>
-    public double Uniform(int providerId, ulong scope, ulong slot) => CounterRng.Uniform(Key(providerId, scope, slot));
+    public double Uniform(int providerId, ulong scope, ulong slot) => KeyedRandom.Uniform(Key(providerId, scope, slot));
 
     /// <summary>Derives the id of this patient's resource of <paramref name="kind"/> named by <paramref name="localKey"/>.</summary>
-    public string Id(ResourceKind kind, string localKey) => DeterministicIds.Derive(Seed, kind, PatientIndex, localKey);
+    public string Id(ResourceKind kind, string localKey) => ResourceIds.Derive(Seed, kind, PatientIndex, localKey);
 
     /// <summary>
     /// The fault-decision key of this patient's resource of <paramref name="kind"/> named by <paramref name="localKey"/> (the

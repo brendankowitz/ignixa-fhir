@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
@@ -129,7 +130,7 @@ public class BaselineAnalyzerTests
 
     // A standard normal draw addressed by (patient, scope, slot), as the engine draws.
     private static double Normal(int seed, int patient, int scope, int slot) =>
-        CohortMath.NormalQuantile(Math.Clamp(CounterRng.Uniform(new RngKey((ulong)seed, patient, 0, (ulong)scope, (ulong)slot)), 1e-12, 1 - 1e-12));
+        DeterministicMath.NormalQuantile(Math.Clamp(KeyedRandom.Uniform(new DrawKey((ulong)seed, patient, 0, (ulong)scope, (ulong)slot)), 1e-12, 1 - 1e-12));
 
     // Every sampled value of the item, so the estimate rests on the whole corpus.
     private static JsonObject Learn(IEnumerable<CorpusRecord> records)

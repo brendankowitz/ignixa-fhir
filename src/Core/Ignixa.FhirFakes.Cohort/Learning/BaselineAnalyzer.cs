@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -384,7 +385,7 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
 
             // The mid-rank (first + 1 + end) / 2 as a probability (rank − 1/2) / count.
             double probability = Math.Clamp((first + end) / (2.0 * count), MinProbability, 1 - MinProbability);
-            double score = CohortMath.NormalQuantile(probability);
+            double score = DeterministicMath.NormalQuantile(probability);
             for (int i = first; i < end; i++)
             {
                 scores[order[i]] = score;

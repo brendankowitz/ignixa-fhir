@@ -10,6 +10,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Messiness;
@@ -161,7 +162,7 @@ public class MessinessContextTests
         var interleaved = new bool[keys.Length];
         for (int i = 0; i < keys.Length; i++)
         {
-            _ = CounterRng.NextUInt64(new RngKey(Seed, i, ProviderIds.Labs, (ulong)i, 0));
+            _ = KeyedRandom.NextUInt64(new DrawKey(Seed, i, ProviderIds.Labs, (ulong)i, 0));
             interleaved[i] = context.Decide(Lab, keys[i], FaultKind.UnitVariant);
         }
 

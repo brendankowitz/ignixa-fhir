@@ -4,14 +4,14 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Text;
-using Ignixa.FhirFakes.Cohort.Primitives;
-using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
-namespace Ignixa.FhirFakes.Cohort.Tests.Primitives;
+namespace Ignixa.FhirFakes.Tests.Determinism;
 
-public class CohortMathTests
+public class DeterministicMathTests
 {
     private const int PointsPerFunction = 200;
 
@@ -22,31 +22,31 @@ public class CohortMathTests
     [Theory]
     [InlineData(1.0, 2.718281828459045)]
     [InlineData(0.0, 1.0)]
-    public void GivenX_WhenExp_ThenWithinRelative1e14(double x, double e) => Rel(CohortMath.Exp(x), e).ShouldBeLessThan(1e-14);
+    public void GivenX_WhenExp_ThenWithinRelative1e14(double x, double e) => Rel(DeterministicMath.Exp(x), e).ShouldBeLessThan(1e-14);
 
     [Theory]
     [InlineData(2.0, 0.6931471805599453)]
     [InlineData(1.0, 0.0)]
-    public void GivenX_WhenLog_ThenWithinTolerance(double x, double e) => Abs(CohortMath.Log(x), e).ShouldBeLessThan(1e-14);
+    public void GivenX_WhenLog_ThenWithinTolerance(double x, double e) => Abs(DeterministicMath.Log(x), e).ShouldBeLessThan(1e-14);
 
     [Fact]
-    public void GivenOne_WhenErf_ThenKnown() => Rel(CohortMath.Erf(1.0), 0.8427007929497149).ShouldBeLessThan(1e-14);
+    public void GivenOne_WhenErf_ThenKnown() => Rel(DeterministicMath.Erf(1.0), 0.8427007929497149).ShouldBeLessThan(1e-14);
 
     [Fact]
     public void GivenZero_WhenErfAndCdf_ThenExact()
     {
-        CohortMath.Erf(0).ShouldBe(0.0);
-        CohortMath.NormalCdf(0).ShouldBe(0.5);
+        DeterministicMath.Erf(0).ShouldBe(0.0);
+        DeterministicMath.NormalCdf(0).ShouldBe(0.5);
     }
 
     [Fact]
-    public void GivenP975_WhenQuantile_ThenKnown() => CohortMath.NormalQuantile(0.975).ShouldBe(1.959963984540054, 1e-9);
+    public void GivenP975_WhenQuantile_ThenKnown() => DeterministicMath.NormalQuantile(0.975).ShouldBe(1.959963984540054, 1e-9);
 
     [Fact]
-    public void GivenHalf_WhenQuantile_ThenZero() => CohortMath.NormalQuantile(0.5).ShouldBe(0.0, 1e-15);
+    public void GivenHalf_WhenQuantile_ThenZero() => DeterministicMath.NormalQuantile(0.5).ShouldBe(0.0, 1e-15);
 
     [Fact]
-    public void GivenZero_WhenLog_ThenNegativeInfinity() => CohortMath.Log(0).ShouldBe(double.NegativeInfinity);
+    public void GivenZero_WhenLog_ThenNegativeInfinity() => DeterministicMath.Log(0).ShouldBe(double.NegativeInfinity);
 
     [Theory]
     [InlineData(0.0)]
@@ -56,7 +56,7 @@ public class CohortMathTests
     [InlineData(double.NaN)]
     [InlineData(double.NegativeInfinity)]
     [InlineData(double.PositiveInfinity)]
-    public void GivenOutOfRange_WhenQuantile_ThenThrows(double p) => Should.Throw<ArgumentOutOfRangeException>(() => CohortMath.NormalQuantile(p));
+    public void GivenOutOfRange_WhenQuantile_ThenThrows(double p) => Should.Throw<ArgumentOutOfRangeException>(() => DeterministicMath.NormalQuantile(p));
 
     [Theory]
     [InlineData(double.PositiveInfinity, double.PositiveInfinity)]
@@ -66,10 +66,10 @@ public class CohortMathTests
     [InlineData(-746.0, 0.0)]
     [InlineData(-745.2, 0.0)]
     [InlineData(-745.0, double.Epsilon)]
-    public void GivenExtremeX_WhenExp_ThenSaturates(double x, double expected) => CohortMath.Exp(x).ShouldBe(expected);
+    public void GivenExtremeX_WhenExp_ThenSaturates(double x, double expected) => DeterministicMath.Exp(x).ShouldBe(expected);
 
     [Fact]
-    public void GivenLargestFiniteResult_WhenExp_ThenFinite() => double.IsFinite(CohortMath.Exp(709.782712893384)).ShouldBeTrue();
+    public void GivenLargestFiniteResult_WhenExp_ThenFinite() => double.IsFinite(DeterministicMath.Exp(709.782712893384)).ShouldBeTrue();
 
     [Theory]
     [InlineData(-0.0, double.NegativeInfinity)]
@@ -77,21 +77,21 @@ public class CohortMathTests
     [InlineData(double.Epsilon, -744.4400719213812)]
     [InlineData(MinNormal, -708.3964185322641)]
     [InlineData(double.MaxValue, 709.782712893384)]
-    public void GivenEdgeX_WhenLog_ThenIeeeResult(double x, double expected) => CohortMath.Log(x).ShouldBe(expected);
+    public void GivenEdgeX_WhenLog_ThenIeeeResult(double x, double expected) => DeterministicMath.Log(x).ShouldBe(expected);
 
     [Theory]
     [InlineData(-1.0)]
     [InlineData(-double.Epsilon)]
     [InlineData(double.NegativeInfinity)]
     [InlineData(double.NaN)]
-    public void GivenNegativeOrNaN_WhenLog_ThenNaN(double x) => double.IsNaN(CohortMath.Log(x)).ShouldBeTrue();
+    public void GivenNegativeOrNaN_WhenLog_ThenNaN(double x) => double.IsNaN(DeterministicMath.Log(x)).ShouldBeTrue();
 
     [Fact]
     public void GivenNaN_WhenEvaluated_ThenNaN()
     {
-        double.IsNaN(CohortMath.Exp(double.NaN)).ShouldBeTrue();
-        double.IsNaN(CohortMath.Erf(double.NaN)).ShouldBeTrue();
-        double.IsNaN(CohortMath.NormalCdf(double.NaN)).ShouldBeTrue();
+        double.IsNaN(DeterministicMath.Exp(double.NaN)).ShouldBeTrue();
+        double.IsNaN(DeterministicMath.Erf(double.NaN)).ShouldBeTrue();
+        double.IsNaN(DeterministicMath.NormalCdf(double.NaN)).ShouldBeTrue();
     }
 
     [Theory]
@@ -99,23 +99,23 @@ public class CohortMathTests
     [InlineData(-6.0, -1.0)]
     [InlineData(double.PositiveInfinity, 1.0)]
     [InlineData(double.NegativeInfinity, -1.0)]
-    public void GivenLargeMagnitude_WhenErf_ThenSaturatesToSign(double x, double expected) => CohortMath.Erf(x).ShouldBe(expected);
+    public void GivenLargeMagnitude_WhenErf_ThenSaturatesToSign(double x, double expected) => DeterministicMath.Erf(x).ShouldBe(expected);
 
     [Theory]
     [InlineData(double.NegativeInfinity, 0.0)]
     [InlineData(-40.5, 0.0)]
     [InlineData(double.PositiveInfinity, 1.0)]
     [InlineData(9.0, 1.0)]
-    public void GivenLargeMagnitude_WhenNormalCdf_ThenSaturates(double x, double expected) => CohortMath.NormalCdf(x).ShouldBe(expected);
+    public void GivenLargeMagnitude_WhenNormalCdf_ThenSaturates(double x, double expected) => DeterministicMath.NormalCdf(x).ShouldBe(expected);
 
     [Fact]
-    public void GivenNegativeZero_WhenErf_ThenSignPreserved() => double.IsNegative(CohortMath.Erf(-0.0)).ShouldBeTrue();
+    public void GivenNegativeZero_WhenErf_ThenSignPreserved() => double.IsNegative(DeterministicMath.Erf(-0.0)).ShouldBeTrue();
 
     [Fact]
     public void GivenGrid_WhenErfEvaluatedAtNegatedX_ThenExactlyOdd()
     {
         // Act
-        List<double> asymmetric = Linear(-7, 7, 2001).Where(x => CohortMath.Erf(-x) != -CohortMath.Erf(x)).ToList();
+        List<double> asymmetric = Linear(-7, 7, 2001).Where(x => DeterministicMath.Erf(-x) != -DeterministicMath.Erf(x)).ToList();
 
         // Assert
         asymmetric.ShouldBeEmpty();
@@ -128,7 +128,7 @@ public class CohortMathTests
         double[] ps = [.. Linear(0.5, 1, 1001), Math.BitDecrement(1.0), 1 - 1e-10];
 
         // Act
-        List<double> mismatched = ps.Where(p => CohortMath.NormalQuantile(p) != -CohortMath.NormalQuantile(1 - p)).ToList();
+        List<double> mismatched = ps.Where(p => DeterministicMath.NormalQuantile(p) != -DeterministicMath.NormalQuantile(1 - p)).ToList();
 
         // Assert
         mismatched.ShouldBeEmpty();
@@ -141,7 +141,7 @@ public class CohortMathTests
         double[] ps = Linear(0, 1, 20001);
 
         // Act
-        double[] xs = ps.Select(CohortMath.NormalQuantile).ToArray();
+        double[] xs = ps.Select(DeterministicMath.NormalQuantile).ToArray();
 
         // Assert
         Enumerable.Range(1, xs.Length - 1).Where(i => xs[i] < xs[i - 1]).ShouldBeEmpty();
@@ -151,7 +151,7 @@ public class CohortMathTests
     public void GivenSubnormalP_WhenQuantile_ThenFiniteAndNearExact()
     {
         // Act
-        double x = CohortMath.NormalQuantile(double.Epsilon);
+        double x = DeterministicMath.NormalQuantile(double.Epsilon);
 
         // Assert: subnormal p carries few significant bits, so only the estimate's accuracy is promised.
         x.ShouldBe(-38.467405617144344, 1e-6);
@@ -178,8 +178,8 @@ public class CohortMathTests
             double sum = 0;
             foreach (double x in xs)
             {
-                sum += CohortMath.Exp(x) + CohortMath.Log(x + 4) + CohortMath.Erf(x) + CohortMath.NormalCdf(x)
-                    + CohortMath.NormalQuantile((x + 3.5) / 7);
+                sum += DeterministicMath.Exp(x) + DeterministicMath.Log(x + 4) + DeterministicMath.Erf(x) + DeterministicMath.NormalCdf(x)
+                    + DeterministicMath.NormalQuantile((x + 3.5) / 7);
             }
 
             return sum;
@@ -203,13 +203,13 @@ public class CohortMathTests
         }
 
         // Assert
-        GoldenFile.AssertMatches(GoldenPath("golden-math-grid.txt"), Encoding.UTF8.GetBytes(text.ToString()));
+        Encoding.UTF8.GetString(File.ReadAllBytes(GoldenPath("golden-math-grid.txt"))).ShouldBe(text.ToString());
     }
 
     private static IEnumerable<(string Name, Func<double, double> Function, double[] Xs)> Grid()
     {
         double ln2Half = 0.34657359027997264;
-        yield return ("exp", CohortMath.Exp, Fill(
+        yield return ("exp", DeterministicMath.Exp, Fill(
             [
                 0.0, -0.0, 1.0, -1.0, ln2Half, -ln2Half, Math.BitIncrement(ln2Half), 1e-300, -1e-300, 700.0, -700.0,
                 709.782712893384, 709.7827128933841, 710.0, -708.3964185322641, -708.4, -745.1332191019411,
@@ -218,7 +218,7 @@ public class CohortMathTests
             ],
             count => Linear(-746, 710, count)));
 
-        yield return ("log", CohortMath.Log, Fill(
+        yield return ("log", DeterministicMath.Log, Fill(
             [
                 0.0, -0.0, -1.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.Epsilon,
                 MinNormal, Math.BitDecrement(MinNormal), double.MaxValue, 1.0, Math.BitDecrement(1.0),
@@ -227,7 +227,7 @@ public class CohortMathTests
             ],
             count => [.. BitPatternSpread(double.Epsilon, double.MaxValue, count / 2), .. Linear(0.5, 2, count - (count / 2))]));
 
-        yield return ("erf", CohortMath.Erf, Fill(
+        yield return ("erf", DeterministicMath.Erf, Fill(
             [
                 0.0, -0.0, 1.0, -1.0, Math.BitDecrement(1.0), -Math.BitDecrement(1.0), 6.0, -6.0,
                 Math.BitDecrement(6.0), 5.9, 1e-300, -1e-300, 2.0, 0.5, 3.0, double.NaN, double.PositiveInfinity,
@@ -235,7 +235,7 @@ public class CohortMathTests
             ],
             count => Linear(-6.5, 6.5, count)));
 
-        yield return ("normalCdf", CohortMath.NormalCdf, Fill(
+        yield return ("normalCdf", DeterministicMath.NormalCdf, Fill(
             [
                 0.0, -0.0, Sqrt2, -Sqrt2, Math.BitIncrement(-Sqrt2), Math.BitDecrement(Sqrt2), -40.0,
                 Math.BitDecrement(-40.0), -38.5, -37.5, 8.3, 9.0, double.MinValue, double.MaxValue, double.NaN,
@@ -243,7 +243,7 @@ public class CohortMathTests
             ],
             count => Linear(-39, 9, count)));
 
-        yield return ("normalQuantile", CohortMath.NormalQuantile, Fill(
+        yield return ("normalQuantile", DeterministicMath.NormalQuantile, Fill(
             [
                 double.Epsilon, MinNormal, 1e-300, 1e-10, 0.02425, Math.BitDecrement(0.02425), 0.07864960352514255,
                 0.5, Math.BitDecrement(0.5), Math.BitIncrement(0.5), 0.975, 0.025, 1 - 1e-10, Math.BitDecrement(1.0),
@@ -279,6 +279,6 @@ public class CohortMathTests
 
     private static double Abs(double actual, double expected) => Math.Abs(actual - expected);
 
-    private static string GoldenPath(string name) =>
-        Path.Combine(RepoRoot.Find(), "test", "Ignixa.FhirFakes.Cohort.Tests", "Goldens", name);
+    private static string GoldenPath(string name, [CallerFilePath] string testFile = "") =>
+        Path.Combine(Path.GetDirectoryName(testFile)!, "Goldens", name);
 }

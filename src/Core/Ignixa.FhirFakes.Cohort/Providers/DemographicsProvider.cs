@@ -47,7 +47,6 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
 
     // The 2020 US Census race-alone shares renormalised over the five OMB minimum categories.
     private static readonly WeightedCodes Races = new(
-        "us-core-race.ombCategory",
         [
             ("2106-3", "White", 0.76),
             ("2054-5", "Black or African American", 0.15),
@@ -58,7 +57,6 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
 
     // The 2020 US Census Hispanic or Latino share (18.7%), rounded.
     private static readonly WeightedCodes Ethnicities = new(
-        "us-core-ethnicity.ombCategory",
         [
             ("2135-2", "Hispanic or Latino", 0.19),
             ("2186-5", "Not Hispanic or Latino", 0.81),
@@ -67,7 +65,6 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
     // Authored (illustrative) around the American Community Survey's adult marital status, tilted towards widowed for an
     // older inpatient population.
     private static readonly WeightedCodes MaritalStatuses = new(
-        "maritalStatus",
         [
             ("M", "Married", 0.48),
             ("S", "Never Married", 0.29),
@@ -78,7 +75,6 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
 
     // Authored (illustrative) around the American Community Survey's languages spoken at home.
     private static readonly WeightedCodes Languages = new(
-        "communication.language",
         [
             ("en", "English", 0.85),
             ("es", "Spanish", 0.11),
