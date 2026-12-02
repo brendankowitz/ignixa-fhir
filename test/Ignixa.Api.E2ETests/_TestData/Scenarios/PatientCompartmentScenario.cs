@@ -67,7 +67,7 @@ public static class PatientCompartmentScenario
         ArgumentNullException.ThrowIfNull(tag);
 
         // Create comprehensive patient scenario with common compartment resources
-        var scenario = new ScenarioBuilder(schemaProvider)
+        var scenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithName("Patient Compartment Test Scenario")
             .WithDescription("Complete patient compartment with multiple resource types for compartment search testing")
             .WithTag(tag)
@@ -174,7 +174,7 @@ public static class PatientCompartmentScenario
         ArgumentNullException.ThrowIfNull(schemaProvider);
         ArgumentNullException.ThrowIfNull(tag);
 
-        var builder = new ScenarioBuilder(schemaProvider)
+        var builder = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithName("Minimal Patient Compartment")
             .WithTag(tag)
             .WithResolvedReferences()
