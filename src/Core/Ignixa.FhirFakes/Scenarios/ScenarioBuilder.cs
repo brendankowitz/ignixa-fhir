@@ -1767,7 +1767,11 @@ public sealed class ScenarioBuilder
         // Configure faker with tag before executing states
         _faker.WithTag(_tag);
 
-        ScenarioStateRunner.Run(_states, context, _faker);
+        // Keyed under the scenario's name, so two different scenarios run with one seed get different ids.
+        using (context.Entropy.Enter("scenario:" + _scenarioName))
+        {
+            ScenarioStateRunner.Run(_states, context, _faker);
+        }
 
         // Always rewrite references to match the desired format
         // Resources are created with ResourceType/id format by default

@@ -152,7 +152,10 @@ public class SchemaBasedFhirResourceFaker
     /// </summary>
     internal void Reseed(int seed)
     {
-        (_faker, _structureRandom) = CreateRandomness(seed);
+        // Assigning Random hands the new stream to every Bogus dataset, so the faker (and its clock) can be reused
+        // instead of rebuilt per state.
+        _faker.Random = new Randomizer(seed);
+        _structureRandom = new Randomizer(seed);
         _resolvedTheme = null;
     }
 

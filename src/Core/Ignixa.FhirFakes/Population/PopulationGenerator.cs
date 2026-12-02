@@ -115,7 +115,8 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
 
         // 4. Configure lifecycle generator with sampled demographics
         var lifecycle = new PatientLifecycleGenerator(_schemaProvider)
-            .WithSeed(GenerationEntropy.DeriveSeed(patientSeed, "lifecycle"))
+            .WithSeed(options.Seed)
+            .WithEntityScope(string.Create(CultureInfo.InvariantCulture, $"population-patient/{index}"))
             .WithClock(options.Clock)
             .WithBirthYear(birthYear)
             .WithGender(patientBuilder.Gender!)

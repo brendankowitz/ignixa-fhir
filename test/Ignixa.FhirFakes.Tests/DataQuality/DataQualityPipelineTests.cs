@@ -179,6 +179,22 @@ public class DataQualityPipelineTests
     }
 
     [Fact]
+    public void GivenTaggedResourceWithNoOtherCoding_WhenCodeSystemFallbackForced_ThenMetaUntouched()
+    {
+        // Arrange
+        const string tagged = """
+            {"resourceType":"Observation","id":"tagged","meta":{"tag":[{"system":"http://ignixa.io/fhir/CodeSystem/test-isolation","code":"run-1"}]},"status":"final","code":{"text":"Glucose"}}
+            """;
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CodeSystemFallback, tagged);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource["meta"]!["tag"]![0]!["system"]!.GetValue<string>().ShouldBe("http://ignixa.io/fhir/CodeSystem/test-isolation");
+    }
+
+    [Fact]
     public void GivenCorrectedStatusForced_WhenApplied_ThenFinalBecomesCorrected()
     {
         // Act

@@ -156,7 +156,25 @@ var faker = new SchemaBasedFhirResourceFaker(schemaProvider)
 var procedure = faker.Generate("Procedure");
 ```
 
+### Reproducible by Default
+
+Scenarios, populations, lifecycles and workflow packs default to seed 0 and a fixed reference clock
+(`FakeClock.Reference`, 2025-01-01T00:00:00Z), so the same inputs give byte-identical JSON, ids and
+`meta.lastUpdated` included. Pass `FakeGenerationOptions` (seed and clock) for different data, or
+`TimeProvider.System` for wall-clock timestamps. Standalone builders stay unique unless seeded.
+
+```csharp
+var options = new FakeGenerationOptions { Seed = 7 };
+var context = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.WithAge(52)).Build();
+```
+
 ## Architecture
+
+### Foundation
+- `Determinism`: frozen, platform-independent hash, keyed random draws, UUID v8 ids and math kernels
+- `Terminology`: shared code systems and US Core demographic vocabularies with cited weights
+- `DataQuality`: realistic data-quality faults and an opt-in `DataQualityPipeline`
+- `Generation`: `FakeGenerationOptions` and `FakeClock`
 
 ### Layer 1: Random Resources
 - `BindingAwareGenerator`: Core resource generation

@@ -66,7 +66,7 @@ public static class DailyAppointmentScheduleScenario
         {
             var patientScenario = new ScenarioBuilder(
                 schemaProvider,
-                new FakeGenerationOptions { Seed = seed + i + 1, Clock = options.Clock });
+                new FakeGenerationOptions { Seed = GenerationEntropy.DeriveSeed(seed, string.Create(CultureInfo.InvariantCulture, $"appointment-patient/{i}")), Clock = options.Clock });
 
             var context = patientScenario
                 .WithTag(options.Tag)

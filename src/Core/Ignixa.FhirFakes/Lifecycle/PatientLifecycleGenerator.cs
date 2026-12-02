@@ -67,6 +67,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
 
     private int? _birthYear;
     private int _seed;
+    private string _entityScope = "lifecycle";
     private TimeProvider _clock = FakeClock.Reference;
     private string _gender = "unknown";
     private string? _givenName;
@@ -97,6 +98,17 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     public PatientLifecycleGenerator WithSeed(int seed)
     {
         _seed = seed;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the root entropy scope every draw and id of a simulation is keyed under, so lives simulated under one run
+    /// seed (for example a population's patients) get distinct ids without squeezing identity into a 32-bit seed.
+    /// </summary>
+    internal PatientLifecycleGenerator WithEntityScope(string scope)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        _entityScope = scope;
         return this;
     }
 
@@ -401,6 +413,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
             ScenarioName = $"Lifecycle_{_gender}_{birthYear}",
             Description = $"Patient lifecycle simulation from birth to age {targetAge}"
         };
+        using var entity = context.Entropy.Enter(_entityScope);
 
         // Generate initial patient at age 0
         var patient = GeneratePatient(context, birthYear);

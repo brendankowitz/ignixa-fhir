@@ -90,25 +90,12 @@ public static class ScenarioCatalog
     /// The scenario's factory method itself threw during invocation. The original exception is available
     /// via <see cref="Exception.InnerException"/>.
     /// </exception>
-    public static ScenarioContext Invoke(
-        DiscoveredScenario scenario,
-        IFhirSchemaProvider schemaProvider,
-        FakeGenerationOptions options) =>
-        Invoke(scenario, schemaProvider, options, parameterOverrides: null);
-
-    /// <summary>
-    /// Invokes a discovered scenario with <paramref name="options"/> and parameter overrides, like
-    /// <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>.
-    /// </summary>
-    /// <exception cref="ScenarioInvocationException">
-    /// The scenario's factory method itself threw during invocation. The original exception is available
-    /// via <see cref="Exception.InnerException"/>.
-    /// </exception>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "A call passing null as the third argument binds to the shipped overload, which needs no default argument, so existing calls keep compiling.")]
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
         FakeGenerationOptions options,
-        IReadOnlyDictionary<string, object?>? parameterOverrides)
+        IReadOnlyDictionary<string, object?>? parameterOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(schemaProvider);
