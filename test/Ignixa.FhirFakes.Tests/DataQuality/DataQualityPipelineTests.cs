@@ -1,0 +1,412 @@
+// -------------------------------------------------------------------------------------------------
+// Copyright (c) Ignixa Contributors. All rights reserved.
+// Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
+// -------------------------------------------------------------------------------------------------
+
+using System.Text.Json.Nodes;
+using Ignixa.Abstractions;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.Serialization.SourceNodes;
+using Ignixa.Serialization.TestSupport;
+using Ignixa.Specification.Generated;
+using Shouldly;
+
+namespace Ignixa.FhirFakes.Tests.DataQuality;
+
+public class DataQualityPipelineTests
+{
+    private const int Seed = 4242;
+
+    private static readonly IFhirSchemaProvider Schema = new R4CoreSchemaProvider();
+
+    private static readonly Uri LocalSystem = new("http://hospital.example/codes");
+
+    private const string Observation = """
+        {
+          "resourceType": "Observation",
+          "id": "obs-1",
+          "status": "final",
+          "code": {
+            "coding": [ { "system": "http://loinc.org", "code": "2345-7", "display": "Glucose" } ],
+            "text": "Glucose in blood"
+          },
+          "effectiveDateTime": "2024-03-05T08:30:00Z",
+          "valueQuantity": { "value": 7.1, "unit": "mmol/L", "system": "http://unitsofmeasure.org", "code": "mmol/L" }
+        }
+        """;
+
+    [Fact]
+    public void GivenUnitVariantForced_WhenApplied_ThenUnitIsAVariantAndCodeKept()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.UnitVariant);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.UnitVariant, "data-quality.unitVariant", "Observation.valueQuantity.unit");
+        record.Before.ShouldBe("mmol/L");
+        record.After.ShouldBeOneOf("MMOL/L", "mmol/l");
+        resource["valueQuantity"]!["unit"]!.GetValue<string>().ShouldBe(record.After);
+        resource["valueQuantity"]!["code"]!.GetValue<string>().ShouldBe("mmol/L");
+    }
+
+    [Fact]
+    public void GivenMissingUnitForced_WhenApplied_ThenQuantityKeepsOnlyItsValue()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.MissingUnit);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.MissingUnit, "data-quality.missingUnit", "Observation.valueQuantity");
+        record.Before.ShouldBe("mmol/L");
+        record.After.ShouldBeNull();
+        resource["valueQuantity"]!.ToJsonString().ShouldBe("""{"value":7.1}""");
+    }
+
+    [Fact]
+    public void GivenSentinelValueForced_WhenApplied_ThenValueIs999999()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.SentinelValue);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.SentinelValue, "data-quality.sentinelValue", "Observation.valueQuantity.value");
+        record.Before.ShouldBe("7.1");
+        record.After.ShouldBe("999999");
+        resource["valueQuantity"]!["value"]!.ToJsonString().ShouldBe("999999");
+    }
+
+    [Fact]
+    public void GivenFloatNoiseForced_WhenApplied_ThenValueIsTheNextDoubleUp()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.FloatNoise);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.FloatNoise, "data-quality.floatNoise", "Observation.valueQuantity.value");
+        record.Before.ShouldBe("7.1");
+        record.After.ShouldBe("7.1000000000000005");
+        resource["valueQuantity"]!["value"]!.ToJsonString().ShouldBe("7.1000000000000005");
+    }
+
+    [Fact]
+    public void GivenReducedDatePrecisionForced_WhenApplied_ThenDateTimeIsItsDate()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.ReducedDatePrecision);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.ReducedDatePrecision, "data-quality.reducedDatePrecision", "Observation.effectiveDateTime");
+        record.Before.ShouldBe("2024-03-05T08:30:00Z");
+        record.After.ShouldBe("2024-03-05");
+        resource["effectiveDateTime"]!.GetValue<string>().ShouldBe("2024-03-05");
+    }
+
+    [Fact]
+    public void GivenTrailingWhitespaceForced_WhenApplied_ThenOneDisplayOrTextGainsASpace()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.TrailingWhitespace);
+
+        // Assert
+        MutationRecord record = manifest.Mutations.ShouldHaveSingleItem();
+        record.Fault.ShouldBe(FaultKind.TrailingWhitespace);
+        record.Category.ShouldBe("data-quality.trailingWhitespace");
+        record.Path.ShouldBeOneOf("Observation.code.coding[0].display", "Observation.code.text");
+        record.After.ShouldBe(record.Before + " ");
+        string?[] texts = [resource["code"]!["coding"]![0]!["display"]!.GetValue<string>(), resource["code"]!["text"]!.GetValue<string>()];
+        texts.ShouldContain(record.After);
+    }
+
+    [Fact]
+    public void GivenPlaceholderTextForced_WhenApplied_ThenTextIsUnderscores()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.PlaceholderText);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.PlaceholderText, "data-quality.placeholderText", "Observation.code.text");
+        record.Before.ShouldBe("Glucose in blood");
+        record.After.ShouldBe("___");
+        resource["code"]!["text"]!.GetValue<string>().ShouldBe("___");
+    }
+
+    [Fact]
+    public void GivenFreeTextCodeForced_WhenApplied_ThenConceptKeepsOnlyItsText()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.FreeTextCode);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.FreeTextCode, "data-quality.freeTextCode", "Observation.code");
+        record.After.ShouldBe("Glucose in blood");
+        resource["code"]!.ToJsonString().ShouldBe("""{"text":"Glucose in blood"}""");
+    }
+
+    [Fact]
+    public void GivenFreeTextCodeForcedOnConceptWithoutText_WhenApplied_ThenTextIsFirstDisplay()
+    {
+        // Arrange
+        const string Json = """
+            {
+              "resourceType": "Observation",
+              "id": "obs-1",
+              "status": "final",
+              "code": { "coding": [ { "system": "http://loinc.org", "code": "2345-7", "display": "Glucose" } ] }
+            }
+            """;
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.FreeTextCode, Json);
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().After.ShouldBe("Glucose");
+        resource["code"]!.ToJsonString().ShouldBe("""{"text":"Glucose"}""");
+    }
+
+    [Fact]
+    public void GivenCodeSystemFallbackForced_WhenApplied_ThenCodingSystemIsLocal()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CodeSystemFallback);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.CodeSystemFallback, "data-quality.codeSystemFallback", "Observation.code.coding[0].system");
+        record.Before.ShouldBe("http://loinc.org");
+        record.After.ShouldBe("http://hospital.example/codes");
+        resource["code"]!["coding"]![0]!["system"]!.GetValue<string>().ShouldBe("http://hospital.example/codes");
+        resource["valueQuantity"]!["system"]!.GetValue<string>().ShouldBe("http://unitsofmeasure.org");
+    }
+
+    [Fact]
+    public void GivenCorrectedStatusForced_WhenApplied_ThenFinalBecomesCorrected()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CorrectedStatus);
+
+        // Assert
+        MutationRecord record = SingleRecord(manifest, FaultKind.CorrectedStatus, "data-quality.correctedStatus", "Observation.status");
+        record.Before.ShouldBe("final");
+        record.After.ShouldBe("corrected");
+        resource["status"]!.GetValue<string>().ShouldBe("corrected");
+    }
+
+    [Fact]
+    public void GivenCorrectedStatusForcedOnPatient_WhenApplied_ThenNothingChanges()
+    {
+        // Arrange
+        const string Patient = """{"resourceType":"Patient","id":"p-1","active":true}""";
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CorrectedStatus, Patient);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource.ToJsonString().ShouldBe(JsonNode.Parse(Patient)!.ToJsonString());
+    }
+
+    [Fact]
+    public void GivenEverySupportedFaultAtRateZero_WhenApplied_ThenNothingChanges()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, DataQualityPipeline.SupportedFaults.ToDictionary(fault => fault, _ => 0.0), localCodeSystem: LocalSystem);
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource.MutableNode().ToJsonString().ShouldBe(JsonNode.Parse(Observation)!.ToJsonString());
+    }
+
+    [Fact]
+    public void GivenRatedFaultsAtScaleZero_WhenApplied_ThenNothingChanges()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 1 }, scale: 0);
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+
+        // Act / Assert
+        pipeline.Apply(resource).Mutations.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GivenSameSeed_WhenAppliedTwice_ThenIdenticalOutputAndManifests()
+    {
+        // Arrange
+        Dictionary<FaultKind, double> rates = DataQualityPipeline.SupportedFaults.ToDictionary(fault => fault, _ => 0.3);
+
+        // Act
+        (string[] firstJson, string[] firstManifests) = Run(new DataQualityPipeline(Seed, Schema, rates, localCodeSystem: LocalSystem), 200);
+        (string[] secondJson, string[] secondManifests) = Run(new DataQualityPipeline(Seed, Schema, Reversed(rates), localCodeSystem: LocalSystem), 200);
+
+        // Assert
+        secondJson.ShouldBe(firstJson);
+        secondManifests.ShouldBe(firstManifests);
+        firstManifests.ShouldContain(manifest => manifest.Contains("data-quality.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GivenOtherSeed_WhenApplied_ThenOutputDiffers()
+    {
+        // Arrange
+        Dictionary<FaultKind, double> rates = new() { [FaultKind.UnitVariant] = 0.5 };
+
+        // Act
+        (string[] first, _) = Run(new DataQualityPipeline(Seed, Schema, rates), 200);
+        (string[] second, _) = Run(new DataQualityPipeline(Seed + 1, Schema, rates), 200);
+
+        // Assert
+        first.ShouldNotBe(second);
+    }
+
+    [Fact]
+    public void GivenAnotherFaultsRateChanged_WhenApplied_ThenResourcesHitByAFaultUnchanged()
+    {
+        // Arrange
+        var low = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 0.3, [FaultKind.CorrectedStatus] = 0.1 });
+        var high = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 0.3, [FaultKind.CorrectedStatus] = 0.9 });
+
+        // Act
+        string[] hitLow = HitBy(low, FaultKind.UnitVariant, 500);
+        string[] hitHigh = HitBy(high, FaultKind.UnitVariant, 500);
+
+        // Assert
+        hitHigh.ShouldBe(hitLow);
+        hitLow.Length.ShouldBeInRange(100, 200);
+        HitBy(high, FaultKind.CorrectedStatus, 500).Length.ShouldBeGreaterThan(HitBy(low, FaultKind.CorrectedStatus, 500).Length);
+    }
+
+    [Fact]
+    public void GivenCompetingFaultsOnOneValue_WhenForced_ThenTheLowerFaultWins()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.FloatNoise] = 1, [FaultKind.SentinelValue] = 1 });
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.SentinelValue);
+        resource.MutableNode()["valueQuantity"]!["value"]!.ToJsonString().ShouldBe("999999");
+    }
+
+    [Theory]
+    [InlineData(FaultKind.ImplausibleValue)]
+    [InlineData(FaultKind.DroppedOptionalLink)]
+    [InlineData(FaultKind.ExactDuplicate)]
+    [InlineData(FaultKind.DuplicateIdentifier)]
+    [InlineData(FaultKind.BoilerplateNarrative)]
+    [InlineData((FaultKind)15)]
+    public void GivenFaultNotApplicableToOneResource_WhenConstructed_ThenThrows(FaultKind fault) =>
+        Should.Throw<ArgumentException>(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [fault] = 0.1 }))
+            .Message.ShouldContain(fault.ToString());
+
+    [Fact]
+    public void GivenEveryFaultKind_WhenClassified_ThenSupportedOrRejected()
+    {
+        // Act
+        FaultKind[] rejected =
+        [
+            .. Enum.GetValues<FaultKind>().Where(fault =>
+                Record.Exception(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [fault] = 0.1 }, localCodeSystem: LocalSystem)) is ArgumentException),
+        ];
+
+        // Assert
+        rejected.ShouldBe([FaultKind.ImplausibleValue, FaultKind.DroppedOptionalLink, FaultKind.ExactDuplicate, FaultKind.DuplicateIdentifier, FaultKind.BoilerplateNarrative]);
+        DataQualityPipeline.SupportedFaults.ShouldBe(Enum.GetValues<FaultKind>().Except(rejected));
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(1.1)]
+    [InlineData(double.NaN)]
+    public void GivenRateOutsideUnitInterval_WhenConstructed_ThenThrows(double rate) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.MissingUnit] = rate }));
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(double.PositiveInfinity)]
+    public void GivenInvalidScale_WhenConstructed_ThenThrows(double scale) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double>(), scale));
+
+    [Fact]
+    public void GivenCodeSystemFallbackRatedWithoutLocalSystem_WhenConstructed_ThenThrows()
+    {
+        // Arrange
+        var rates = new Dictionary<FaultKind, double> { [FaultKind.CodeSystemFallback] = 0.1 };
+
+        // Act / Assert
+        Should.Throw<ArgumentException>(() => new DataQualityPipeline(Seed, Schema, rates)).ParamName.ShouldBe("localCodeSystem");
+        Should.Throw<ArgumentException>(() => new DataQualityPipeline(Seed, Schema, rates, localCodeSystem: new Uri("codes", UriKind.Relative)));
+    }
+
+    [Fact]
+    public void GivenResourceWithoutId_WhenApplied_ThenThrows()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 1 });
+
+        // Act / Assert
+        Should.Throw<ArgumentException>(() => pipeline.Apply(ResourceJsonNode.Parse("""{"resourceType":"Observation","status":"final"}""")));
+    }
+
+    [Fact]
+    public void GivenAppliedFault_WhenManifestSerialized_ThenFaultIsNamedByCategoryOnly()
+    {
+        // Arrange
+        (_, MutationManifest manifest) = Force(FaultKind.CorrectedStatus);
+
+        // Act
+        string json = manifest.ToJson();
+
+        // Assert
+        json.ShouldContain("\"category\": \"data-quality.correctedStatus\"");
+        json.ShouldNotContain("fault", Case.Insensitive);
+    }
+
+    private static (JsonObject Resource, MutationManifest Manifest) Force(FaultKind fault, string json = Observation)
+    {
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [fault] = 1 }, localCodeSystem: LocalSystem);
+        ResourceJsonNode resource = ResourceJsonNode.Parse(json);
+        MutationManifest manifest = pipeline.Apply(resource);
+        return (resource.MutableNode(), manifest);
+    }
+
+    private static MutationRecord SingleRecord(MutationManifest manifest, FaultKind fault, string category, string path)
+    {
+        MutationRecord record = manifest.Mutations.ShouldHaveSingleItem();
+        record.Fault.ShouldBe(fault);
+        record.Category.ShouldBe(category);
+        record.Path.ShouldBe(path);
+        return record;
+    }
+
+    private static (string[] Json, string[] Manifests) Run(DataQualityPipeline pipeline, int count)
+    {
+        var json = new string[count];
+        var manifests = new string[count];
+        for (int i = 0; i < count; i++)
+        {
+            ResourceJsonNode resource = ResourceJsonNode.Parse(Observation.Replace("obs-1", $"obs-{i}", StringComparison.Ordinal));
+            manifests[i] = pipeline.Apply(resource).ToJson();
+            json[i] = resource.MutableNode().ToJsonString();
+        }
+
+        return (json, manifests);
+    }
+
+    private static string[] HitBy(DataQualityPipeline pipeline, FaultKind fault, int count) =>
+    [
+        .. Enumerable.Range(0, count)
+            .Select(i => ResourceJsonNode.Parse(Observation.Replace("obs-1", $"obs-{i}", StringComparison.Ordinal)))
+            .Select(resource => pipeline.Apply(resource))
+            .Where(manifest => manifest.Mutations.Any(record => record.Fault == fault))
+            .Select(manifest => manifest.ResourceId),
+    ];
+
+    private static Dictionary<FaultKind, double> Reversed(Dictionary<FaultKind, double> rates) =>
+        rates.Reverse().ToDictionary(rate => rate.Key, rate => rate.Value);
+}

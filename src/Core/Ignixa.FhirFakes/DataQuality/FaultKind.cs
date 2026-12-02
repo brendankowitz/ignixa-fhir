@@ -8,7 +8,8 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// <summary>
 /// The closed catalogue of data-quality faults: each is a kind of messiness observed in real acute-care data, and
 /// nothing outside this list is ever injected. Values are frozen (they feed <see cref="FaultDecisions"/>). The cohort
-/// engine (<c>Ignixa.FhirFakes.Cohort</c>) applies every kind.
+/// engine (<c>Ignixa.FhirFakes.Cohort</c>) applies every kind; <see cref="DataQualityPipeline"/> applies those that make
+/// sense on a single resource.
 /// </summary>
 public enum FaultKind
 {
