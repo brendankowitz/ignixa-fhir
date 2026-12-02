@@ -626,6 +626,11 @@ var bundle = scenario.ToBundle();
 
 The `ignixa-fakes` tool generates FHIR test data from the command line.
 
+:::tip Large, reproducible cohorts
+For deterministic acute-care cohorts of hospital patients as NDJSON, from 100 patients to a petabyte, sharded and ready
+for `$import`, use the alpha `ignixa-cohort` tool. See [FHIR Fakes Cohorts](./fhir-fakes-cohorts.md).
+:::
+
 ### Installation
 
 ```bash
@@ -1084,3 +1089,4 @@ var scenario = new ScenarioBuilder(r5Schema)
 
 - [Core SDK Overview](/docs/core-sdk/overview)
 - [Validation](/docs/core-sdk/validation)
+- [FHIR Fakes Cohorts](/docs/core-sdk/fhir-fakes-cohorts)

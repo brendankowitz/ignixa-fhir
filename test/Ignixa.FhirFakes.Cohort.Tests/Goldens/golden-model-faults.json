@@ -1,0 +1,23 @@
+{
+  "canonicals": { "localCodeSystem": "http://ignixa.dev/fhir/cohort/CodeSystem/local" },
+  "messiness": {
+    "scale": 1,
+    "faults": {
+      "UnitVariant": { "LabObservation": 0.1, "EdObservation": 0.1, "EdVitalSignsObservation": 0.1, "IcuChartObservation": 0.1, "IcuOutputObservation": 0.1 },
+      "MissingUnit": { "LabObservation": 0.1, "EdObservation": 0.1, "EdVitalSignsObservation": 0.1, "IcuChartObservation": 0.1, "IcuOutputObservation": 0.1 },
+      "SentinelValue": { "LabObservation": 0.1, "EdObservation": 0.1, "EdVitalSignsObservation": 0.1, "IcuChartObservation": 0.1, "IcuOutputObservation": 0.1 },
+      "ImplausibleValue": { "LabObservation": 0.1, "EdObservation": 0.1, "EdVitalSignsObservation": 0.1, "IcuChartObservation": 0.1, "IcuOutputObservation": 0.1 },
+      "FloatNoise": { "LabObservation": 0.2, "EdObservation": 0.2, "EdVitalSignsObservation": 0.2, "IcuChartObservation": 0.2, "IcuOutputObservation": 0.2 },
+      "ReducedDatePrecision": { "LabSpecimen": 0.1, "HospitalProcedure": 0.1, "EdProcedure": 0.1, "IcuProcedure": 0.1, "MedicationRequest": 0.1, "HospitalMedicationDispense": 0.1, "EdMedicationDispense": 0.1, "EdMedicationStatement": 0.1, "HospitalMedicationAdministration": 0.1, "IcuMedicationAdministration": 0.1, "LabObservation": 0.1 },
+      "TrailingWhitespace": { "HospitalCondition": 0.1, "EdCondition": 0.1, "HospitalProcedure": 0.1, "EdProcedure": 0.1, "IcuProcedure": 0.1, "EdMedicationStatement": 0.1, "LabObservation": 0.1 },
+      "PlaceholderText": { "EdMedicationStatement": 0.1, "LabObservation": 0.1 },
+      "FreeTextCode": { "HospitalCondition": 0.5, "EdCondition": 0.5, "HospitalProcedure": 0.5, "EdProcedure": 0.5, "IcuProcedure": 0.5, "EdMedicationStatement": 0.5 },
+      "CodeSystemFallback": { "HospitalCondition": 0.1, "EdCondition": 0.1, "HospitalProcedure": 0.1, "EdProcedure": 0.1, "IcuProcedure": 0.1, "EdMedicationStatement": 0.1, "LabObservation": 0.1 },
+      "DroppedOptionalLink": { "HospitalEncounter": 1 },
+      "ExactDuplicate": { "LabObservation": 0.1, "EdVitalSignsObservation": 0.1, "IcuChartObservation": 0.1, "IcuOutputObservation": 0.1 },
+      "DuplicateIdentifier": { "LabObservation": 0.1, "IcuChartObservation": 0.1 },
+      "CorrectedStatus": { "LabObservation": 0.1, "MicrobiologyTestObservation": 0.1, "MicrobiologyOrganismObservation": 0.1, "MicrobiologySusceptibilityObservation": 0.1, "IcuChartObservation": 0.1 },
+      "BoilerplateNarrative": { "LabObservation": 0.1, "MicrobiologyTestObservation": 0.1 }
+    }
+  }
+}

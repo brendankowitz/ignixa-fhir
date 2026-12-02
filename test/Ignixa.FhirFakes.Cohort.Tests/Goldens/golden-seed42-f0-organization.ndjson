@@ -1,0 +1,2 @@
+# engineVersion=1
+{"resourceType":"Organization","id":"21914efd-7b58-877c-872e-128550ca4146","meta":{"profile":["http://ignixa.dev/fhir/cohort/StructureDefinition/organization"]},"identifier":[{"system":"http://ignixa.dev/fhir/cohort/sid/organization","value":"0"}],"active":true,"type":[{"coding":[{"system":"http://terminology.hl7.org/CodeSystem/organization-type","code":"prov","display":"Healthcare Provider"}]}],"name":"Hospital 0"}

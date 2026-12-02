@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\Core\Extensions\Ignixa.Extensions.FirelySdk6\Ignixa.Extensions.FirelySdk6.csproj" />
     <ProjectReference Include="..\..\src\Core\Ignixa.SqlOnFhir\Ignixa.SqlOnFhir.csproj" />
     <ProjectReference Include="..\..\src\Core\Ignixa.SqlOnFhir.Writers\Ignixa.SqlOnFhir.Writers.csproj" />
+    <ProjectReference Include="..\..\src\Core\Ignixa.FhirFakes.Cohort\Ignixa.FhirFakes.Cohort.csproj" />
   </ItemGroup>
 
   <ItemGroup>

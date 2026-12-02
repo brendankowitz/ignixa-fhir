@@ -93,6 +93,7 @@ const sidebars = {
         'core-sdk/search',
         'core-sdk/deid',
         'core-sdk/fhir-fakes',
+        'core-sdk/fhir-fakes-cohorts',
         'core-sdk/package-management',
         'core-sdk/narrative-generator',
         'core-sdk/fhir-mapping-language',

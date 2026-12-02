@@ -1,0 +1,14 @@
+{
+  "name": "icu-heavy",
+  "description": "Heavier ICU documentation for 30% of patients with an ICU stay: twice the charting and outputs, half again the ICU procedures, medications and datetime events. It cannot add ICU stays (the skeleton always comes from the base model); for more ICU patients, raise topology.icuShare in a model layer.",
+  "applies": { "fraction": 0.3, "when": { "encounter.hasIcu": true } },
+  "patch": {
+    "volumes": {
+      "chart": { "density": 2 },
+      "output": { "density": 2 },
+      "procedureEvent": { "density": 1.5 },
+      "icuMedication": { "density": 1.5 },
+      "datetimeEvent": { "density": 1.5 }
+    }
+  }
+}
