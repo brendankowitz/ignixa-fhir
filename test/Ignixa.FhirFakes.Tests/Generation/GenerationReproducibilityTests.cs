@@ -287,6 +287,24 @@ public class GenerationReproducibilityTests
     }
 
     [Fact]
+    public void GivenSameSeedAtMaximumDensity_WhenGenerating_ThenGeneratedDatesAreReproducibleAndFollowTheClock()
+    {
+        // Arrange: Maximum density populates Period elements, whose dates Bogus computes relative to its clock
+        var clock = FakeClock.At(new DateTimeOffset(2000, 6, 1, 0, 0, 0, TimeSpan.Zero));
+        var first = new SchemaBasedFhirResourceFaker(_schemaProvider, 5, clock) { Density = GenerationDensity.Maximum };
+        var second = new SchemaBasedFhirResourceFaker(_schemaProvider, 5, clock) { Density = GenerationDensity.Maximum };
+
+        // Act
+        var firstNode = first.Generate("Encounter").MutableNode();
+        var secondJson = second.Generate("Encounter").MutableNode().ToJsonString();
+
+        // Assert
+        firstNode.ToJsonString().ShouldBe(secondJson);
+        var start = DateTime.Parse(firstNode["period"]!["start"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture);
+        start.ShouldBeInRange(new DateTime(1998, 6, 1), new DateTime(2000, 6, 1));
+    }
+
+    [Fact]
     public void GivenUnseededSchemaFakers_WhenGenerating_ThenIdsDifferButTimestampsUseReferenceClock()
     {
         // Act
