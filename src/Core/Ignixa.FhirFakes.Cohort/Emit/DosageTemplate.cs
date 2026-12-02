@@ -6,6 +6,7 @@
 using System.Buffers;
 using System.Globalization;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
@@ -19,7 +20,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// </summary>
 internal sealed class DosageTemplate
 {
-    private const string Snomed = "http://snomed.info/sct";
+    private const string Snomed = CodeSystems.SnomedCt;
     private const string FrequencySystem = "http://terminology.hl7.org/CodeSystem/v3-GTSAbbreviation";
 
     private readonly byte[][] _requestInstructions;

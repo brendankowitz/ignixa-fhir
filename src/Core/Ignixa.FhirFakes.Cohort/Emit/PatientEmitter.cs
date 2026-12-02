@@ -5,7 +5,9 @@
 
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -53,11 +55,12 @@ internal sealed class PatientEmitter
 
     private static ReadOnlySpan<byte> ExtensionClose => "]"u8;
 
-    private static ReadOnlySpan<byte> RaceOpen =>
-        "{\"url\":\"http://hl7.org/fhir/us/core/StructureDefinition/us-core-race\",\"extension\":[{\"url\":\"ombCategory\",\"valueCoding\":{\"system\":\"urn:oid:2.16.840.1.113883.6.238\",\"code\":\""u8;
+    // Segments naming shared terminology are encoded once from Ignixa.FhirFakes' constants.
+    private static readonly byte[] RaceOpen = Encoding.UTF8.GetBytes(
+        $"{{\"url\":\"{UsCoreUrls.RaceExtension}\",\"extension\":[{{\"url\":\"ombCategory\",\"valueCoding\":{{\"system\":\"{CodeSystems.CdcRaceAndEthnicity}\",\"code\":\"");
 
-    private static ReadOnlySpan<byte> EthnicityOpen =>
-        "{\"url\":\"http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity\",\"extension\":[{\"url\":\"ombCategory\",\"valueCoding\":{\"system\":\"urn:oid:2.16.840.1.113883.6.238\",\"code\":\""u8;
+    private static readonly byte[] EthnicityOpen = Encoding.UTF8.GetBytes(
+        $"{{\"url\":\"{UsCoreUrls.EthnicityExtension}\",\"extension\":[{{\"url\":\"ombCategory\",\"valueCoding\":{{\"system\":\"{CodeSystems.CdcRaceAndEthnicity}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> CodingAfterCode => "\",\"display\":\""u8;
 
@@ -65,8 +68,7 @@ internal sealed class PatientEmitter
 
     private static ReadOnlySpan<byte> OmbClose => "\"}]}"u8;
 
-    private static ReadOnlySpan<byte> BirthSexOpen =>
-        "{\"url\":\"http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex\",\"valueCode\":\""u8;
+    private static readonly byte[] BirthSexOpen = Encoding.UTF8.GetBytes($"{{\"url\":\"{UsCoreUrls.BirthSexExtension}\",\"valueCode\":\"");
 
     private static ReadOnlySpan<byte> BirthSexClose => "\"}"u8;
 
@@ -82,13 +84,13 @@ internal sealed class PatientEmitter
 
     private static ReadOnlySpan<byte> DeceasedClose => "\""u8;
 
-    private static ReadOnlySpan<byte> MaritalStatusOpen =>
-        ",\"maritalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-MaritalStatus\",\"code\":\""u8;
+    private static readonly byte[] MaritalStatusOpen = Encoding.UTF8.GetBytes(
+        $",\"maritalStatus\":{{\"coding\":[{{\"system\":\"{CodeSystems.V3MaritalStatus}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> MaritalStatusClose => "\"}]}"u8;
 
-    private static ReadOnlySpan<byte> CommunicationOpen =>
-        ",\"communication\":[{\"language\":{\"coding\":[{\"system\":\"urn:ietf:bcp:47\",\"code\":\""u8;
+    private static readonly byte[] CommunicationOpen = Encoding.UTF8.GetBytes(
+        $",\"communication\":[{{\"language\":{{\"coding\":[{{\"system\":\"{CodeSystems.Bcp47}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> CommunicationClose => "\"}]}}]"u8;
 

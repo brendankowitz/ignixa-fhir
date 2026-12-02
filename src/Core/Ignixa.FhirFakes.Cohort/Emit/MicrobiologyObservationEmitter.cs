@@ -5,6 +5,7 @@
 
 using System.Buffers;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -23,7 +24,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// </summary>
 internal sealed class MicrobiologyObservationEmitter
 {
-    private const string Loinc = "http://loinc.org";
+    private const string Loinc = CodeSystems.Loinc;
 
     // A minimum inhibitory concentration's unit, as UCUM text and code.
     private const string MicUnit = "ug/mL";
