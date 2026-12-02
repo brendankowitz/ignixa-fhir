@@ -74,6 +74,7 @@ public static class ScenarioCatalog
     /// The scenario's factory method itself threw during invocation. The original exception is available
     /// via <see cref="Exception.InnerException"/>.
     /// </exception>
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Shipped before the options overloads; making its optional parameter required would break callers, and RS0026 keeps the overloads unambiguous.")]
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
@@ -92,8 +93,22 @@ public static class ScenarioCatalog
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
+        FakeGenerationOptions options) =>
+        Invoke(scenario, schemaProvider, options, parameterOverrides: null);
+
+    /// <summary>
+    /// Invokes a discovered scenario with <paramref name="options"/> and parameter overrides, like
+    /// <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>.
+    /// </summary>
+    /// <exception cref="ScenarioInvocationException">
+    /// The scenario's factory method itself threw during invocation. The original exception is available
+    /// via <see cref="Exception.InnerException"/>.
+    /// </exception>
+    public static ScenarioContext Invoke(
+        DiscoveredScenario scenario,
+        IFhirSchemaProvider schemaProvider,
         FakeGenerationOptions options,
-        IReadOnlyDictionary<string, object?>? parameterOverrides = null)
+        IReadOnlyDictionary<string, object?>? parameterOverrides)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(schemaProvider);
