@@ -124,19 +124,24 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 - `--param <name=value>` - Override a scenario parameter, repeatable (`scenario` command only)
 - `--density <minimal|realistic|maximum>` - Control how many optional elements are populated (`resource` command; default `minimal`)
 - `--theme <domain|none>` - Clinical theme for coherent code selection, e.g. `cardiology`, `orthopedic-surgery`, or `none` to disable (`resource` command)
-- `--seed <number>` - Seed for reproducible generation (`resource` command)
+- `--seed <number>` - Seed for reproducible generation. `scenario`, `population` and `workflow` default to `0`, so their output is reproducible out of the box; `resource` output is new on every run unless a seed is given
+- `--reference-time <iso-8601>` - Instant that generated timestamps (`meta.lastUpdated`, ages, scenario start dates) are computed from; default `2025-01-01T00:00:00Z` (all generating commands)
 - `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command)
 - `--validate` - Validate generated resources against the FHIR schema
 
 **Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value).
 
+## Reproducibility
+
+`scenario`, `population` and `workflow` are pure functions of their arguments: the same `--seed`, `--reference-time` and other options produce byte-identical files, including resource ids and `meta.lastUpdated`. Pass different seeds to generate different data.
+
 ## Output
 
 All commands generate JSON files in the specified output directory with the format:
 - Single resources: `{resource}-{name}-{id}.json` or `patient-{id}.json`
-- Scenarios: `bundle-{scenario}-{id}.json`
-- Populations (bundles): `bundle-population-{city}-{count}-{id}.json`
-- Populations (ndjson): `{version}-population-{city}-{ResourceType}-{count}-{id}.ndjson`
+- Scenarios: `bundle-{scenario}-{bundleId}.json` (the bundle id derives from its contents)
+- Populations (bundles): `bundle-population-{city}-{count}-seed{seed}.json`
+- Populations (ndjson): `{version}-population-{city}-{ResourceType}-{count}-seed{seed}.ndjson`
 
 ## Examples
 

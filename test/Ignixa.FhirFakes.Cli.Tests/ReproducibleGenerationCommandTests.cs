@@ -1,0 +1,159 @@
+// -------------------------------------------------------------------------------------------------
+// Copyright (c) Ignixa Contributors. All rights reserved.
+// Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
+// -------------------------------------------------------------------------------------------------
+
+using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Cli.Commands;
+using Ignixa.FhirFakes.Generation;
+using Ignixa.Specification.Generated;
+using Shouldly;
+
+namespace Ignixa.FhirFakes.Cli.Tests;
+
+[Collection(CliExitCodeGroup.Name)]
+public class ReproducibleGenerationCommandTests
+{
+    [Fact]
+    public void GivenNoReferenceTime_WhenParsingClock_ThenReferenceClockIsUsed()
+    {
+        // Act
+        var parsed = GenerationCliOptions.TryParseClock(null, out var clock, out var error);
+
+        // Assert
+        parsed.ShouldBeTrue();
+        error.ShouldBeNull();
+        clock.GetUtcNow().ShouldBe(FakeClock.ReferenceTime);
+    }
+
+    [Theory]
+    [InlineData("2030-06-15T08:30:00Z")]
+    [InlineData("2030-06-15T10:30:00+02:00")]
+    [InlineData("2030-06-15T08:30:00")]
+    public void GivenIso8601ReferenceTime_WhenParsingClock_ThenClockIsFixedAtThatInstant(string value)
+    {
+        // Act
+        var parsed = GenerationCliOptions.TryParseClock(value, out var clock, out _);
+
+        // Assert
+        parsed.ShouldBeTrue();
+        clock.GetUtcNow().ShouldBe(new DateTimeOffset(2030, 6, 15, 8, 30, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void GivenMalformedReferenceTime_WhenParsingClock_ThenParsingFailsWithMessage()
+    {
+        // Act
+        var parsed = GenerationCliOptions.TryParseClock("next tuesday", out _, out var error);
+
+        // Assert
+        parsed.ShouldBeFalse();
+        error.ShouldNotBeNull();
+        error.ShouldContain("--reference-time");
+    }
+
+    [Fact]
+    public async Task GivenSameSeed_WhenRunningPopulationTwice_ThenFilesAreByteIdentical()
+    {
+        // Act
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "5");
+        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "5");
+
+        // Assert
+        first.ExitCode.ShouldBe(0);
+        first.Files.ShouldNotBeEmpty();
+        first.Files.ShouldBe(second.Files);
+    }
+
+    [Fact]
+    public async Task GivenDifferentSeeds_WhenRunningPopulation_ThenOutputDiffers()
+    {
+        // Act
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "1");
+        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "2");
+
+        // Assert
+        first.Files.Values.Single().ShouldNotBe(second.Files.Values.Single());
+    }
+
+    [Fact]
+    public async Task GivenReferenceTime_WhenRunningScenario_ThenTimestampsFollowIt()
+    {
+        // Act
+        var result = await RunAsync(
+            ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"),
+            "DiabeticPatient",
+            "--reference-time",
+            "2031-03-04T05:06:07Z");
+
+        // Assert
+        result.ExitCode.ShouldBe(0);
+        var bundle = JsonNode.Parse(result.Files.Values.Single())!;
+        var lastUpdated = bundle["entry"]!.AsArray()
+            .Select(entry => entry!["resource"]!["meta"]!["lastUpdated"]!.GetValue<string>())
+            .Distinct()
+            .ToList();
+        lastUpdated.ShouldBe([new DateTime(2031, 3, 4, 5, 6, 7, DateTimeKind.Utc).ToString("o")]);
+    }
+
+    [Fact]
+    public async Task GivenNoSeed_WhenRunningScenarioTwice_ThenFilesAreByteIdenticalToSeedZero()
+    {
+        // Act
+        var unseeded = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient");
+        var seedZero = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient", "--seed", "0");
+
+        // Assert
+        unseeded.Files.ShouldBe(seedZero.Files);
+    }
+
+    [Fact]
+    public async Task GivenSameArguments_WhenRunningWorkflowTwice_ThenFilesAreByteIdentical()
+    {
+        // Act
+        var first = await RunAsync(WorkflowCommand.Create(new R4CoreSchemaProvider(), "r4"), "DailyAppointmentSchedule");
+        var second = await RunAsync(WorkflowCommand.Create(new R4CoreSchemaProvider(), "r4"), "DailyAppointmentSchedule");
+
+        // Assert
+        first.ExitCode.ShouldBe(0);
+        first.Files.Count.ShouldBe(2);
+        first.Files.ShouldBe(second.Files);
+    }
+
+    [Fact]
+    public async Task GivenMalformedReferenceTime_WhenRunningPopulation_ThenExitsWithUsageError()
+    {
+        // Act
+        var result = await RunAsync(
+            PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"),
+            "--count",
+            "1",
+            "--reference-time",
+            "not-a-date");
+
+        // Assert
+        result.ExitCode.ShouldBe(2);
+        result.Files.ShouldBeEmpty();
+    }
+
+    private static async Task<RunResult> RunAsync(System.CommandLine.Command command, params string[] args)
+    {
+        Environment.ExitCode = 0;
+        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
+        Directory.CreateDirectory(outDir);
+        try
+        {
+            await command.Parse([.. args, "--out", outDir]).InvokeAsync();
+            var files = new SortedDictionary<string, string>(
+                Directory.GetFiles(outDir).ToDictionary(file => Path.GetFileName(file), File.ReadAllText),
+                StringComparer.Ordinal);
+            return new RunResult(Environment.ExitCode, files);
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    private sealed record RunResult(int ExitCode, SortedDictionary<string, string> Files);
+}

@@ -3,6 +3,7 @@ using System.CommandLine;
 using Ignixa.FhirFakes;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.Serialization;
@@ -29,7 +30,8 @@ internal static class ResourceCommand
         var fromOption = new Option<string?>("--from") { Description = "City to generate from" };
         var validateOption = new Option<bool>("--validate") { Description = "Validate generated resource against schema", DefaultValueFactory = _ => false };
         var edgeCasesOption = new Option<string?>("--edge-cases") { Description = "Enable edge-case perturbation. Optionally specify comma-separated selectors (families or categories).", Arity = ArgumentArity.ZeroOrOne };
-        var seedOption = new Option<int?>("--seed") { Description = "Seed for reproducible edge-case generation" };
+        var seedOption = new Option<int?>("--seed") { Description = "Seed for reproducible generation, including edge cases. When omitted, each run produces a new resource" };
+        var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
         var includeInvalidOption = new Option<bool>("--include-invalid") { Description = "Include non-validity-preserving (MayViolate/AlwaysInvalid) strategies when edge-cases are enabled", DefaultValueFactory = _ => false };
         var densityOption = new Option<string?>("--density") { Description = "Generation density: minimal|realistic|maximum (default minimal). realistic/maximum use the schema generator for ANY resource type and therefore IGNORE --firstname/--surname/--from and the Observation stateName specialization. realistic currently behaves identically to minimal." };
         var themeOption = new Option<string?>("--theme") { Description = "Clinical theme for coherent code selection with --density maximum (e.g. cardiology, endocrinology, orthopedic-surgery). Omit for a random theme per resource; use 'none' to disable theming." };
@@ -48,6 +50,7 @@ internal static class ResourceCommand
         resourceCommand.Options.Add(densityOption);
         resourceCommand.Options.Add(themeOption);
         resourceCommand.Options.Add(verboseOption);
+        resourceCommand.Options.Add(referenceTimeOption);
 
         resourceCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -65,7 +68,14 @@ internal static class ResourceCommand
             var explicitSeed = parseResult.GetValue(seedOption);
             var includeInvalid = parseResult.GetValue(includeInvalidOption);
             var verbose = parseResult.GetValue(verboseOption);
-            var seed = explicitSeed ?? (edgeCasesEnabled ? GenerateSeed() : 0);
+            var seed = explicitSeed ?? GenerateSeed();
+
+            if (!GenerationCliOptions.TryParseClock(parseResult.GetValue(referenceTimeOption), out var clock, out var clockError))
+            {
+                await Console.Error.WriteLineAsync($"✗ {clockError}");
+                Environment.ExitCode = 2;
+                return;
+            }
 
             if (!TryParseDensity(parseResult.GetValue(densityOption), out var density))
             {
@@ -85,12 +95,16 @@ internal static class ResourceCommand
                 Console.WriteLine($"Seed: {seed}  (pass --seed {seed} to replay)");
 
             await HandleResourceCommand(schemaProvider, fhirVersion, resourceType, stateName, outFolder,
-                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, explicitSeed, includeInvalid, density, theme, verbose, cancellationToken);
+                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, includeInvalid, density, theme, clock, verbose, cancellationToken);
         });
 
         return resourceCommand;
     }
 
+    /// <summary>
+    /// The CLI's only unseeded entropy: a fresh seed for runs without <c>--seed</c>, printed for edge-case runs so
+    /// they can be replayed.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
     private static int GenerateSeed() => Random.Shared.Next();
 
@@ -161,10 +175,10 @@ internal static class ResourceCommand
         bool edgeCasesEnabled,
         string[] selectors,
         int seed,
-        int? explicitSeed,
         bool includeInvalid,
         GenerationDensity density,
         ClinicalDomain? theme,
+        TimeProvider clock,
         bool verbose,
         CancellationToken cancellationToken)
     {
@@ -175,11 +189,11 @@ internal static class ResourceCommand
             if (density != GenerationDensity.Minimal)
             {
                 await HandleGenericDensity(schemaProvider, fhirVersion, resourceType, outFolder, validate,
-                    edgeCasesEnabled, selectors, seed, explicitSeed, includeInvalid, density, theme, cancellationToken);
+                    edgeCasesEnabled, selectors, seed, includeInvalid, density, theme, clock, cancellationToken);
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var builder = PatientBuilderFactory.Create(schemaProvider, explicitSeed);
+                var builder = PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock);
 
                 if (!string.IsNullOrEmpty(firstname))
                     builder.WithGivenName(firstname);
@@ -199,7 +213,7 @@ internal static class ResourceCommand
                 var patient = builder.Build();
                 var manifest = ApplyEdgeCases(schemaProvider, patient, edgeCasesEnabled, selectors, seed, includeInvalid);
 
-                var id = string.IsNullOrEmpty(patient.Id) ? Guid.NewGuid().ToString() : patient.Id;
+                var id = string.IsNullOrEmpty(patient.Id) ? "unknown" : patient.Id;
                 var filename = $"{fhirVersion}-patient-{id}.json";
                 var outputPath = Path.Combine(outFolder, filename);
 
@@ -225,9 +239,9 @@ internal static class ResourceCommand
                     return;
                 }
 
-                var faker = new SchemaBasedFhirResourceFaker(schemaProvider) { Theme = theme };
-                var context = new Ignixa.FhirFakes.Scenarios.ScenarioContext();
-                var patient = PatientBuilderFactory.Create(schemaProvider).Build();
+                var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Theme = theme };
+                var context = new Ignixa.FhirFakes.Scenarios.ScenarioContext(new FakeGenerationOptions { Seed = seed, Clock = clock });
+                var patient = PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock).Build();
                 context.Patient = patient;
 
                 observationState.Execute(context, faker);
@@ -238,7 +252,7 @@ internal static class ResourceCommand
                     var observation = allResources[allResources.Count - 1];
                     var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
 
-                    var id = string.IsNullOrEmpty(observation.Id) ? Guid.NewGuid().ToString() : observation.Id;
+                    var id = string.IsNullOrEmpty(observation.Id) ? "unknown" : observation.Id;
                     var filename = $"{fhirVersion}-observation-{stateName}-{id}.json";
                     var outputPath = Path.Combine(outFolder, filename);
 
@@ -285,20 +299,18 @@ internal static class ResourceCommand
         bool edgeCasesEnabled,
         string[] selectors,
         int seed,
-        int? explicitSeed,
         bool includeInvalid,
         GenerationDensity density,
         ClinicalDomain? theme,
+        TimeProvider clock,
         CancellationToken cancellationToken)
     {
-        var faker = explicitSeed is { } s
-            ? new SchemaBasedFhirResourceFaker(schemaProvider, s) { Density = density, Theme = theme }
-            : new SchemaBasedFhirResourceFaker(schemaProvider) { Density = density, Theme = theme };
+        var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Density = density, Theme = theme };
 
         var resource = faker.Generate(resourceType);
         var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
 
-        var id = string.IsNullOrEmpty(resource.Id) ? Guid.NewGuid().ToString() : resource.Id;
+        var id = string.IsNullOrEmpty(resource.Id) ? "unknown" : resource.Id;
         var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}.json";
         var outputPath = Path.Combine(outFolder, filename);
 
