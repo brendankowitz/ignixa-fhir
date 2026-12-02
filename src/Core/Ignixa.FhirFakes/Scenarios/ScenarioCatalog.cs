@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 
 namespace Ignixa.FhirFakes.Scenarios;
@@ -76,16 +77,34 @@ public static class ScenarioCatalog
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
+        IReadOnlyDictionary<string, object?>? parameterOverrides = null) =>
+        Invoke(scenario, schemaProvider, FakeGenerationOptions.Default, parameterOverrides);
+
+    /// <summary>
+    /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
+    /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
+    /// explicit options uses this seed and clock.
+    /// </summary>
+    /// <exception cref="ScenarioInvocationException">
+    /// The scenario's factory method itself threw during invocation. The original exception is available
+    /// via <see cref="Exception.InnerException"/>.
+    /// </exception>
+    public static ScenarioContext Invoke(
+        DiscoveredScenario scenario,
+        IFhirSchemaProvider schemaProvider,
+        FakeGenerationOptions options,
         IReadOnlyDictionary<string, object?>? parameterOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(schemaProvider);
+        ArgumentNullException.ThrowIfNull(options);
 
         var args = ScenarioParameterBinder.BuildArguments(scenario.Id, scenario.Method, parameterOverrides, "parameterOverrides", schemaProvider);
 
         ScenarioContext context;
         try
         {
+            using var ambient = AmbientGenerationOptions.Use(options);
             context = (ScenarioContext)scenario.Method.Invoke(null, args)!;
         }
         catch (TargetInvocationException ex) when (ex.InnerException != null)

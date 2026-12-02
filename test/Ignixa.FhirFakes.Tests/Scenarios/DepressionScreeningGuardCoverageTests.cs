@@ -5,6 +5,7 @@
 
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 using Ignixa.Serialization.SourceNodes;
@@ -42,6 +43,7 @@ public class DepressionScreeningGuardCoverageTests
     public void GivenDepressionScreeningScenario_WhenGuardEventuallyPasses_ThenGuardedTailResourcesPassSchemaValidation()
     {
         var schemaProvider = new R4CoreSchemaProvider();
+        var scenario = ScenarioCatalog.Find(nameof(MentalHealthTreatmentScenario.DepressionScreeningAndTreatment))!;
         var guardPassed = false;
         var attemptsUsed = 0;
 
@@ -49,12 +51,14 @@ public class DepressionScreeningGuardCoverageTests
         {
             attemptsUsed = attempt;
 
+            // Generation is deterministic per seed, so each attempt uses a different seed
             ScenarioContext context;
             try
             {
-                context = schemaProvider.DepressionScreeningAndTreatment();
+                context = ScenarioCatalog.Invoke(scenario, schemaProvider, new FakeGenerationOptions { Seed = attempt });
             }
-            catch (InvalidOperationException ex) when (ex.Message.StartsWith("Guard condition not met", StringComparison.Ordinal))
+            catch (ScenarioInvocationException ex) when (ex.InnerException is InvalidOperationException inner
+                && inner.Message.StartsWith("Guard condition not met", StringComparison.Ordinal))
             {
                 continue;
             }

@@ -155,8 +155,8 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(schemaProvider);
 
-        // Probability check
-        var roll = Random.Shared.NextDouble();
+        // Probability check, drawn from this event's keyed stream so it is reproducible
+        var roll = context.CreateRandomizer("onset").Double();
         if (roll > _probability)
         {
             // Condition did not occur this year
@@ -172,13 +172,7 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
 
         // Build and execute the condition scenario
         var scenarioBuilder = _scenarioFactory(schemaProvider);
-        var states = scenarioBuilder.GetStates();
-        var faker = new SchemaBasedFhirResourceFaker(schemaProvider);
-
-        foreach (var state in states)
-        {
-            state.Execute(context, faker);
-        }
+        ScenarioStateRunner.Run(scenarioBuilder.GetStates(), context, schemaProvider);
     }
 
     /// <summary>

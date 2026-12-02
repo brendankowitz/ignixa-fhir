@@ -30,7 +30,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// to model real-world clinical workflows.
 /// </para>
 /// </remarks>
-public sealed class ServiceRequestState : ScenarioState
+public sealed class ServiceRequestState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets the service being requested (LOINC for labs, SNOMED for procedures/imaging).
@@ -152,7 +152,7 @@ public sealed class ServiceRequestState : ScenarioState
         var node = serviceRequest.MutableNode;
 
         // Set resource ID
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("ServiceRequest");
 
         // Set identifier
         node["identifier"] = new JsonArray
@@ -160,7 +160,7 @@ public sealed class ServiceRequestState : ScenarioState
             new JsonObject
             {
                 ["system"] = "urn:oid:1.2.3.4.5.6.7",
-                ["value"] = $"SR-{Guid.NewGuid():N}"[..16]
+                ["value"] = $"SR-{context.CreateRandomizer("identifier").Hexadecimal(13, prefix: string.Empty)}"
             }
         };
 

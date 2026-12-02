@@ -15,10 +15,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates an AllergyIntolerance resource.
 /// AllergyIntolerance represents allergies and intolerances with reaction details.
 /// </summary>
-public sealed class AllergyIntoleranceState : ScenarioState
+public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the allergen code (from Allergens constants).
     /// </summary>
@@ -85,6 +83,8 @@ public sealed class AllergyIntoleranceState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create AllergyIntolerance without a Patient. Ensure InitialState runs first.");
@@ -109,7 +109,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         RemoveChoiceConflicts(node, "onset");
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("AllergyIntolerance");
 
         // Set clinical status (version-aware)
         // STU3: simple code string, R4+: CodeableConcept (required)
@@ -234,7 +234,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         }
 
         // Set onset date using version-appropriate field name (R4+ normative is "onsetDateTime")
-        var onsetDateTime = OnsetDate ?? context.CurrentTime.AddYears(-_faker.Random.Int(1, 20));
+        var onsetDateTime = OnsetDate ?? context.CurrentTime.AddYears(-bogus.Random.Int(1, 20));
         var onsetField = VersionFieldOverrides.GetFieldName(
             faker.SchemaProvider.Version,
             "AllergyIntolerance",
@@ -254,7 +254,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         // R6 reintroduced "recorder", so only R5 uses the participant shape.
         var actorNode = new JsonObject
         {
-            ["display"] = _faker.Name.FullName() + ", MD"
+            ["display"] = bogus.Name.FullName() + ", MD"
         };
 
         if (context.CurrentPractitioner is not null)
@@ -292,7 +292,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         // Set reactions if provided
         if (Reactions is { Count: > 0 })
         {
-            node["reaction"] = CreateReactions(isR5Plus);
+            node["reaction"] = CreateReactions(isR5Plus, bogus);
         }
 
         // Set note if provided
@@ -401,7 +401,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
     };
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private JsonArray CreateReactions(bool isR5Plus)
+    private JsonArray CreateReactions(bool isR5Plus, Faker bogus)
     {
         var reactions = new JsonArray();
 
@@ -437,7 +437,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
 
             // Note: AllergyIntolerance.reaction.onset[x] has onsetDateTime as the R4+ normative
             // For now we set as a simple string representation for cross-version compatibility
-            reactionNode["onset"] = _faker.Date.Recent(365).ToString("o");
+            reactionNode["onset"] = bogus.Date.Recent(365).ToString("o");
             reactions.Add(reactionNode);
         }
 

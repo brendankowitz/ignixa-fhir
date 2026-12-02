@@ -47,14 +47,16 @@ public sealed class VitalSignCorrelationEngine
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        var random = context.CreateRandomizer("blood-pressure");
+
         var bmi = context.GetAttribute<decimal>("bmi", 0m);
 
         // Apply BMI-based adjustment
         var adjustment = bmi switch
         {
-            >= 40m => Random.Shared.Next(15, 26),  // Class III Obesity
-            >= 35m => Random.Shared.Next(10, 16),  // Class II Obesity
-            >= 30m => Random.Shared.Next(5, 11),   // Class I Obesity
+            >= 40m => random.Number(15, 25),  // Class III Obesity
+            >= 35m => random.Number(10, 15),  // Class II Obesity
+            >= 30m => random.Number(5, 10),   // Class I Obesity
             _ => 0                                  // Normal/Overweight (no adjustment)
         };
 
@@ -82,6 +84,8 @@ public sealed class VitalSignCorrelationEngine
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        var random = context.CreateRandomizer("glucose");
+
         // Check if patient has diabetes (SNOMED CT code for Type 2 Diabetes)
         var hasDiabetes = context.Conditions.Any(c =>
         {
@@ -91,7 +95,7 @@ public sealed class VitalSignCorrelationEngine
         });
 
         return hasDiabetes
-            ? Random.Shared.Next(140, 201)  // Diabetic range (140-200 mg/dL)
+            ? random.Number(140, 200)  // Diabetic range (140-200 mg/dL)
             : baseGlucose;                   // Normal range (use base value)
     }
 
@@ -118,13 +122,15 @@ public sealed class VitalSignCorrelationEngine
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        var random = context.CreateRandomizer("cholesterol");
+
         var bmi = context.GetAttribute<decimal>("bmi", 0m);
 
         var adjustment = bmi switch
         {
-            >= 40m => Random.Shared.Next(30, 51),  // Class III Obesity
-            >= 35m => Random.Shared.Next(20, 41),  // Class II Obesity
-            >= 30m => Random.Shared.Next(10, 26),  // Class I Obesity
+            >= 40m => random.Number(30, 50),  // Class III Obesity
+            >= 35m => random.Number(20, 40),  // Class II Obesity
+            >= 30m => random.Number(10, 25),  // Class I Obesity
             _ => 0                                  // Normal/Overweight
         };
 
@@ -157,17 +163,19 @@ public sealed class VitalSignCorrelationEngine
     public decimal AdjustHemoglobinA1c(ScenarioContext context, string severityAttribute = "diabetes_condition_severity")
     {
         ArgumentNullException.ThrowIfNull(context);
+
+        var random = context.CreateRandomizer("hemoglobin-a1c");
         ArgumentNullException.ThrowIfNull(severityAttribute);
 
         var severity = context.GetAttribute<int>(severityAttribute, 1);
 
         return severity switch
         {
-            1 => 7.0m + (decimal)(Random.Shared.NextDouble() * 0.5),     // 7.0-7.5%
-            2 => 7.5m + (decimal)(Random.Shared.NextDouble() * 1.0),     // 7.5-8.5%
-            3 => 8.5m + (decimal)(Random.Shared.NextDouble() * 1.5),     // 8.5-10.0%
-            4 => 10.0m + (decimal)(Random.Shared.NextDouble() * 1.5),    // 10.0-11.5%
-            _ => 11.5m + (decimal)(Random.Shared.NextDouble() * 2.0)     // 11.5%+
+            1 => 7.0m + (decimal)(random.Double() * 0.5),     // 7.0-7.5%
+            2 => 7.5m + (decimal)(random.Double() * 1.0),     // 7.5-8.5%
+            3 => 8.5m + (decimal)(random.Double() * 1.5),     // 8.5-10.0%
+            4 => 10.0m + (decimal)(random.Double() * 1.5),    // 10.0-11.5%
+            _ => 11.5m + (decimal)(random.Double() * 2.0)     // 11.5%+
         };
     }
 

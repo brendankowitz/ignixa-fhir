@@ -9,6 +9,7 @@ using Ignixa.Abstractions;
 using Bogus;
 using Ignixa.FhirFakes.Builders.Profiles;
 using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.Serialization;
 using Ignixa.Models;
@@ -46,7 +47,7 @@ namespace Ignixa.FhirFakes.Builders;
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
 public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 {
-    private Faker _faker = new();
+    private Faker _faker = UnseededEntropy.CreateFaker(FakeClock.Reference);
     private readonly LocalBasedNameGenerator? _nameGenerator;
     private readonly DemographicsDataProvider? _demographics;
 
@@ -179,8 +180,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// <remarks>
     /// Seeding is opt-in. When set, the builder uses a single seeded <see cref="Bogus.Randomizer"/>
     /// as the sole source of randomness (names, address, BMI, telecom, and the default id).
-    /// Given the same seed and the same explicit configuration, <see cref="Build"/> produces
-    /// byte-identical JSON except for the server-managed <c>meta.lastUpdated</c> wall-clock value.
+    /// Given the same seed, clock and explicit configuration, <see cref="Build"/> produces byte-identical JSON.
     /// </remarks>
     public PatientBuilder WithSeed(int seed)
     {
@@ -188,6 +188,11 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _baseSeed = seed;
         return this;
     }
+
+    /// <summary>
+    /// Gets whether <see cref="WithSeed"/> has been applied.
+    /// </summary>
+    internal bool IsSeeded => _baseSeed.HasValue;
 
     /// <summary>
     /// The mutation manifest from the most recent <see cref="Build"/> call that had edge cases enabled.
@@ -947,11 +952,12 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         }
 
         // Age-driven: pick the day first, then solve the birth year from that actual month/day so the
-        // patient is exactly the requested age (default 30) as of today.
+        // patient is exactly the requested age (default 30) as of the builder's clock.
         var age = _age ?? 30;
-        var approxYear = DateTime.UtcNow.Year - age;
+        var today = Today;
+        var approxYear = today.Year - age;
         var day = _faker.Random.Int(1, DateTime.DaysInMonth(approxYear, month));
-        var year = AgeHelper.BirthYearFromAge(age, month, day);
+        var year = AgeHelper.BirthYearFromAge(age, month, day, today);
         day = Math.Min(day, DateTime.DaysInMonth(year, month)); // clamp Feb 29 -> 28 if resolved year isn't a leap year
         return new DateTime(year, month, day);
     }
@@ -1071,6 +1077,8 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     // === Birth Date Validation and Calculation Methods ===
 
+    private DateTime Today => Clock.GetUtcNow().UtcDateTime;
+
     /// <summary>
     /// Validates that the year is within a reasonable range.
     /// </summary>
@@ -1117,17 +1125,17 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// Calculates approximate age from year only.
     /// Assumes mid-year birthday (July 1) to reduce off-by-one errors.
     /// </summary>
-    private static int CalculateAge(int year)
+    private int CalculateAge(int year)
     {
-        return AgeHelper.AgeFromBirthYear(year);
+        return AgeHelper.AgeFromBirthYear(year, Today);
     }
 
     /// <summary>
     /// Calculates approximate age from year and month.
     /// </summary>
-    private static int CalculateAge(int year, int month)
+    private int CalculateAge(int year, int month)
     {
-        var today = DateTime.UtcNow;
+        var today = Today;
         var age = today.Year - year;
         if (today.Month < month)
         {
@@ -1139,9 +1147,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// <summary>
     /// Calculates exact age from full birth date.
     /// </summary>
-    private static int CalculateAge(int year, int month, int day)
+    private int CalculateAge(int year, int month, int day)
     {
-        var today = DateTime.UtcNow;
+        var today = Today;
         var birthDate = new DateTime(year, month, day);
         var age = today.Year - birthDate.Year;
         if (today < birthDate.AddYears(age))

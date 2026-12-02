@@ -5,7 +5,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
-using Bogus;
 using Ignixa.FhirFakes.Builders;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
@@ -16,8 +15,6 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </summary>
 public sealed class InitialState : ScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the patient's age in years. If null, a random age is generated.
     /// </summary>
@@ -39,7 +36,7 @@ public sealed class InitialState : ScenarioState
     public string? FamilyName { get; init; }
 
     /// <summary>
-    /// Gets or sets the starting simulation date. Defaults to 1 year ago.
+    /// Gets or sets the starting simulation date. Defaults to one year before the generation clock.
     /// </summary>
     public DateTime? StartDate { get; init; }
 
@@ -52,14 +49,16 @@ public sealed class InitialState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         // Determine demographics
-        var gender = Gender ?? _faker.PickRandom(PatientBuilderConstants.Gender.BinaryOnly);
-        var givenName = GivenName ?? (gender == PatientBuilderConstants.Gender.Male ? _faker.Name.FirstName(Bogus.DataSets.Name.Gender.Male) : _faker.Name.FirstName(Bogus.DataSets.Name.Gender.Female));
-        var familyName = FamilyName ?? _faker.Name.LastName();
-        var age = Age ?? _faker.Random.Int(25, 70);
+        var gender = Gender ?? bogus.PickRandom(PatientBuilderConstants.Gender.BinaryOnly);
+        var givenName = GivenName ?? (gender == PatientBuilderConstants.Gender.Male ? bogus.Name.FirstName(Bogus.DataSets.Name.Gender.Male) : bogus.Name.FirstName(Bogus.DataSets.Name.Gender.Female));
+        var familyName = FamilyName ?? bogus.Name.LastName();
+        var age = Age ?? bogus.Random.Int(25, 70);
 
         // Calculate birth date from age
-        var startDate = StartDate ?? DateTime.UtcNow.AddYears(-1);
+        var startDate = StartDate ?? context.Now.AddYears(-1);
         var birthDate = startDate.AddYears(-age);
 
         // Create patient resource using the faker as base, then customize
@@ -67,7 +66,7 @@ public sealed class InitialState : ScenarioState
         var patientNode = patient.MutableNode;
 
         // Set specific values
-        patientNode["id"] = Guid.NewGuid().ToString();
+        patientNode["id"] = context.NewId("Patient");
         patientNode["gender"] = gender;
         patientNode["birthDate"] = birthDate.ToString("yyyy-MM-dd");
 

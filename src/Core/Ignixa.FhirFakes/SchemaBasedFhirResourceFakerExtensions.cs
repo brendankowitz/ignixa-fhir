@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.Models;
 using Ignixa.Serialization.SourceNodes;
 
@@ -122,7 +123,9 @@ public static class SchemaBasedFhirResourceFakerExtensions
         var bundleNode = new JsonObject
         {
             ["resourceType"] = "Bundle",
-            ["id"] = Guid.NewGuid().ToString(),
+            ["id"] = ContentIds.Derive(
+                "Bundle/transaction",
+                entries.Select(entry => entry!["fullUrl"]!.GetValue<string>())),
             ["type"] = "transaction",
             ["entry"] = entries
         };

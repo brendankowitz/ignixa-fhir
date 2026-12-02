@@ -75,6 +75,12 @@ public sealed class CarePlanState : ScenarioState
     public DateTime? PeriodEnd { get; init; }
 
     /// <summary>
+    /// Months after the generation clock's current instant at which the period ends when <see cref="PeriodEnd"/> is
+    /// not set. Used by the predefined plans so the end date follows the injected clock.
+    /// </summary>
+    internal int? PeriodEndMonthsAfterNow { get; init; }
+
+    /// <summary>
     /// Gets or sets the description/summary of the care plan.
     /// </summary>
     public string? Description { get; init; }
@@ -112,7 +118,7 @@ public sealed class CarePlanState : ScenarioState
         var node = carePlan.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("CarePlan");
         node["status"] = Status;
         node["intent"] = Intent;
 
@@ -189,9 +195,10 @@ public sealed class CarePlanState : ScenarioState
         {
             ["start"] = periodStart.ToString("yyyy-MM-dd")
         };
-        if (PeriodEnd.HasValue)
+        var periodEnd = PeriodEnd ?? (PeriodEndMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
+        if (periodEnd.HasValue)
         {
-            node["period"]!.AsObject()["end"] = PeriodEnd.Value.ToString("yyyy-MM-dd");
+            node["period"]!.AsObject()["end"] = periodEnd.Value.ToString("yyyy-MM-dd");
         }
 
         // Set created date
@@ -477,7 +484,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "150 minutes moderate exercise weekly"),
             new("scheduled", ActivityCodes.LabWork, "HbA1c every 3 months")
         ],
-        PeriodEnd = DateTime.UtcNow.AddYears(1),
+        PeriodEndMonthsAfterNow = 12,
         Note = "Monitor for complications: retinopathy, nephropathy, neuropathy"
     };
 
@@ -498,7 +505,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Regular aerobic exercise program"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Follow-up visit in 2 weeks")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Goal: Maintain BP < 130/80 mmHg"
     };
 
@@ -520,7 +527,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.MedicationReview, "Optimize cardiac medications"),
             new("scheduled", ActivityCodes.DietCounseling, "Heart-healthy diet counseling")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(3),
+        PeriodEndMonthsAfterNow = 3,
         Note = "12-week structured cardiac rehabilitation program"
     };
 
@@ -541,7 +548,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.PatientEducation, "Behavioral modification support"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Monthly progress review")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Target: 1-2 lbs weight loss per week"
     };
 
@@ -562,7 +569,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Gentle exercise and stretching program"),
             new("scheduled", ActivityCodes.MedicationReview, "Monthly medication review")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Focus on functional improvement and quality of life"
     };
 
@@ -583,7 +590,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.MedicationReview, "Post-op medication management"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Post-op follow-up in 2 weeks")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(2),
+        PeriodEndMonthsAfterNow = 2,
         Note = "Monitor for signs of infection or complications"
     };
 
@@ -604,7 +611,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.PatientEducation, "Education on smoking health effects"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Regular follow-up monitoring")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(3),
+        PeriodEndMonthsAfterNow = 3,
         Note = "Set quit date and develop personalized quit plan"
     };
 
@@ -625,7 +632,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Physical activity for mental wellness"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Monthly psychiatric follow-up")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Focus on symptom management and functional improvement"
     };
 

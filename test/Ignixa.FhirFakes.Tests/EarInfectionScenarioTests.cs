@@ -7,6 +7,7 @@ using Shouldly;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 using Ignixa.Specification.Generated;
 using Ignixa.Serialization.TestSupport;
+using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Tests;
 
@@ -48,7 +49,7 @@ public class EarInfectionScenarioTests
 
         // Verify the age is approximately correct (within 1 year tolerance)
         var birthDateTime = DateTime.Parse(birthDate!);
-        var calculatedAge = (DateTime.UtcNow - birthDateTime).Days / 365;
+        var calculatedAge = (FakeClock.ReferenceTime.UtcDateTime - birthDateTime).Days / 365;
         calculatedAge.ShouldBeInRange(specificAge - 1, specificAge + 1);
     }
 

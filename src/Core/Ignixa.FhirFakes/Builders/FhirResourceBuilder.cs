@@ -6,6 +6,7 @@
 using Ignixa.Abstractions;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
 
@@ -36,7 +37,7 @@ namespace Ignixa.FhirFakes.Builders;
 ///         var resource = new JsonObject
 ///         {
 ///             ["resourceType"] = "MyResource",
-///             ["id"] = _id ?? Guid.NewGuid().ToString(),
+///             ["id"] = ResolveId(),
 ///             ["meta"] = BuildMeta(),  // From base class
 ///             // ... resource-specific fields
 ///         };
@@ -61,6 +62,8 @@ public abstract class FhirResourceBuilder<TBuilder>
     private readonly IFhirSchemaProvider _schemaProvider;
     private string? _id;
     private string? _tag;
+    private TimeProvider _clock = FakeClock.Reference;
+    private DateTimeOffset? _lastUpdated;
     private readonly List<string> _profileUrls = [];
 
     /// <summary>
@@ -69,9 +72,15 @@ public abstract class FhirResourceBuilder<TBuilder>
     protected IFhirSchemaProvider SchemaProvider => _schemaProvider;
 
     /// <summary>
-    /// Gets the resource ID. If not set, Build() should generate a new GUID.
+    /// Gets the resource ID. If not set, Build() should use <see cref="ResolveId"/>.
     /// </summary>
     protected string? Id => _id;
+
+    /// <summary>
+    /// Gets the clock behind <c>meta.lastUpdated</c> and any "now"-relative values. Defaults to
+    /// <see cref="FakeClock.Reference"/>.
+    /// </summary>
+    protected TimeProvider Clock => _clock;
 
     /// <summary>
     /// Gets the tag for test isolation.
@@ -166,13 +175,37 @@ public abstract class FhirResourceBuilder<TBuilder>
     }
 
     /// <summary>
+    /// Sets the clock behind <c>meta.lastUpdated</c> and any "now"-relative values such as ages. Defaults to
+    /// <see cref="FakeClock.Reference"/>; pass <see cref="TimeProvider.System"/> for wall-clock time.
+    /// </summary>
+    /// <param name="clock">The clock to use.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public TBuilder WithClock(TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        _clock = clock;
+        return (TBuilder)this;
+    }
+
+    /// <summary>
+    /// Sets <c>meta.lastUpdated</c> explicitly, overriding the clock for that element only.
+    /// </summary>
+    /// <param name="lastUpdated">The instant to emit.</param>
+    /// <returns>This builder instance for method chaining.</returns>
+    public TBuilder WithLastUpdated(DateTimeOffset lastUpdated)
+    {
+        _lastUpdated = lastUpdated;
+        return (TBuilder)this;
+    }
+
+    /// <summary>
     /// Builds the meta element with version, lastUpdated, tag, and profile.
     /// </summary>
     /// <returns>A JsonObject representing the meta element.</returns>
     /// <remarks>
     /// The meta element always includes:
     /// - versionId: "1"
-    /// - lastUpdated: current UTC time in ISO 8601 format
+    /// - lastUpdated: the <see cref="WithLastUpdated"/> value, else the clock's current UTC time, in ISO 8601 format
     ///
     /// Optionally includes (if set via WithTag/WithProfile):
     /// - tag: array with test isolation tag
@@ -183,7 +216,7 @@ public abstract class FhirResourceBuilder<TBuilder>
         var meta = new JsonObject
         {
             ["versionId"] = "1",
-            ["lastUpdated"] = DateTime.UtcNow.ToString("o")
+            ["lastUpdated"] = (_lastUpdated ?? _clock.GetUtcNow()).UtcDateTime.ToString("o")
         };
 
         if (_tag is not null)
@@ -202,6 +235,11 @@ public abstract class FhirResourceBuilder<TBuilder>
 
         return meta;
     }
+
+    /// <summary>
+    /// Returns the configured id, or a fresh random id so that independent unseeded builds never collide.
+    /// </summary>
+    protected string ResolveId() => _id ?? UnseededEntropy.NewId();
 
     /// <summary>
     /// Creates a FHIR Reference JSON object.
@@ -302,7 +340,7 @@ public abstract class FhirResourceBuilder<TBuilder>
     /// Implementation should:
     /// 1. Create a JsonObject with the resource structure
     /// 2. Set resourceType field
-    /// 3. Use _id ?? Guid.NewGuid().ToString() for the id field
+    /// 3. Use ResolveId() for the id field
     /// 4. Call BuildMeta() for the meta field
     /// 5. Add resource-specific fields from private builder state
     /// 6. Parse to ResourceJsonNode using JsonSourceNodeFactory.Parse

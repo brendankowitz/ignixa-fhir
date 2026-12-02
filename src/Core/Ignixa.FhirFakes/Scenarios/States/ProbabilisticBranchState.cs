@@ -60,23 +60,23 @@ public sealed class ProbabilisticBranchState : ScenarioState
                 $"Branches: {string.Join(", ", Branches.Select((b, i) => $"[{i}]: {b.Probability:F3}"))}");
         }
 
-        // Generate random value [0.0, 1.0)
-        var random = Random.Shared.NextDouble();
+        // Draw from this state's keyed stream so the choice is reproducible and independent of other states
+        var random = context.CreateRandomizer("branch").Double();
         var cumulative = 0.0;
 
-        // Cumulative probability selection
+        // Cumulative probability selection; the chosen branch runs in a scope nested under this state
         foreach (var (probability, state) in Branches)
         {
             cumulative += probability;
             if (random <= cumulative)
             {
-                state.Execute(context, faker);
+                ScenarioStateRunner.Run([state], context, faker);
                 return;
             }
         }
 
         // Fallback: execute last branch if floating-point precision issues occur
-        Branches[^1].State.Execute(context, faker);
+        ScenarioStateRunner.Run([Branches[^1].State], context, faker);
     }
 
     /// <summary>

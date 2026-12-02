@@ -42,7 +42,7 @@ public abstract class ScenarioState
     /// <example>
     /// // Before setting effectiveDateTime, remove all effective[x] variants
     /// RemoveChoiceConflicts(node, "effective");
-    /// node["effectiveDateTime"] = DateTime.UtcNow.ToString("o");
+    /// node["effectiveDateTime"] = context.CurrentTime.ToString("o");
     /// </example>
     protected static void RemoveChoiceConflicts(JsonObject node, string baseName)
     {

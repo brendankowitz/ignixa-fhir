@@ -58,7 +58,7 @@ public sealed class EncounterState : ScenarioState
         var node = encounter.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Encounter");
 
         // R5 renamed several encounter-status codes (e.g. "finished" -> "completed").
         // Map the pre-R5 codes to their R5+ equivalents so the status validates in every version.

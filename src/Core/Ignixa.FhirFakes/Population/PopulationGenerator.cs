@@ -5,7 +5,9 @@
 
 using Ignixa.Abstractions;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Lifecycle;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.Codes;
@@ -62,51 +64,82 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     ///     await fhirClient.PostAsync(bundle);
     /// }
     /// </example>
-    public IEnumerable<ScenarioContext> Generate(string state, int populationSize)
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize) =>
+        Generate(state, populationSize, FakeGenerationOptions.Default);
+
+    /// <summary>
+    /// Generates a reproducible population: patient <c>i</c> depends only on (<paramref name="seed"/>, <c>i</c>), so
+    /// the same seed always yields the same patients and a larger population extends a smaller one.
+    /// </summary>
+    /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
+    /// <param name="populationSize">Number of patients to generate</param>
+    /// <param name="seed">The run seed.</param>
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, int seed) =>
+        Generate(state, populationSize, FakeGenerationOptions.Default with { Seed = seed });
+
+    /// <summary>
+    /// Generates a reproducible population with the seed and clock in <paramref name="options"/>: patient <c>i</c>
+    /// depends only on (seed, clock, <c>i</c>).
+    /// </summary>
+    /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
+    /// <param name="populationSize">Number of patients to generate</param>
+    /// <param name="options">The run seed and clock.</param>
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, FakeGenerationOptions options)
     {
+        ArgumentNullException.ThrowIfNull(options);
+
         for (int i = 0; i < populationSize; i++)
         {
-            // 1. Select city (weighted by population)
-            var city = _demographics.SelectCity(state, new Bogus.Randomizer());
-
-            // 2. Sample demographics using PatientBuilder (race, age, gender, name, zip, area code)
-            var patientBuilder = PatientBuilderFactory.Create(_schemaProvider)
-                .FromCity(city)
-                .WithName()
-                .WithRealisticBMI();
-
-            // 3. Extract sampled demographics for lifecycle simulation
-            var age = patientBuilder.Age!.Value;
-            var birthYear = AgeHelper.BirthYearFromAge(age);
-
-            // 4. Configure lifecycle generator with sampled demographics
-            var lifecycle = new PatientLifecycleGenerator(_schemaProvider)
-                .WithBirthYear(birthYear)
-                .WithGender(patientBuilder.Gender!)
-                .WithGivenName(patientBuilder.GivenName)
-                .WithFamilyName(patientBuilder.FamilyName)
-                .WithZipCode(patientBuilder.ZipCode)
-                .WithAreaCode(patientBuilder.AreaCode)
-                .AddWellnessSchedule(pediatric: age < 18, adult: age >= 18)
-                .AddImmunizationSchedule();
-
-            // 5. Add age/race-stratified probabilistic conditions
-            AddProbabilisticConditions(lifecycle, age, patientBuilder.BMI!.Value);
-
-            // 6. Simulate lifecycle until current age
-            ScenarioContext context = lifecycle.SimulateUntilAge(age);
-
-            yield return context;
+            yield return GeneratePatient(state, i, options);
         }
     }
 
-    private void AddProbabilisticConditions(PatientLifecycleGenerator lifecycle, int currentAge, decimal bmi)
+    private ScenarioContext GeneratePatient(string state, int index, FakeGenerationOptions options)
+    {
+        var patientSeed = GenerationEntropy.DeriveSeed(options.Seed, string.Create(CultureInfo.InvariantCulture, $"population-patient/{index}"));
+        var random = new Bogus.Randomizer(GenerationEntropy.DeriveSeed(patientSeed, "selection"));
+
+        // 1. Select city (weighted by population)
+        var city = _demographics.SelectCity(state, random);
+
+        // 2. Sample demographics using PatientBuilder (race, age, gender, name, zip, area code)
+        var patientBuilder = PatientBuilderFactory.Create(_schemaProvider, GenerationEntropy.DeriveSeed(patientSeed, "demographics"))
+            .WithClock(options.Clock)
+            .FromCity(city)
+            .WithName()
+            .WithRealisticBMI();
+
+        // 3. Extract sampled demographics for lifecycle simulation
+        var age = patientBuilder.Age!.Value;
+        var birthYear = AgeHelper.BirthYearFromAge(age, options.Clock.GetUtcNow().UtcDateTime);
+
+        // 4. Configure lifecycle generator with sampled demographics
+        var lifecycle = new PatientLifecycleGenerator(_schemaProvider)
+            .WithSeed(GenerationEntropy.DeriveSeed(patientSeed, "lifecycle"))
+            .WithClock(options.Clock)
+            .WithBirthYear(birthYear)
+            .WithGender(patientBuilder.Gender!)
+            .WithGivenName(patientBuilder.GivenName)
+            .WithFamilyName(patientBuilder.FamilyName)
+            .WithZipCode(patientBuilder.ZipCode)
+            .WithAreaCode(patientBuilder.AreaCode)
+            .AddWellnessSchedule(pediatric: age < 18, adult: age >= 18)
+            .AddImmunizationSchedule();
+
+        // 5. Add age/race-stratified probabilistic conditions
+        AddProbabilisticConditions(lifecycle, age, patientBuilder.BMI!.Value, random);
+
+        // 6. Simulate lifecycle until current age
+        return lifecycle.SimulateUntilAge(age);
+    }
+
+    private void AddProbabilisticConditions(PatientLifecycleGenerator lifecycle, int currentAge, decimal bmi, Bogus.Randomizer random)
     {
         // Smoking prevalence: 13.7% (CDC 2021)
-        var isSmoker = Random.Shared.NextDouble() < 0.137;
+        var isSmoker = random.Double() < 0.137;
 
         // Family history: 30% (general estimate)
-        var hasFamilyHistory = Random.Shared.NextDouble() < 0.30;
+        var hasFamilyHistory = random.Double() < 0.30;
 
         // Type 2 Diabetes (age 40+)
         if (currentAge >= 40)
@@ -149,7 +182,7 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
         {
             var asthmaRisk = _riskCalculator.CalculateAsthmaRisk(
                 age: currentAge,
-                hasAllergies: Random.Shared.NextDouble() < 0.25 // 25% have allergies
+                hasAllergies: random.Double() < 0.25 // 25% have allergies
             );
 
             lifecycle.AddProbabilisticCondition(

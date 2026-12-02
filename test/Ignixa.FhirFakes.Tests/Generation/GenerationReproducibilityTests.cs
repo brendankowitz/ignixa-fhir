@@ -1,0 +1,348 @@
+// -------------------------------------------------------------------------------------------------
+// Copyright (c) Ignixa Contributors. All rights reserved.
+// Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
+// -------------------------------------------------------------------------------------------------
+
+using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
+using Ignixa.FhirFakes.Lifecycle;
+using Ignixa.FhirFakes.Population;
+using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Workflow;
+using Ignixa.Serialization;
+using Ignixa.Serialization.SourceNodes;
+using Ignixa.Serialization.TestSupport;
+using Ignixa.Specification.Generated;
+using Shouldly;
+using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
+
+namespace Ignixa.FhirFakes.Tests.Generation;
+
+/// <summary>
+/// Every graph entry point is a pure function of (seed, clock, configuration): the same inputs give byte-identical
+/// JSON, including ids and <c>meta.lastUpdated</c>, and omitting the seed means seed 0.
+/// </summary>
+public class GenerationReproducibilityTests
+{
+    private const string PredefinedScenarioId = "DiabeticPatient";
+    private const string WorkflowScenarioId = "DailyAppointmentSchedule";
+
+    private readonly IFhirSchemaProvider _schemaProvider = new R4CoreSchemaProvider();
+
+    private static string ReferenceTimeText => FakeClock.ReferenceTime.UtcDateTime.ToString("o");
+
+    [Fact]
+    public void GivenSameSeed_WhenInvokingPredefinedScenarioTwice_ThenOutputIsByteIdentical()
+    {
+        // Arrange
+        var scenario = ScenarioCatalog.Find(PredefinedScenarioId)!;
+        var options = new FakeGenerationOptions { Seed = 42 };
+
+        // Act
+        var first = ScenarioCatalog.Invoke(scenario, _schemaProvider, options);
+        var second = ScenarioCatalog.Invoke(scenario, _schemaProvider, options);
+
+        // Assert
+        first.AllResources.Count.ShouldBeGreaterThan(1);
+        Serialize(first.AllResources).ShouldBe(Serialize(second.AllResources));
+        first.ToBundle().SerializeToString().ShouldBe(second.ToBundle().SerializeToString());
+    }
+
+    [Fact]
+    public void GivenDifferentSeeds_WhenInvokingPredefinedScenario_ThenOutputDiffers()
+    {
+        // Arrange
+        var scenario = ScenarioCatalog.Find(PredefinedScenarioId)!;
+
+        // Act
+        var first = ScenarioCatalog.Invoke(scenario, _schemaProvider, new FakeGenerationOptions { Seed = 1 });
+        var second = ScenarioCatalog.Invoke(scenario, _schemaProvider, new FakeGenerationOptions { Seed = 2 });
+
+        // Assert
+        first.Patient!.Id.ShouldNotBe(second.Patient!.Id);
+        Serialize(first.AllResources).ShouldNotBe(Serialize(second.AllResources));
+    }
+
+    [Fact]
+    public void GivenNoOptions_WhenInvokingPredefinedScenario_ThenOutputEqualsSeedZeroAtReferenceTime()
+    {
+        // Arrange
+        var scenario = ScenarioCatalog.Find(PredefinedScenarioId)!;
+
+        // Act
+        var unseeded = ScenarioCatalog.Invoke(scenario, _schemaProvider);
+        var seedZero = ScenarioCatalog.Invoke(scenario, _schemaProvider, new FakeGenerationOptions { Seed = 0 });
+
+        // Assert
+        Serialize(unseeded.AllResources).ShouldBe(Serialize(seedZero.AllResources));
+        LastUpdated(unseeded.Patient!).ShouldBe(ReferenceTimeText);
+    }
+
+    [Fact]
+    public void GivenInjectedClock_WhenInvokingPredefinedScenario_ThenTimestampsFollowTheClock()
+    {
+        // Arrange
+        var scenario = ScenarioCatalog.Find(PredefinedScenarioId)!;
+        var instant = new DateTimeOffset(2030, 6, 15, 8, 30, 0, TimeSpan.Zero);
+
+        // Act
+        var context = ScenarioCatalog.Invoke(scenario, _schemaProvider, new FakeGenerationOptions { Clock = FakeClock.At(instant) });
+
+        // Assert
+        context.AllResources.ShouldAllBe(resource => LastUpdated(resource) == instant.UtcDateTime.ToString("o"));
+    }
+
+    [Fact]
+    public void GivenUnseededScenarioBuilder_WhenBuildingTheSameConfiguration_ThenScenarioEqualsSeedZero()
+    {
+        // Act
+        var unseeded = BuildCustomScenario(new ScenarioBuilder(_schemaProvider));
+        var seedZero = BuildCustomScenario(new ScenarioBuilder(_schemaProvider, seed: 0));
+        var other = BuildCustomScenario(new ScenarioBuilder(_schemaProvider, seed: 9));
+
+        // Assert
+        Serialize(unseeded.AllResources).ShouldBe(Serialize(seedZero.AllResources));
+        Serialize(unseeded.AllResources).ShouldNotBe(Serialize(other.AllResources));
+    }
+
+    [Fact]
+    public void GivenSameSeed_WhenGeneratingPopulationTwice_ThenOutputIsByteIdentical()
+    {
+        // Act
+        var first = new PopulationGenerator(_schemaProvider).Generate("Massachusetts", 2, seed: 7).ToList();
+        var second = new PopulationGenerator(_schemaProvider).Generate("Massachusetts", 2, seed: 7).ToList();
+
+        // Assert
+        SerializePopulation(first).ShouldBe(SerializePopulation(second));
+    }
+
+    [Fact]
+    public void GivenDifferentSeeds_WhenGeneratingPopulation_ThenPatientsDiffer()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act
+        var first = generator.Generate("Massachusetts", 1, seed: 1).Single();
+        var second = generator.Generate("Massachusetts", 1, seed: 2).Single();
+
+        // Assert
+        first.Patient!.Id.ShouldNotBe(second.Patient!.Id);
+        Serialize(first.AllResources).ShouldNotBe(Serialize(second.AllResources));
+    }
+
+    [Fact]
+    public void GivenNoSeed_WhenGeneratingPopulation_ThenOutputEqualsSeedZero()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act
+        var unseeded = generator.Generate("Massachusetts", 1).Single();
+        var seedZero = generator.Generate("Massachusetts", 1, seed: 0).Single();
+
+        // Assert
+        Serialize(unseeded.AllResources).ShouldBe(Serialize(seedZero.AllResources));
+    }
+
+    [Fact]
+    public void GivenLargerPopulation_WhenGenerating_ThenEarlierPatientsAreUnchanged()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act
+        var small = generator.Generate("Texas", 1, seed: 11).ToList();
+        var large = generator.Generate("Texas", 2, seed: 11).ToList();
+
+        // Assert
+        Serialize(small[0].AllResources).ShouldBe(Serialize(large[0].AllResources));
+        large[1].Patient!.Id.ShouldNotBe(large[0].Patient!.Id);
+    }
+
+    [Fact]
+    public void GivenSameSeed_WhenSimulatingLifecycleTwice_ThenOutputIsByteIdentical()
+    {
+        // Act
+        var first = CreateLifecycle().WithSeed(5).SimulateUntilAge(20);
+        var second = CreateLifecycle().WithSeed(5).SimulateUntilAge(20);
+
+        // Assert
+        first.AllResources.Count.ShouldBeGreaterThan(5);
+        Serialize(first.AllResources).ShouldBe(Serialize(second.AllResources));
+    }
+
+    [Fact]
+    public void GivenSameGenerator_WhenSimulatingTwice_ThenOutputIsByteIdentical()
+    {
+        // Arrange
+        var generator = CreateLifecycle().WithSeed(3);
+
+        // Act
+        var first = generator.SimulateUntilAge(17);
+        var second = generator.SimulateUntilAge(17);
+
+        // Assert
+        Serialize(first.AllResources).ShouldBe(Serialize(second.AllResources));
+    }
+
+    [Fact]
+    public void GivenDifferentSeeds_WhenSimulatingLifecycle_ThenOutputDiffers()
+    {
+        // Act
+        var first = CreateLifecycle().WithSeed(1).SimulateUntilAge(10);
+        var second = CreateLifecycle().WithSeed(2).SimulateUntilAge(10);
+
+        // Assert
+        first.Patient!.Id.ShouldNotBe(second.Patient!.Id);
+    }
+
+    [Fact]
+    public void GivenNoSeed_WhenSimulatingLifecycle_ThenOutputEqualsSeedZeroAtReferenceTime()
+    {
+        // Act
+        var unseeded = CreateLifecycle().SimulateUntilAge(10);
+        var seedZero = CreateLifecycle().WithSeed(0).SimulateUntilAge(10);
+
+        // Assert
+        Serialize(unseeded.AllResources).ShouldBe(Serialize(seedZero.AllResources));
+        LastUpdated(unseeded.Patient!).ShouldBe(ReferenceTimeText);
+    }
+
+    [Fact]
+    public void GivenSameOptions_WhenInvokingWorkflowScenarioTwice_ThenOutputIsByteIdentical()
+    {
+        // Arrange
+        var scenario = WorkflowScenarioCatalog.Find(WorkflowScenarioId)!;
+
+        // Act
+        var first = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 4 });
+        var second = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 4 });
+
+        // Assert
+        Serialize(first.Graph.AllResources).ShouldBe(Serialize(second.Graph.AllResources));
+    }
+
+    [Fact]
+    public void GivenDifferentSeeds_WhenInvokingWorkflowScenario_ThenOutputDiffers()
+    {
+        // Arrange
+        var scenario = WorkflowScenarioCatalog.Find(WorkflowScenarioId)!;
+
+        // Act
+        var first = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 1 });
+        var second = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 2 });
+
+        // Assert
+        Serialize(first.Graph.AllResources).ShouldNotBe(Serialize(second.Graph.AllResources));
+    }
+
+    [Fact]
+    public void GivenNoSeed_WhenInvokingWorkflowScenario_ThenOutputEqualsSeedZeroAtReferenceTime()
+    {
+        // Arrange
+        var scenario = WorkflowScenarioCatalog.Find(WorkflowScenarioId)!;
+
+        // Act
+        var unseeded = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions());
+        var seedZero = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 0 });
+
+        // Assert
+        Serialize(unseeded.Graph.AllResources).ShouldBe(Serialize(seedZero.Graph.AllResources));
+        unseeded.Manifest.Seed.ShouldBe(0);
+        unseeded.Graph.AllResources.ShouldAllBe(resource => LastUpdated(resource) == ReferenceTimeText);
+    }
+
+    [Fact]
+    public void GivenSeveralPractitioners_WhenInvokingWorkflowScenario_ThenResourceIdsAreUnique()
+    {
+        // Arrange
+        var scenario = WorkflowScenarioCatalog.Find(WorkflowScenarioId)!;
+
+        // Act
+        var result = WorkflowScenarioCatalog.Invoke(
+            scenario,
+            _schemaProvider,
+            new WorkflowScenarioOptions(),
+            new Dictionary<string, object?> { ["practitionerCount"] = 4 });
+
+        // Assert
+        var keys = result.Graph.AllResources.Select(r => $"{r.ResourceType}/{r.Id}").ToList();
+        keys.Distinct().Count().ShouldBe(keys.Count);
+    }
+
+    [Fact]
+    public void GivenSameSeed_WhenGeneratingWithSchemaFaker_ThenOutputIsByteIdentical()
+    {
+        // Act
+        var first = new SchemaBasedFhirResourceFaker(_schemaProvider, 5).Generate("Observation");
+        var second = new SchemaBasedFhirResourceFaker(_schemaProvider, 5).Generate("Observation");
+        var other = new SchemaBasedFhirResourceFaker(_schemaProvider, 6).Generate("Observation");
+
+        // Assert
+        first.MutableNode().ToJsonString().ShouldBe(second.MutableNode().ToJsonString());
+        first.MutableNode().ToJsonString().ShouldNotBe(other.MutableNode().ToJsonString());
+        LastUpdated(first).ShouldBe(ReferenceTimeText);
+    }
+
+    [Fact]
+    public void GivenUnseededSchemaFakers_WhenGenerating_ThenIdsDifferButTimestampsUseReferenceClock()
+    {
+        // Act
+        var first = new SchemaBasedFhirResourceFaker(_schemaProvider).Generate("Patient");
+        var second = new SchemaBasedFhirResourceFaker(_schemaProvider).Generate("Patient");
+
+        // Assert
+        first.Id.ShouldNotBe(second.Id);
+        LastUpdated(first).ShouldBe(ReferenceTimeText);
+    }
+
+    [Fact]
+    public void GivenSchemaFakerClock_WhenGenerating_ThenLastUpdatedFollowsTheClock()
+    {
+        // Arrange
+        var instant = new DateTimeOffset(2031, 2, 3, 4, 5, 6, TimeSpan.Zero);
+        var faker = new SchemaBasedFhirResourceFaker(_schemaProvider, 5) { Clock = FakeClock.At(instant) };
+
+        // Act
+        var resource = faker.Generate("Encounter");
+
+        // Assert
+        LastUpdated(resource).ShouldBe(instant.UtcDateTime.ToString("o"));
+    }
+
+    private ScenarioContext BuildCustomScenario(ScenarioBuilder builder) =>
+        builder
+            .WithPatient(p => p.WithAge(50))
+            .AddFamilyPractitioner()
+            .AddHospital()
+            .AddWellnessVisit()
+            .AddObservation(FhirCode.Observations.BloodGlucose, 80m, 140m, "mg/dL")
+            .AddConditionOnset(FhirCode.Conditions.Hypertension)
+            .AddMedicationOrder(FhirCode.Medications.Lisinopril10mg)
+            .Build();
+
+    private PatientLifecycleGenerator CreateLifecycle() =>
+        new PatientLifecycleGenerator(_schemaProvider)
+            .WithBirthYear(2000)
+            .WithGender("female")
+            .AddWellnessSchedule(pediatric: true, adult: true)
+            .AddImmunizationSchedule()
+            .AddProbabilisticCondition(
+                "Asthma",
+                1..17,
+                0.4,
+                sp => new ScenarioBuilder(sp)
+                    .AddConditionOnset(FhirCode.Conditions.Asthma)
+                    .AddMedicationOrder(FhirCode.Medications.Albuterol));
+
+    private static string LastUpdated(ResourceJsonNode resource) =>
+        resource.MutableNode()["meta"]!["lastUpdated"]!.GetValue<string>();
+
+    private static string Serialize(IEnumerable<ResourceJsonNode> resources) =>
+        string.Join('\n', resources.Select(resource => resource.MutableNode().ToJsonString()));
+
+    private static string SerializePopulation(IEnumerable<ScenarioContext> population) =>
+        string.Join("\n---\n", population.Select(context => Serialize(context.AllResources)));
+}

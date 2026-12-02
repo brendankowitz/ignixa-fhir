@@ -3,6 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using Ignixa.FhirFakes.Generation;
+
 namespace Ignixa.FhirFakes.Workflow;
 
 /// <summary>
@@ -12,11 +14,14 @@ namespace Ignixa.FhirFakes.Workflow;
 /// </summary>
 public sealed record WorkflowScenarioOptions
 {
-    /// <summary>Seed for reproducible generation. Null means unseeded.</summary>
+    /// <summary>Seed for reproducible generation. Null means seed 0: every run is reproducible.</summary>
     public int? Seed { get; init; }
 
-    /// <summary>The clock backing generated timestamps. Defaults to <see cref="TimeProvider.System"/>.</summary>
-    public TimeProvider Clock { get; init; } = TimeProvider.System;
+    /// <summary>
+    /// The clock backing generated timestamps. Defaults to <see cref="FakeClock.Reference"/>; pass
+    /// <see cref="TimeProvider.System"/> for wall-clock time.
+    /// </summary>
+    public TimeProvider Clock { get; init; } = FakeClock.Reference;
 
     /// <summary>Tag code applied to generated resources, for test isolation via the <c>_tag</c> search parameter.</summary>
     public string? Tag { get; init; }

@@ -306,7 +306,7 @@ public sealed class MedicationRequestBuilder : FhirResourceBuilder<MedicationReq
         var requestJson = new JsonObject
         {
             ["resourceType"] = "MedicationRequest",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status,
             ["intent"] = _intent,

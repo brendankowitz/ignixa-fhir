@@ -13,7 +13,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a MedicationRequest resource.
 /// MedicationRequests represent prescriptions and medication orders.
 /// </summary>
-public sealed class MedicationOrderState : ScenarioState
+public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the medication code.
@@ -90,7 +90,7 @@ public sealed class MedicationOrderState : ScenarioState
         var isR5Plus = faker.SchemaProvider.IsR5OrLater();
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("MedicationRequest");
         node["status"] = Status;
         node["intent"] = Intent;
 

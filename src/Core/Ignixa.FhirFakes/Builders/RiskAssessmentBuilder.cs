@@ -101,7 +101,7 @@ public sealed class RiskAssessmentBuilder : FhirResourceBuilder<RiskAssessmentBu
         var riskAssessmentJson = new JsonObject
         {
             ["resourceType"] = "RiskAssessment",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = "final"
         };

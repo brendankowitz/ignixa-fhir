@@ -201,7 +201,7 @@ public sealed class LocationBuilder : FhirResourceBuilder<LocationBuilder>
         var locationJson = new JsonObject
         {
             ["resourceType"] = "Location",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };
