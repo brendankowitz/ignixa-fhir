@@ -1,0 +1,579 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "http://ignixa.dev/schemas/cohort-model/v1",
+  "title": "Ignixa acute-care cohort model",
+  "description": "A layered cohort model (base model, flavor, overlays, CLI flags merged with RFC 7396). Keyed objects, not positional arrays, so merge patches and dotted paths can address every tunable value.",
+  "type": "object",
+  "required": ["modelVersion", "flavor", "population", "timeline", "topology"],
+  "additionalProperties": false,
+  "properties": {
+    "modelVersion": { "const": 1 },
+    "flavor": { "const": "acute-care" },
+    "canonicals": {
+      "description": "Canonical URLs (identifier systems, profiles) keyed by role.",
+      "type": "object",
+      "additionalProperties": { "type": "string", "format": "uri" }
+    },
+    "population": {
+      "type": "object",
+      "required": ["birthYear", "ageAtFirstAdmission", "gender", "deceasedShare"],
+      "additionalProperties": false,
+      "properties": {
+        "birthYear": { "$ref": "#/$defs/numericDistribution", "description": "Fractional calendar year of birth." },
+        "ageAtFirstAdmission": { "$ref": "#/$defs/numericDistribution", "description": "Age in fractional years at the first admission; at least 0." },
+        "gender": { "$ref": "#/$defs/categoricalDistribution", "description": "Weights over female, male, other, unknown." },
+        "deceasedShare": { "$ref": "#/$defs/share" }
+      }
+    },
+    "timeline": {
+      "type": "object",
+      "required": ["timeZone", "interAdmissionGapDays", "edToAdmissionHours"],
+      "additionalProperties": false,
+      "properties": {
+        "timeZone": { "const": "us-eastern" },
+        "interAdmissionGapDays": { "$ref": "#/$defs/numericDistribution", "description": "Days from a discharge to the next admission; at least 0." },
+        "edToAdmissionHours": { "$ref": "#/$defs/numericDistribution", "description": "Hours from ED arrival to admission; at least 0." }
+      }
+    },
+    "topology": {
+      "type": "object",
+      "required": ["staysPerPatient", "losDays", "losBins", "edShare", "icuShare", "icuLosDays", "patientsPerFacility"],
+      "additionalProperties": false,
+      "properties": {
+        "staysPerPatient": { "$ref": "#/$defs/numericDistribution", "description": "Hospital stays per patient; at least 1." },
+        "losDays": { "$ref": "#/$defs/numericDistribution", "description": "Hospital length of stay in days; at least 0." },
+        "losBins": {
+          "description": "Length-of-stay bins keyed by name: distinct positive upper bounds and exactly one open-ended bin.",
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": { "$ref": "#/$defs/losBin" }
+        },
+        "edShare": { "$ref": "#/$defs/share" },
+        "icuShare": { "$ref": "#/$defs/share" },
+        "icuLosDays": { "$ref": "#/$defs/numericDistribution", "description": "ICU length of stay in days; at least 0." },
+        "patientsPerFacility": { "type": "integer", "minimum": 1 },
+        "units": {
+          "description": "The care units of every facility keyed by a stable unit key; each is a Location within the facility's building.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/unitSpec" }
+        },
+        "admitSource": {
+          "$ref": "#/$defs/categoricalDistribution",
+          "description": "Weights over http://terminology.hl7.org/CodeSystem/admit-source codes for stays not arriving through the ED (which get emd); emd is reserved. Absent for no admit source, which also removes the ED visit's arrival source."
+        },
+        "dischargeDisposition": {
+          "$ref": "#/$defs/categoricalDistribution",
+          "description": "Weights over http://terminology.hl7.org/CodeSystem/discharge-disposition codes for stays (the last stay of a patient who dies gets exp); exp is reserved. Absent for no disposition."
+        }
+      }
+    },
+    "volumes": {
+      "description": "Count models per volume group; an absent group produces nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "maxResourcesPerPatient": { "type": "integer", "minimum": 1, "description": "Heavy-tail cap on resources per patient; a patient above it keeps its Patient and encounters and drops the trailing resources of its leaf-most kinds. Absent for no cap." },
+        "lab": { "$ref": "#/$defs/volumeGroup", "description": "Lab draws (one specimen each) per hospital stay." },
+        "chart": { "$ref": "#/$defs/volumeGroup", "description": "ICU charting rounds per ICU stay, keyed by the ICU segment's LOS bin; each round charts every items.chart entry once." },
+        "diagnosis": { "$ref": "#/$defs/volumeGroup", "description": "Coded diagnoses per hospital stay, distinct codes from items.diagnosis; capped at its positively weighted codes." },
+        "edDiagnosis": { "$ref": "#/$defs/volumeGroup", "description": "Coded diagnoses per ED visit, keyed by the LOS bin of the stay the visit leads to; distinct codes from items.diagnosis." },
+        "procedure": { "$ref": "#/$defs/volumeGroup", "description": "Coded procedures per hospital stay; codes from items.procedure." },
+        "edProcedure": { "$ref": "#/$defs/volumeGroup", "description": "Procedures per ED visit, keyed by the LOS bin of the stay the visit leads to; codes from items.edProcedure." },
+        "procedureEvent": { "$ref": "#/$defs/volumeGroup", "description": "ICU procedure events per ICU stay, keyed by the ICU segment's LOS bin; codes from items.icuProcedure." },
+        "medication": { "$ref": "#/$defs/volumeGroup", "description": "Medication orders per hospital stay; each picks a formulary drug or compound and may chain to dispenses and administrations (chains)." },
+        "edMedication": { "$ref": "#/$defs/volumeGroup", "description": "Standalone ED medication dispenses per ED visit, keyed by the LOS bin of the stay the visit leads to; from the formulary." },
+        "edMedicationStatement": { "$ref": "#/$defs/volumeGroup", "description": "Home medications recorded per ED visit, keyed by the LOS bin of the stay the visit leads to; codes from items.homeMedication." },
+        "icuMedication": { "$ref": "#/$defs/volumeGroup", "description": "Standalone ICU medication administrations per ICU stay, keyed by the ICU segment's LOS bin; from the formulary." },
+        "microbiology": { "$ref": "#/$defs/volumeGroup", "description": "Microbiology specimens per hospital stay; each is cultured once by a test of items.microTest, and its organisms and susceptibilities follow by chains." },
+        "output": { "$ref": "#/$defs/volumeGroup", "description": "ICU output rounds per ICU stay, keyed by the ICU segment's LOS bin; each round charts every items.output entry once." },
+        "datetimeEvent": { "$ref": "#/$defs/volumeGroup", "description": "ICU datetime events per ICU stay, keyed by the ICU segment's LOS bin; codes from items.datetimeEvent." },
+        "edTriage": { "$ref": "#/$defs/volumeGroup", "description": "ED triage assessments per ED visit, keyed by the LOS bin of the stay the visit leads to; each charts every items.edTriage entry once." },
+        "edVitalSigns": { "$ref": "#/$defs/volumeGroup", "description": "ED vital-sign rounds per ED visit, keyed by the LOS bin of the stay the visit leads to; each round charts every items.edVitalSigns entry once." }
+      }
+    },
+    "chains": {
+      "description": "Parent-to-children resource chains keyed by chain name; an absent chain produces no children.",
+      "type": "object",
+      "propertyNames": { "enum": ["requestToDispense", "requestToAdministration", "testToOrganism", "organismToSusceptibility"] },
+      "additionalProperties": { "$ref": "#/$defs/chainSpec" }
+    },
+    "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "lab": { "$ref": "#/$defs/itemCatalog" },
+        "chart": { "$ref": "#/$defs/itemCatalog" },
+        "drug": {
+          "description": "The formulary keyed by RxNorm concept id; every facility's catalog lists each drug as a Medication.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[0-9]+$" },
+          "additionalProperties": { "$ref": "#/$defs/drugSpec" }
+        },
+        "compound": {
+          "description": "Compound medications keyed by name; no two share an ingredient set.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/compoundSpec" }
+        },
+        "diagnosis": { "$ref": "#/$defs/codedCatalog", "description": "Diagnoses keyed by ICD-10-CM code (with its dot), for hospital and ED conditions. Volumes need a code with weight above 0." },
+        "procedure": { "$ref": "#/$defs/codedCatalog", "description": "Hospital procedures keyed by ICD-10-PCS code." },
+        "edProcedure": { "$ref": "#/$defs/codedCatalog", "description": "ED procedures keyed by SNOMED CT concept id." },
+        "icuProcedure": { "$ref": "#/$defs/codedCatalog", "description": "ICU procedure events keyed by SNOMED CT concept id." },
+        "homeMedication": { "$ref": "#/$defs/codedCatalog", "description": "Home medications keyed by RxNorm concept id, for ED medication statements." },
+        "microTest": {
+          "description": "Microbiology culture tests keyed by LOINC code; each specimen is cultured by one, picked by weight.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/microTestSpec" }
+        },
+        "organism": { "$ref": "#/$defs/codedCatalog", "description": "Organisms a culture can grow, keyed by SNOMED CT concept id; a culture never names one twice." },
+        "antibiotic": {
+          "description": "Antibiotics of the susceptibility panel keyed by LOINC susceptibility code; an organism is never tested twice against one.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/antibioticSpec" }
+        },
+        "output": { "$ref": "#/$defs/itemCatalog", "description": "ICU fluid outputs keyed by LOINC code (for example 9187-6 urine output, in mL)." },
+        "datetimeEvent": { "$ref": "#/$defs/codedCatalog", "description": "ICU datetime events keyed by SNOMED CT concept id, such as a line insertion; the event time is the value." },
+        "edTriage": { "$ref": "#/$defs/itemCatalog", "description": "ED triage assessments keyed by LOINC code, such as the acuity and pain scores." },
+        "edVitalSigns": { "$ref": "#/$defs/itemCatalog", "description": "ED vital signs keyed by LOINC code." }
+      }
+    },
+    "panels": {
+      "description": "Lab panels keyed by name; items are codes of items.lab.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/panelSpec" }
+    },
+    "baselines": {
+      "description": "Per-patient variance components keyed by item code.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/baselineSpec" }
+    },
+    "messiness": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "scale": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "faults": {
+          "description": "Rates in [0, 1] keyed by catalogued fault, then by a resource kind the fault applies to; the catalogue is closed.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "UnitVariant": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "MissingUnit": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "SentinelValue": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "ImplausibleValue": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "FloatNoise": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "ReducedDatePrecision": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabSpecimen": { "$ref": "#/$defs/share" },
+                "HospitalProcedure": { "$ref": "#/$defs/share" },
+                "EdProcedure": { "$ref": "#/$defs/share" },
+                "IcuProcedure": { "$ref": "#/$defs/share" },
+                "MedicationRequest": { "$ref": "#/$defs/share" },
+                "HospitalMedicationDispense": { "$ref": "#/$defs/share" },
+                "EdMedicationDispense": { "$ref": "#/$defs/share" },
+                "EdMedicationStatement": { "$ref": "#/$defs/share" },
+                "HospitalMedicationAdministration": { "$ref": "#/$defs/share" },
+                "IcuMedicationAdministration": { "$ref": "#/$defs/share" },
+                "LabObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "TrailingWhitespace": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "HospitalCondition": { "$ref": "#/$defs/share" },
+                "EdCondition": { "$ref": "#/$defs/share" },
+                "HospitalProcedure": { "$ref": "#/$defs/share" },
+                "EdProcedure": { "$ref": "#/$defs/share" },
+                "IcuProcedure": { "$ref": "#/$defs/share" },
+                "EdMedicationStatement": { "$ref": "#/$defs/share" },
+                "LabObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "PlaceholderText": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "EdMedicationStatement": { "$ref": "#/$defs/share" },
+                "LabObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "FreeTextCode": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "HospitalCondition": { "$ref": "#/$defs/share" },
+                "EdCondition": { "$ref": "#/$defs/share" },
+                "HospitalProcedure": { "$ref": "#/$defs/share" },
+                "EdProcedure": { "$ref": "#/$defs/share" },
+                "IcuProcedure": { "$ref": "#/$defs/share" },
+                "EdMedicationStatement": { "$ref": "#/$defs/share" }
+              }
+            },
+            "CodeSystemFallback": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "HospitalCondition": { "$ref": "#/$defs/share" },
+                "EdCondition": { "$ref": "#/$defs/share" },
+                "HospitalProcedure": { "$ref": "#/$defs/share" },
+                "EdProcedure": { "$ref": "#/$defs/share" },
+                "IcuProcedure": { "$ref": "#/$defs/share" },
+                "EdMedicationStatement": { "$ref": "#/$defs/share" },
+                "LabObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "DroppedOptionalLink": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "HospitalEncounter": { "$ref": "#/$defs/share" }
+              }
+            },
+            "ExactDuplicate": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "EdVitalSignsObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" },
+                "IcuOutputObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "DuplicateIdentifier": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "CorrectedStatus": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "MicrobiologyTestObservation": { "$ref": "#/$defs/share" },
+                "MicrobiologyOrganismObservation": { "$ref": "#/$defs/share" },
+                "MicrobiologySusceptibilityObservation": { "$ref": "#/$defs/share" },
+                "IcuChartObservation": { "$ref": "#/$defs/share" }
+              }
+            },
+            "BoilerplateNarrative": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "LabObservation": { "$ref": "#/$defs/share" },
+                "MicrobiologyTestObservation": { "$ref": "#/$defs/share" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "fidelity": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "labs": { "$ref": "#/$defs/fidelityTier" },
+        "charting": { "$ref": "#/$defs/fidelityTier" }
+      }
+    },
+    "quirks": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true, "description": "Switches every quirk on or off as a group." },
+        "lastLocationOverrun": { "type": "boolean", "default": true, "description": "A hospital stay's last location period ends after the stay; ED and ICU locations end with their encounter." },
+        "edEndsBeforeAdmission": { "type": "boolean", "default": true, "description": "An ED visit ends before the hospital stay it leads to starts." },
+        "midnightProcedureTimes": { "type": "boolean", "default": true, "description": "Hospital procedure times are padded to local midnight." }
+      }
+    },
+    "support": {
+      "description": "Free-form provenance: what each section was estimated or authored from. Never read by providers.",
+      "type": "object"
+    }
+  },
+  "$defs": {
+    "share": { "type": "number", "minimum": 0, "maximum": 1 },
+    "fidelityTier": { "enum": ["independent", "baseline", "correlated"], "default": "independent" },
+    "numericDistribution": {
+      "oneOf": [
+        { "$ref": "#/$defs/constDistribution" },
+        { "$ref": "#/$defs/quantilesDistribution" },
+        { "$ref": "#/$defs/mixtureDistribution" }
+      ]
+    },
+    "constDistribution": {
+      "type": "object",
+      "required": ["family", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "const": "const" },
+        "value": { "type": "number" }
+      }
+    },
+    "quantilesDistribution": {
+      "description": "Knot i is the value at probability i / (n - 1); knots are non-decreasing.",
+      "type": "object",
+      "required": ["family", "knots"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "const": "quantiles" },
+        "knots": { "type": "array", "minItems": 2, "items": { "type": "number" } }
+      }
+    },
+    "mixtureDistribution": {
+      "description": "Components in listed order; weights are at least 0 and at least one is positive.",
+      "type": "object",
+      "required": ["family", "components"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "const": "mixture" },
+        "components": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/mixtureComponent" } }
+      }
+    },
+    "mixtureComponent": {
+      "type": "object",
+      "required": ["weight", "distribution"],
+      "additionalProperties": false,
+      "properties": {
+        "weight": { "type": "number", "minimum": 0 },
+        "distribution": { "$ref": "#/$defs/numericDistribution" }
+      }
+    },
+    "categoricalDistribution": {
+      "description": "Weights keyed by outcome; at least 0 and summing to more than 0. Key order is irrelevant.",
+      "type": "object",
+      "required": ["family", "weights"],
+      "additionalProperties": false,
+      "properties": {
+        "family": { "const": "categorical" },
+        "weights": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "number", "minimum": 0 } }
+      }
+    },
+    "losBin": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "upperDays": { "type": ["number", "null"], "exclusiveMinimum": 0, "description": "Exclusive upper bound in days; null or absent for the open-ended bin." }
+      }
+    },
+    "volumeGroup": {
+      "type": "object",
+      "required": ["counts"],
+      "additionalProperties": false,
+      "properties": {
+        "density": { "type": "number", "minimum": 0, "maximum": 1000, "default": 1 },
+        "counts": {
+          "description": "Count distributions (at least 0) keyed by LOS bin; every bin of topology.losBins has one.",
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/numericDistribution" }
+        }
+      }
+    },
+    "chainSpec": {
+      "type": "object",
+      "required": ["share", "children"],
+      "additionalProperties": false,
+      "properties": {
+        "share": { "$ref": "#/$defs/share", "description": "Share of parents with at least one child." },
+        "children": { "$ref": "#/$defs/numericDistribution", "description": "Children of a parent that has any; at least 1, rounded to the nearest count." }
+      }
+    },
+    "itemCatalog": {
+      "description": "Items keyed by code.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/itemSpec" }
+    },
+    "itemSpec": {
+      "type": "object",
+      "required": ["display", "unit", "values"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "unit": { "type": "string", "minLength": 1, "description": "UCUM unit code." },
+        "decimals": { "type": "integer", "minimum": 0, "maximum": 18, "default": 0 },
+        "values": { "$ref": "#/$defs/numericDistribution" },
+        "referenceLow": { "type": "number" },
+        "referenceHigh": { "type": "number" }
+      }
+    },
+    "codeSystem": {
+      "description": "The code system of a catalog entry's code, an absolute URI other than canonicals.localCodeSystem; absent for the catalog's standard system (LOINC, SNOMED CT, ICD-10-CM, ICD-10-PCS or RxNorm, as its description says).",
+      "type": "string",
+      "minLength": 1,
+      "format": "uri"
+    },
+    "codedCatalog": {
+      "description": "Codes keyed by code; each event picks one with probability proportional to weight.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/codedItemSpec" }
+    },
+    "codedItemSpec": {
+      "type": "object",
+      "required": ["display"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "weight": { "type": "number", "minimum": 0, "default": 1 },
+        "category": { "type": "string", "minLength": 1, "description": "Procedure codes only (items.procedure, edProcedure, icuProcedure): a SNOMED CT procedure category, such as 387713003 Surgical procedure, written as the procedure's category; set with categoryDisplay." },
+        "categoryDisplay": { "type": "string", "minLength": 1, "description": "Display text of category." },
+        "bodySite": { "type": "string", "minLength": 1, "description": "Procedure codes only: a SNOMED CT body structure, such as 44567001 Tracheal structure, written as the procedure's bodySite; set with bodySiteDisplay." },
+        "bodySiteDisplay": { "type": "string", "minLength": 1, "description": "Display text of bodySite." }
+      }
+    },
+    "panelSpec": {
+      "description": "A lab panel; each lab draw runs one panel, chosen with probability proportional to weight.",
+      "type": "object",
+      "required": ["items"],
+      "additionalProperties": false,
+      "properties": {
+        "items": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string" } },
+        "weight": { "type": "number", "minimum": 0, "default": 1, "description": "Relative share of lab draws that run this panel. When volumes.lab is set, at least one panel needs a weight above 0." },
+        "correlation": {
+          "description": "Correlation matrix of the items' normal scores, rows and columns in items order: symmetric, unit diagonal, positive definite. Read by the correlated tier, where it also correlates the items' baselines, so an item may be in only one panel with a correlation. Absent means uncorrelated.",
+          "type": "array",
+          "items": { "type": "array", "items": { "type": "number", "minimum": -1, "maximum": 1 } }
+        }
+      }
+    },
+    "baselineSpec": {
+      "description": "Variance components of one measured item's normal score z = sqrt(s) b + sqrt(1 - s) e, read by the baseline and correlated tiers; the key is a code of a measured catalog.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "betweenPatientShare": { "type": "number", "minimum": 0, "exclusiveMaximum": 1, "default": 0, "description": "Share s of the score's variance from the patient's baseline b, drawn once per patient." },
+        "lag1": { "type": "number", "exclusiveMinimum": -1, "exclusiveMaximum": 1, "default": 0, "description": "AR(1) coefficient of the within-patient part e over the item's successive measurements within a stay, in time order (effective instant, then draw index); correlated tier only. Under correlated, changing a density changes the remaining values." }
+      }
+    },
+    "unitSpec": {
+      "type": "object",
+      "required": ["name", "role", "physicalType"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "role": { "enum": ["ward", "icu", "ed"], "description": "Written as the v3-RoleCode service delivery type HU, ICU or ER." },
+        "physicalType": { "enum": ["wi", "wa", "lvl", "ro", "bd", "area"], "description": "A location-physical-type code for a place within a building." }
+      }
+    },
+    "drugSpec": {
+      "type": "object",
+      "required": ["display"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "weight": { "type": "number", "minimum": 0, "default": 1, "description": "Relative share of medication picks, alongside the compounds; 0 for a drug used only as an ingredient." },
+        "dosing": { "$ref": "#/$defs/dosingSpec" }
+      }
+    },
+    "dosingSpec": {
+      "description": "How a formulary entry is given: written as the dosage of its orders, hospital dispenses and administrations. An entry without one is written without a dosage.",
+      "type": "object",
+      "required": ["dose", "unit", "route", "method", "frequency"],
+      "additionalProperties": false,
+      "properties": {
+        "dose": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "description": "The amount given per administration, in unit." },
+        "unit": { "type": "string", "minLength": 1, "description": "The UCUM code of the dose, one the engine knows (such as mg, g, ug, mL, meq or [iU])." },
+        "route": { "type": "string", "pattern": "^[0-9]+$", "description": "The route of administration, a SNOMED CT concept id." },
+        "method": { "type": "string", "pattern": "^[0-9]+$", "description": "The administration method, a SNOMED CT concept id." },
+        "frequency": { "enum": ["QD", "AM", "PM", "BED", "BID", "TID", "QID", "Q8H", "Q6H", "Q4H", "Q3H", "Q2H", "Q1H"], "description": "How often a dose is given, an HL7 v3 GTSAbbreviation timing code with a whole number of doses a day." },
+        "infusionMinutes": { "type": "integer", "minimum": 1, "maximum": 1440, "description": "The minutes each dose is infused over, written as the timing duration of the dosage instruction on orders and on hospital dispenses." },
+        "rate": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "description": "The infusion rate in rateUnit; an ICU administration of an entry with a rate is an infusion over a period, without one a single dose." },
+        "rateUnit": { "type": "string", "minLength": 1, "description": "The UCUM code of the rate (such as mL/h or ug/min); set exactly when rate is." }
+      }
+    },
+    "microTestSpec": {
+      "type": "object",
+      "required": ["display", "specimenType", "specimenDisplay"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "weight": { "type": "number", "minimum": 0, "default": 1, "description": "Relative share of microbiology specimens sent for this test." },
+        "specimenType": { "type": "string", "minLength": 1, "description": "A code of the HL7 v2 specimen type table (http://terminology.hl7.org/CodeSystem/v2-0487)." },
+        "specimenDisplay": { "type": "string", "minLength": 1 },
+        "positivity": { "$ref": "#/$defs/share", "description": "Share of this test's cultures that grow an organism; absent to use chains.testToOrganism.share. Read only when that chain is set." }
+      }
+    },
+    "antibioticSpec": {
+      "type": "object",
+      "required": ["display", "resistant"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "weight": { "type": "number", "minimum": 0, "default": 1, "description": "Relative share of susceptibility tests run against this antibiotic." },
+        "resistant": { "$ref": "#/$defs/share", "description": "Share of results that are resistant (R)." },
+        "intermediate": { "$ref": "#/$defs/share", "default": 0, "description": "Share of results that are intermediate (I); with resistant at most 1, the rest susceptible (S)." }
+      }
+    },
+    "compoundSpec": {
+      "type": "object",
+      "required": ["display", "ingredients"],
+      "additionalProperties": false,
+      "properties": {
+        "display": { "type": "string", "minLength": 1 },
+        "ingredients": { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "type": "string" }, "description": "Codes of items.drug." },
+        "weight": { "type": "number", "minimum": 0, "default": 1, "description": "Relative share of medication picks, alongside the drugs." },
+        "code": { "type": "string", "minLength": 1, "description": "The compound's own code (an RxNorm multiple-ingredient concept id by default), written where a resource codes its medication inline; absent to write the display as text there. No items.drug code." },
+        "system": { "$ref": "#/$defs/codeSystem" },
+        "dosing": { "$ref": "#/$defs/dosingSpec" }
+      }
+    }
+  }
+}

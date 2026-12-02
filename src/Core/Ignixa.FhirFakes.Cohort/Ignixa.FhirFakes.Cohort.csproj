@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks>net9.0;net10.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageStability>alpha</PackageStability>
+    <PackageId>Ignixa.FhirFakes.Cohort</PackageId>
+    <Description>Deterministic synthetic FHIR R4 acute-care cohort generation, a companion to Ignixa.FhirFakes - reproducible NDJSON at any scale</Description>
+    <PackageTags>fhir;r4;testing;fake-data;synthetic-data;cohort;ndjson</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Resources\**\*.json;Resources\**\*.md" />
+  </ItemGroup>
+
+</Project>

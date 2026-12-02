@@ -132,7 +132,7 @@ docs/features/
 | [export](export/) | Research | streaming-architecture, high-throughput-design, +2 more |
 | [fhir-compatibility](fhir-compatibility/) | Proposed | compatibility-remediation |
 | [fhir-graphql](fhir-graphql/) | Investigation Complete | design-proposal-hotchocolate, design-proposal-graphql-dotnet, unified-design |
-| [fhir-faker](fhir-faker/) | Partial | layered-architecture, scenario-generation, +6 more |
+| [fhir-faker](fhir-faker/) | Partial | layered-architecture, scenario-generation, +11 more; ADR 2611 (deterministic cohort generation) proposed |
 | [fhir-operations](fhir-operations/) | In Progress | advanced-operations, patient-everything, ips-generator, +4 more |
 | [fhirpath](fhirpath/) | In Progress | performance-optimization, gap-analysis |
 | [history](history/) | Research | streaming-migration |

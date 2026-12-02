@@ -133,8 +133,8 @@ internal class SchemaAwareElement : IElement
     // ConcurrentDictionary per node. Every new node took the table's single lock to add its entry, and
     // each entry was a dependent GC handle plus a dictionary whose lock array is sized by the processor
     // count. Bulk indexing creates millions of nodes, so parallel extraction serialised on that lock and
-    // the collector spent much of its time scanning the handles (indexing MIMIC-IV Demo's 813K Observations
-    // took 632 s with the table and 72 s without it). On the instance there is no lock and no handle.
+    // the collector spent much of its time scanning the handles (indexing a large Observation-heavy bulk load took
+    // 632 s with the table and 72 s without it). On the instance there is no lock and no handle.
     //
     // The key is only the child name: an element's schema and instance type are fixed, so the parts of the
     // old key that told different wrappings of one node apart are implied. Mutation stays correct for the

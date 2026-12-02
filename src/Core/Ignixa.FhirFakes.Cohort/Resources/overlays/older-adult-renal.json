@@ -1,0 +1,13 @@
+{
+  "name": "older-adult-renal",
+  "description": "Reduced renal reserve for half of the patients aged 75 or more at their first admission: creatinine and urea nitrogen values shifted upward. Authored illustration with rounded, independently chosen knots; a patch-only overlay with an age predicate.",
+  "applies": { "fraction": 0.5, "when": { "age.min": 75 } },
+  "patch": {
+    "items": {
+      "lab": {
+        "2160-0": { "values": { "family": "quantiles", "knots": [0.5, 0.8, 0.95, 1.1, 1.3, 1.55, 1.95, 2.8, 8.5] } },
+        "3094-0": { "values": { "family": "quantiles", "knots": [6, 13, 17, 21, 26, 32, 40, 55, 150] } }
+      }
+    }
+  }
+}
