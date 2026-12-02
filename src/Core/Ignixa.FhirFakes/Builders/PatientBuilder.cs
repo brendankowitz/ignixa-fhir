@@ -873,6 +873,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             patientJson["identifier"] = identifiers;
         }
 
+        // Last, so the profile's draws never shift the values drawn above.
+        _profile.ApplyElements(patientJson, new PatientProfileContext(_profileAttributes, _faker.Random, Clock.GetUtcNow()));
+
         var resource = JsonSourceNodeFactory.Parse<ResourceJsonNode>(patientJson);
         ApplyEdgeCasesIfEnabled(resource);
         return resource;

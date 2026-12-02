@@ -4,7 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Determinism;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios.Codes;
 using Ignixa.FhirFakes.Terminology;
@@ -31,6 +33,14 @@ public sealed class USCorePatientProfile : IPatientProfile
     /// Singleton instance of the US Core profile.
     /// </summary>
     public static readonly USCorePatientProfile Instance = new();
+
+    private const int AdultAge = 18;
+
+    private static readonly WeightedChoice<FhirCode> MaritalStatuses =
+        new([.. UsCoreDemographics.AdultMaritalStatusWeights.Select(weight => (weight.Code, weight.Weight))]);
+
+    private static readonly WeightedChoice<FhirCode> Languages =
+        new([.. UsCoreDemographics.PreferredLanguageWeights.Select(weight => (weight.Code, weight.Weight))]);
 
     /// <summary>
     /// Attribute key for ethnicity distribution in city attributes.
@@ -201,6 +211,64 @@ public sealed class USCorePatientProfile : IPatientProfile
             ["extension"] = extensions,
         };
     }
+
+    /// <summary>
+    /// Adds the US Core birth sex extension (matching administrative gender), and draws a marital status for adults and a
+    /// preferred communication language from the cited <see cref="UsCoreDemographics"/> weights. Elements the patient
+    /// already has are kept. Draws: one uniform each, from the builder's randomizer.
+    /// </summary>
+    public void ApplyElements(JsonObject patient, PatientProfileContext context)
+    {
+        ArgumentNullException.ThrowIfNull(patient);
+        ArgumentNullException.ThrowIfNull(context);
+
+        string? gender = patient["gender"]?.GetValue<string>();
+        if (patient["extension"] is not JsonArray extensions)
+        {
+            extensions = [];
+            patient["extension"] = extensions;
+        }
+
+        if (!extensions.Any(e => e?["url"]?.GetValue<string>() == UsCoreUrls.BirthSexExtension))
+        {
+            extensions.Add(new JsonObject
+            {
+                ["url"] = UsCoreUrls.BirthSexExtension,
+                ["valueCode"] = UsCoreDemographics.BirthSexOf(gender),
+            });
+        }
+
+        if (patient["maritalStatus"] is null && IsAdult(patient, context.Now))
+        {
+            patient["maritalStatus"] = CodeableConcept(MaritalStatuses.Pick(context.Randomizer.Double()));
+        }
+
+        if (patient["communication"] is null)
+        {
+            patient["communication"] = new JsonArray
+            {
+                new JsonObject { ["language"] = CodeableConcept(Languages.Pick(context.Randomizer.Double())) },
+            };
+        }
+    }
+
+    private static bool IsAdult(JsonObject patient, DateTimeOffset now) =>
+        patient["birthDate"]?.GetValue<string>() is { Length: >= 10 } birthDate
+        && DateOnly.TryParseExact(birthDate[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly born)
+        && born.AddYears(AdultAge) <= DateOnly.FromDateTime(now.UtcDateTime);
+
+    private static JsonObject CodeableConcept(FhirCode code) => new()
+    {
+        ["coding"] = new JsonArray
+        {
+            new JsonObject
+            {
+                ["system"] = code.System,
+                ["code"] = code.Code,
+                ["display"] = code.Display,
+            },
+        },
+    };
 
     /// <inheritdoc />
     public IEnumerable<JsonObject>? BuildIdentifiers(IReadOnlyDictionary<string, object> attributes, Bogus.Randomizer randomizer)
