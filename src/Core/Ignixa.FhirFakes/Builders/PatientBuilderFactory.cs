@@ -31,8 +31,8 @@ public static class PatientBuilderFactory
     /// <param name="schemaProvider">The FHIR schema provider for the desired FHIR version</param>
     /// <param name="seed">
     /// Optional seed for reproducible generation. When provided, the builder uses a seeded
-    /// randomizer so that same-seed, same-config <c>Build()</c> calls are byte-reproducible
-    /// (except <c>meta.lastUpdated</c>). When null, behavior is unchanged (non-deterministic).
+    /// randomizer so that same-seed, same-config, same-clock <c>Build()</c> calls are byte-reproducible.
+    /// When null, every build draws fresh random values and ids.
     /// </param>
     /// <returns>A PatientBuilder instance with demographics support and profile-aware name generation</returns>
     /// <example>

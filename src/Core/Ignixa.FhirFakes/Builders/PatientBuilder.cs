@@ -941,7 +941,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     {
         // Randomize the calendar month/day so a generated population doesn't all share one birthday
         // (previously every patient was pinned to July 1). Randomness routes through _faker, so results
-        // are reproducible when a seed is supplied via WithSeed (generation is non-deterministic by default).
+        // are reproducible when a seed is supplied via WithSeed (unseeded builders draw fresh values).
         var month = _faker.Random.Int(1, 12);
 
         // Honor an explicitly supplied birth year (WithBirthYear); randomize the day within it.

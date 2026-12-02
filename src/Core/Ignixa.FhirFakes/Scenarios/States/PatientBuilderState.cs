@@ -71,7 +71,7 @@ public sealed class PatientBuilderState : ScenarioState
         // Build the patient resource
         var patient = builder.Build();
 
-        // Determine start date (default to 1 year ago)
+        // Determine start date (default to one year before the generation clock)
         var startDate = StartDate ?? context.Now.AddYears(-1);
 
         // Calculate birth date from patient's configured age

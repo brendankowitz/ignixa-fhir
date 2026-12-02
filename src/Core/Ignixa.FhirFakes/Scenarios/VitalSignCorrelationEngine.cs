@@ -163,9 +163,9 @@ public sealed class VitalSignCorrelationEngine
     public decimal AdjustHemoglobinA1c(ScenarioContext context, string severityAttribute = "diabetes_condition_severity")
     {
         ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(severityAttribute);
 
         var random = context.CreateRandomizer("hemoglobin-a1c");
-        ArgumentNullException.ThrowIfNull(severityAttribute);
 
         var severity = context.GetAttribute<int>(severityAttribute, 1);
 
