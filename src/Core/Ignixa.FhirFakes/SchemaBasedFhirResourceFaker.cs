@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.Abstractions;
@@ -410,7 +411,7 @@ public class SchemaBasedFhirResourceFaker
                 FhirPrimitive.Uri => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Url => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Canonical => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
-                FhirPrimitive.Date => JsonValue.Create(_faker.Date.Past(10).ToString("yyyy-MM-dd")),
+                FhirPrimitive.Date => JsonValue.Create(_faker.Date.Past(10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)),
                 FhirPrimitive.DateTime => JsonValue.Create(_faker.Date.Past(5).ToString("o")),
                 FhirPrimitive.Instant => JsonValue.Create(_faker.Date.Recent().ToString("o")),
                 FhirPrimitive.Time => JsonValue.Create($"{_faker.Random.Int(0, 23):D2}:{_faker.Random.Int(0, 59):D2}:{_faker.Random.Int(0, 59):D2}"),
@@ -1096,8 +1097,8 @@ public class SchemaBasedFhirResourceFaker
 
         return new JsonObject
         {
-            ["start"] = start.ToString("yyyy-MM-dd"),
-            ["end"] = end.ToString("yyyy-MM-dd")
+            ["start"] = start.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["end"] = end.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
     }
 

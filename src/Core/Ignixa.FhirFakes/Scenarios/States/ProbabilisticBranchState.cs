@@ -61,6 +61,12 @@ public sealed class ProbabilisticBranchState : ScenarioState
             }
         }
 
+        if (!(ProbabilityTolerance >= 0.0 && ProbabilityTolerance < 1.0))
+        {
+            throw new InvalidOperationException(
+                $"ProbabilityTolerance must be in [0, 1). Found: {ProbabilityTolerance.ToString(CultureInfo.InvariantCulture)}");
+        }
+
         // Validate that probabilities sum to approximately 1.0
         var totalProbability = Branches.Sum(b => b.Probability);
         if (Math.Abs(totalProbability - 1.0) > ProbabilityTolerance)

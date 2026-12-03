@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -193,12 +194,12 @@ public sealed class CarePlanState : ScenarioState
         var periodStart = PeriodStart ?? context.CurrentTime;
         node["period"] = new JsonObject
         {
-            ["start"] = periodStart.ToString("yyyy-MM-dd")
+            ["start"] = periodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
         var periodEnd = PeriodEnd ?? (PeriodEndMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
         if (periodEnd.HasValue)
         {
-            node["period"]!.AsObject()["end"] = periodEnd.Value.ToString("yyyy-MM-dd");
+            node["period"]!.AsObject()["end"] = periodEnd.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
 
         // Set created date
@@ -294,11 +295,11 @@ public sealed class CarePlanState : ScenarioState
                     var scheduledPeriod = new JsonObject();
                     if (activity.ScheduledStart.HasValue)
                     {
-                        scheduledPeriod["start"] = activity.ScheduledStart.Value.ToString("yyyy-MM-dd");
+                        scheduledPeriod["start"] = activity.ScheduledStart.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     }
                     if (activity.ScheduledEnd.HasValue)
                     {
-                        scheduledPeriod["end"] = activity.ScheduledEnd.Value.ToString("yyyy-MM-dd");
+                        scheduledPeriod["end"] = activity.ScheduledEnd.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     }
                     activityNode["detail"]!.AsObject()["scheduledPeriod"] = scheduledPeriod;
                 }

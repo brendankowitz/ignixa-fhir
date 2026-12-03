@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Generation;
@@ -398,7 +399,7 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
             // Add period
             specialtyQual["period"] = new JsonObject
             {
-                ["start"] = context.Now.AddYears(-10).ToString("yyyy-MM-dd")
+                ["start"] = context.Now.AddYears(-10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             };
 
             // Add issuer

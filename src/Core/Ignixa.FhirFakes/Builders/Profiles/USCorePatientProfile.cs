@@ -234,6 +234,10 @@ public sealed class USCorePatientProfile : IPatientProfile
         {
             extensions = extensionNode as JsonArray
                 ?? throw new ArgumentException("Patient.extension must be a JSON array.", nameof(patient));
+            if (extensions.Any(extension => extension is not JsonObject))
+            {
+                throw new ArgumentException("Patient.extension entries must be JSON objects.", nameof(patient));
+            }
         }
 
         patient["extension"] = extensions;
@@ -264,9 +268,14 @@ public sealed class USCorePatientProfile : IPatientProfile
     // Adult when even the latest birth date the FHIR date allows (YYYY, YYYY-MM or YYYY-MM-DD) is at least 18 years ago.
     private static bool IsAdult(JsonObject patient, DateTimeOffset now)
     {
-        if (patient["birthDate"]?.GetValue<string>() is not { } birthDate)
+        if (!patient.TryGetPropertyValue("birthDate", out JsonNode? birthDateNode))
         {
             return false;
+        }
+
+        if (birthDateNode is not JsonValue birthDateValue || !birthDateValue.TryGetValue(out string? birthDate) || birthDate is null)
+        {
+            throw new ArgumentException("Patient.birthDate must be a JSON string.", nameof(patient));
         }
 
         DateOnly latestBirth = birthDate.Length switch

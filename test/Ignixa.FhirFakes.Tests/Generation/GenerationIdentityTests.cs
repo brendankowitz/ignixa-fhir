@@ -106,6 +106,45 @@ public class GenerationIdentityTests
         french.ShouldBe(invariant);
     }
 
+    [Fact]
+    public void GivenCatalogScenarioUnderNonGregorianCulture_WhenInvoked_ThenOutputIsIdentical()
+    {
+        // Act
+        string invariant = InvokeUnder(CultureInfo.InvariantCulture, "DiabeticPatient");
+        string thai = InvokeUnder(new CultureInfo("th-TH"), "DiabeticPatient");
+
+        // Assert
+        thai.ShouldBe(invariant);
+    }
+
+    [Fact]
+    public void GivenBirthDateThenClock_WhenReadingAge_ThenAgeFollowsTheClock()
+    {
+        // Arrange
+        var builder = PatientBuilderFactory.Create(Schema, 1).WithBirthDate(2000, 1, 1);
+
+        // Act
+        builder.WithClock(Ignixa.FhirFakes.Generation.FakeClock.At(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        // Assert
+        builder.Age.ShouldBe(30);
+    }
+
+    private static string InvokeUnder(CultureInfo culture, string scenario)
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = culture;
+        try
+        {
+            ScenarioContext context = ScenarioCatalog.Invoke(ScenarioCatalog.Find(scenario)!, Schema);
+            return string.Join("\n", context.AllResources.Select(resource => resource.SerializeToString()));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
     private static string BuildBranchScenario(CultureInfo culture)
     {
         CultureInfo previous = CultureInfo.CurrentCulture;

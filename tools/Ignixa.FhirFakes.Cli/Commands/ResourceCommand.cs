@@ -95,7 +95,7 @@ internal static class ResourceCommand
                 Console.WriteLine($"Seed: {seed}  (pass --seed {seed} to replay)");
 
             await HandleResourceCommand(schemaProvider, fhirVersion, resourceType, stateName, outFolder,
-                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, includeInvalid, density, theme, clock, verbose, cancellationToken);
+                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, replaceExisting: explicitSeed is not null, includeInvalid, density, theme, clock, verbose, cancellationToken);
         });
 
         return resourceCommand;
@@ -175,6 +175,7 @@ internal static class ResourceCommand
         bool edgeCasesEnabled,
         string[] selectors,
         int seed,
+        bool replaceExisting,
         bool includeInvalid,
         GenerationDensity density,
         ClinicalDomain? theme,
@@ -189,7 +190,7 @@ internal static class ResourceCommand
             if (density != GenerationDensity.Minimal)
             {
                 await HandleGenericDensity(schemaProvider, fhirVersion, resourceType, outFolder, validate,
-                    edgeCasesEnabled, selectors, seed, includeInvalid, density, theme, clock, cancellationToken);
+                    edgeCasesEnabled, selectors, seed, replaceExisting, includeInvalid, density, theme, clock, cancellationToken);
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
@@ -217,8 +218,7 @@ internal static class ResourceCommand
                 var filename = $"{fhirVersion}-patient-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
                 var outputPath = Path.Combine(outFolder, filename);
 
-                var json = patient.SerializeToString(pretty: true);
-                await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+                await WriteOutputAsync(outputPath, patient.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
                 Console.WriteLine($"✓ Generated Patient: {outputPath}");
 
@@ -256,8 +256,7 @@ internal static class ResourceCommand
                     var filename = $"{fhirVersion}-observation-{stateName}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
                     var outputPath = Path.Combine(outFolder, filename);
 
-                    var json = observation.SerializeToString(pretty: true);
-                    await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+                    await WriteOutputAsync(outputPath, observation.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
                     Console.WriteLine($"✓ Generated Observation ({stateName}): {outputPath}");
 
@@ -299,6 +298,7 @@ internal static class ResourceCommand
         bool edgeCasesEnabled,
         string[] selectors,
         int seed,
+        bool replaceExisting,
         bool includeInvalid,
         GenerationDensity density,
         ClinicalDomain? theme,
@@ -314,8 +314,7 @@ internal static class ResourceCommand
         var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
         var outputPath = Path.Combine(outFolder, filename);
 
-        var json = resource.SerializeToString(pretty: true);
-        await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+        await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
         Console.WriteLine($"✓ Generated {resourceType} ({density}): {outputPath}");
 
@@ -344,10 +343,34 @@ internal static class ResourceCommand
         return pipeline.Apply(resource, strategies, includeInvalid);
     }
 
+    // A seeded run replaces its earlier output. An unseeded run draws a 31-bit seed, so a repeated draw must fail rather than
+    // silently replace another run's file.
+    private static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
+    {
+        if (replaceExisting)
+        {
+            await File.WriteAllTextAsync(path, json, cancellationToken);
+            return;
+        }
+
+        if (File.Exists(path))
+        {
+            throw new IOException($"{path} already exists from another run; rerun, or pass --seed to replace it.");
+        }
+
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(json.AsMemory(), cancellationToken);
+    }
+
     private static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, CancellationToken cancellationToken)
     {
         if (manifest is null)
+        {
+            // A replaced resource must not keep the sidecar of an earlier run that applied edge cases.
+            File.Delete(ManifestPath(resourcePath));
             return;
+        }
 
         PrintEdgeCaseSummary(manifest);
         await WriteManifestSafeAsync(resourcePath, manifest, cancellationToken);
@@ -355,7 +378,7 @@ internal static class ResourceCommand
 
     private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, CancellationToken cancellationToken = default)
     {
-        var manifestPath = Path.ChangeExtension(resourcePath, null) + ".manifest.json";
+        var manifestPath = ManifestPath(resourcePath);
         try
         {
             await File.WriteAllTextAsync(manifestPath, manifest.ToJson(), cancellationToken);
@@ -366,6 +389,8 @@ internal static class ResourceCommand
             Environment.ExitCode = 1;
         }
     }
+
+    private static string ManifestPath(string resourcePath) => Path.ChangeExtension(resourcePath, null) + ".manifest.json";
 
     private static void PrintEdgeCaseSummary(MutationManifest manifest)
     {

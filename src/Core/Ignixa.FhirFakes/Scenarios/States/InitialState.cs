@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Builders;
 
@@ -68,7 +69,7 @@ public sealed class InitialState : ScenarioState
         // Set specific values
         patientNode["id"] = context.NewId("Patient");
         patientNode["gender"] = gender;
-        patientNode["birthDate"] = birthDate.ToString("yyyy-MM-dd");
+        patientNode["birthDate"] = birthDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Set name
         var nameArray = new JsonArray

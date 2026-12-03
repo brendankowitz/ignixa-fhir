@@ -126,11 +126,13 @@ public sealed class DataQualityPipeline
             throw new ArgumentException("The resource needs an id: fault decisions are keyed by its type and id.", nameof(resource));
         }
 
-        // An unknown type has no typed elements, so it would silently report zero faults at any rate.
-        if (!_schemaProvider.ResourceTypeNames.Contains(resource.ResourceType))
+        // An unknown type has no typed elements, so it would silently report zero faults at any rate. The raw value is
+        // checked ordinally: ResourceType strips a prefix and the provider's name set may ignore case.
+        string? rawType = resource.MutableNode["resourceType"]?.GetValue<string>();
+        if (rawType is null || !_schemaProvider.ResourceTypeNames.Any(name => string.Equals(name, rawType, StringComparison.Ordinal)))
         {
             throw new ArgumentException(
-                $"Resource type '{resource.ResourceType}' is not defined by the FHIR {_schemaProvider.Version} schema provider.",
+                $"Resource type '{rawType}' is not defined by the FHIR {_schemaProvider.Version} schema provider.",
                 nameof(resource));
         }
 

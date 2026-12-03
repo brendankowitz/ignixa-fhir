@@ -386,15 +386,18 @@ public class DataQualityPipelineTests
         Should.Throw<ArgumentException>(() => pipeline.Apply(ResourceJsonNode.Parse("""{"resourceType":"Observation","status":"final"}""")));
     }
 
-    [Fact]
-    public void GivenResourceTypeUnknownToSchema_WhenApplied_ThenThrows()
+    [Theory]
+    [InlineData("NotAResource")]
+    [InlineData("observation")]
+    [InlineData("no-such/Observation")]
+    public void GivenResourceTypeUnknownToSchema_WhenApplied_ThenThrows(string resourceType)
     {
         // Arrange
-        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 1 });
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1 });
+        var resource = ResourceJsonNode.Parse($$"""{"resourceType":"{{resourceType}}","id":"x","status":"final"}""");
 
         // Act / Assert
-        Should.Throw<ArgumentException>(() => pipeline.Apply(ResourceJsonNode.Parse("""{"resourceType":"NotAResource","id":"x"}""")))
-            .Message.ShouldContain("NotAResource");
+        Should.Throw<ArgumentException>(() => pipeline.Apply(resource)).Message.ShouldContain(resourceType);
     }
 
     [Fact]

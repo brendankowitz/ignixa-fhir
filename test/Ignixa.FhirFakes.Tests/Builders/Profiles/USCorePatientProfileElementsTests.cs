@@ -104,6 +104,23 @@ public class USCorePatientProfileElementsTests
             USCorePatientProfile.Instance.ApplyElements(new JsonObject { ["gender"] = "male", ["extension"] = null }, Context()));
 
     [Fact]
+    public void GivenNullExtensionEntry_WhenElementsApplied_ThenThrowsWithoutChangingPatient()
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "male", ["extension"] = new JsonArray { null } };
+
+        // Act and Assert
+        Should.Throw<ArgumentException>(() => USCorePatientProfile.Instance.ApplyElements(patient, Context()));
+        patient["extension"]!.AsArray().Count.ShouldBe(1);
+        patient["communication"].ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenNullBirthDate_WhenElementsApplied_ThenThrows() =>
+        Should.Throw<ArgumentException>(() =>
+            USCorePatientProfile.Instance.ApplyElements(new JsonObject { ["gender"] = "male", ["birthDate"] = null }, Context()));
+
+    [Fact]
     public void GivenMalformedBirthDateAndExistingMaritalStatus_WhenElementsApplied_ThenThrowsWithoutChangingPatient()
     {
         // Arrange

@@ -54,6 +54,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     // Demographic configuration
     private int? _age;
+    private bool _ageFromBirthDate; // WithBirthDate set the age, so it follows the builder's clock when read
     private int? _birthYear;
     private int? _birthMonth;
     private int? _birthDay;
@@ -105,9 +106,10 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     // These enable PopulationGenerator and other consumers to access sampled demographics
 
     /// <summary>
-    /// Gets the configured or sampled age, if set.
+    /// Gets the configured or sampled age, if set. An age set by a <c>WithBirthDate</c> overload is computed from the
+    /// builder's clock when read.
     /// </summary>
-    public int? Age => _age;
+    public int? Age => _ageFromBirthDate ? AgeFromBirthDate() : _age;
 
     /// <summary>
     /// Gets the configured or sampled gender, if set.
@@ -234,6 +236,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder WithAge(int age)
     {
         _age = age;
+        _ageFromBirthDate = false;
         return this;
     }
 
@@ -270,7 +273,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthYear = year;
         _birthMonth = null;
         _birthDay = null;
-        _age = CalculateAge(year);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -297,7 +300,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthYear = year;
         _birthMonth = month;
         _birthDay = null;
-        _age = CalculateAge(year, month);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -326,7 +329,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthYear = year;
         _birthMonth = month;
         _birthDay = day;
-        _age = CalculateAge(year, month, day);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -728,6 +731,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
         // Sample core demographics
         _age = _demographics.SampleAge(city, _faker.Random);
+        _ageFromBirthDate = false;
         _gender = _demographics.SampleGender(city, _faker.Random);
         _zipCode = _demographics.SampleZipCode(city, _faker.Random);
         _areaCode = _demographics.SampleAreaCode(city, _faker.Random);
@@ -1126,6 +1130,13 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             throw new ArgumentOutOfRangeException(nameof(day), day, $"Invalid day for {year}-{month:D2}");
         }
     }
+
+    private int AgeFromBirthDate() => (_birthMonth, _birthDay) switch
+    {
+        (null, _) => CalculateAge(_birthYear!.Value),
+        ({ } month, null) => CalculateAge(_birthYear!.Value, month),
+        ({ } month, { } day) => CalculateAge(_birthYear!.Value, month, day),
+    };
 
     /// <summary>
     /// Calculates approximate age from year only.

@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Scenarios;
@@ -181,11 +182,11 @@ public sealed class CoverageState : ScenarioState
         var startDate = StartDate ?? context.BirthDate;
         var periodNode = new JsonObject
         {
-            ["start"] = startDate.ToString("yyyy-MM-dd")
+            ["start"] = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
         if (EndDate.HasValue)
         {
-            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd");
+            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         node["period"] = periodNode;
 

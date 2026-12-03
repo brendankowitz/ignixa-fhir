@@ -32,6 +32,20 @@ public class ProbabilisticBranchStateTests
         Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("NaN");
     }
 
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(-0.1)]
+    [InlineData(1.0)]
+    public void GivenInvalidTolerance_WhenBuilt_ThenThrows(double tolerance)
+    {
+        // Arrange
+        var branch = new ProbabilisticBranchState { Branches = [(0.0, Asthma()), (0.0, Hypertension())], ProbabilityTolerance = tolerance };
+        var builder = new ScenarioBuilder(new R4CoreSchemaProvider(), 3).WithPatient(age: 40).AddState(branch);
+
+        // Act and Assert
+        Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("ProbabilityTolerance");
+    }
+
     private static ConditionOnsetState Asthma() => new() { Code = FhirCode.Conditions.Asthma };
 
     private static ConditionOnsetState Hypertension() => new() { Code = FhirCode.Conditions.HypertensionEssential };

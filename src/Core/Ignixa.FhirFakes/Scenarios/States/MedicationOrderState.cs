@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
@@ -170,8 +171,8 @@ public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
         {
             ["validityPeriod"] = new JsonObject
             {
-                ["start"] = context.CurrentTime.ToString("yyyy-MM-dd"),
-                ["end"] = context.CurrentTime.AddDays(validityDays).ToString("yyyy-MM-dd")
+                ["start"] = context.CurrentTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["end"] = context.CurrentTime.AddDays(validityDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             },
             ["quantity"] = new JsonObject
             {

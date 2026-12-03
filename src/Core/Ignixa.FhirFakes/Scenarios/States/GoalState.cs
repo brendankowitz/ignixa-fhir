@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -165,7 +166,7 @@ public sealed class GoalState : ScenarioState
 
         // Set start date
         var startDateValue = StartDate ?? context.CurrentTime;
-        node["startDate"] = startDateValue.ToString("yyyy-MM-dd");
+        node["startDate"] = startDateValue.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Set target
         var targetDate = TargetDate ?? (TargetMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
@@ -207,7 +208,7 @@ public sealed class GoalState : ScenarioState
 
                     if (targetDate.HasValue)
                     {
-                        targetNode["dueDate"] = targetDate.Value.ToString("yyyy-MM-dd");
+                        targetNode["dueDate"] = targetDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                     }
 
                     targetArray.Add(targetNode);
@@ -218,7 +219,7 @@ public sealed class GoalState : ScenarioState
                 // Target date only, no specific measure
                 targetArray.Add(new JsonObject
                 {
-                    ["dueDate"] = targetDate.Value.ToString("yyyy-MM-dd")
+                    ["dueDate"] = targetDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                 });
             }
 

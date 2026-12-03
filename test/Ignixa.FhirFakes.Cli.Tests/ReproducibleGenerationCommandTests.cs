@@ -124,6 +124,36 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
+    public async Task GivenSeededRunWithEdgeCasesThenWithout_WhenRunningResourceIntoOneFolder_ThenNoStaleManifestRemains()
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
+        Directory.CreateDirectory(outDir);
+        try
+        {
+            // Act
+            int withEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
+                .Parse(["Patient", "--seed", "7", "--edge-cases", "--out", outDir]).InvokeAsync();
+            int manifestsBefore = Directory.GetFiles(outDir, "*.manifest.json").Length;
+            int withoutEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
+                .Parse(["Patient", "--seed", "7", "--out", outDir]).InvokeAsync();
+
+            // Assert
+            withEdgeCases.ShouldBe(0);
+            withoutEdgeCases.ShouldBe(0);
+            Environment.ExitCode.ShouldBe(0);
+            manifestsBefore.ShouldBe(1);
+            Directory.GetFiles(outDir, "*.manifest.json").ShouldBeEmpty();
+            Directory.GetFiles(outDir, "*.json").Length.ShouldBe(1);
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void GivenReferenceTimesDifferingBelowOneSecond_WhenLabellingRuns_ThenLabelsDiffer()
     {
         // Arrange
@@ -147,8 +177,8 @@ public class ReproducibleGenerationCommandTests
         var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--seed", "5");
 
         // Assert
-        first.ExitCode.ShouldBe(0);
-        first.Files.ShouldNotBeEmpty();
+        AssertSucceeded(first);
+        AssertSucceeded(second);
         first.Files.ShouldBe(second.Files);
     }
 
@@ -194,6 +224,7 @@ public class ReproducibleGenerationCommandTests
 
         // Assert
         AssertSucceeded(unseeded);
+        AssertSucceeded(seedZero);
         unseeded.Files.ShouldBe(seedZero.Files);
     }
 
@@ -205,7 +236,8 @@ public class ReproducibleGenerationCommandTests
         var second = await RunAsync(WorkflowCommand.Create(new R4CoreSchemaProvider(), "r4"), "DailyAppointmentSchedule");
 
         // Assert
-        first.ExitCode.ShouldBe(0);
+        AssertSucceeded(first);
+        AssertSucceeded(second);
         first.Files.Count.ShouldBe(2);
         first.Files.ShouldBe(second.Files);
     }
