@@ -36,7 +36,7 @@ public static class DeterministicIds
     /// Formats 128 bits as a UUID version 8: the version in the high nibble of byte 6 and the RFC 9562 variant in the
     /// top bits of byte 8 replace 6 of the input bits.
     /// </summary>
-    public static string FormatUuidV8(UInt128 value)
+    internal static string FormatUuidV8(UInt128 value)
     {
         ulong high = ((ulong)(value >> 64) & ~0xF000UL) | 0x8000UL;
         ulong low = ((ulong)value & 0x3FFFFFFFFFFFFFFFUL) | 0x8000000000000000UL;

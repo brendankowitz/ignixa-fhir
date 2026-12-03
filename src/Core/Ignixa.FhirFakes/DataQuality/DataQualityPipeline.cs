@@ -53,8 +53,9 @@ public sealed class DataQualityPipeline
     /// fault has a positive rate.
     /// </param>
     /// <exception cref="ArgumentException">
-    /// A rated fault is not in <see cref="SupportedFaults"/>, or <see cref="FaultKind.CodeSystemFallback"/> is rated
-    /// without an absolute <paramref name="localCodeSystem"/>.
+    /// <paramref name="rates"/> contains a fault not in <see cref="SupportedFaults"/> (even at rate 0),
+    /// <paramref name="localCodeSystem"/> is not absolute, or <see cref="FaultKind.CodeSystemFallback"/> has a positive
+    /// rate and <paramref name="localCodeSystem"/> is null.
     /// </exception>
     /// <exception cref="ArgumentOutOfRangeException">A rate is outside [0, 1], or <paramref name="scale"/> is negative or not finite.</exception>
     public DataQualityPipeline(

@@ -11,7 +11,8 @@ namespace Ignixa.FhirFakes.Determinism;
 /// </summary>
 public static class KeyedRandom
 {
-    // Separates RNG draws from every other StableHash use of the same seed.
+    // Separates RNG draws from every other StableHash use of the same seed. The ASCII spelling is kept from the cohort
+    // library; the value is frozen.
     private const ulong Domain = 0x636F686F72726E67UL;
 
     // SplitMix64's gamma. Slot is the field that varies fastest (long runs of consecutive draws in

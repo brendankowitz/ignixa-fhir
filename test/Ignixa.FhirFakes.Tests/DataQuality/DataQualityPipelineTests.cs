@@ -195,6 +195,23 @@ public class DataQualityPipelineTests
     }
 
     [Fact]
+    public void GivenContainedResourceWithSecurityLabel_WhenCodeSystemFallbackForced_ThenNestedMetaUntouched()
+    {
+        // Arrange
+        const string container = """
+            {"resourceType":"Observation","id":"outer","contained":[{"resourceType":"Patient","id":"p1","meta":{"security":[{"system":"http://terminology.hl7.org/CodeSystem/v3-Confidentiality","code":"R"}]}}],"status":"final","code":{"text":"Glucose"}}
+            """;
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CodeSystemFallback, container);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource["contained"]![0]!["meta"]!["security"]![0]!["system"]!.GetValue<string>()
+            .ShouldBe("http://terminology.hl7.org/CodeSystem/v3-Confidentiality");
+    }
+
+    [Fact]
     public void GivenCorrectedStatusForced_WhenApplied_ThenFinalBecomesCorrected()
     {
         // Act

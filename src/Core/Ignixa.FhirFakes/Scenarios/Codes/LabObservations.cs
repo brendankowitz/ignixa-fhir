@@ -16,13 +16,13 @@ namespace Ignixa.FhirFakes.Scenarios.Codes;
 /// </remarks>
 public static class LabObservations
 {
-    // Comprehensive Metabolic Panel (CMP) - Basic Chemistry
-
-    /// <summary>Glucose - Blood, for example a point-of-care reading (fasting: 70-99 mg/dL)</summary>
+    /// <summary>Glucose - Blood, for example a point-of-care reading, not the CMP analyte (fasting: 70-99 mg/dL)</summary>
     public static FhirCode Glucose { get; } = new(
         System: FhirCode.Systems.Loinc,
         Code: "2339-0",
         Display: "Glucose [Mass/volume] in Blood");
+
+    // Comprehensive Metabolic Panel (CMP) - Basic Chemistry
 
     /// <summary>Glucose - Serum or plasma, the laboratory chemistry panel's glucose (fasting: 70-99 mg/dL)</summary>
     public static FhirCode GlucoseSerumOrPlasma { get; } = new(

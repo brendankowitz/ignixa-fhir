@@ -41,10 +41,11 @@ public sealed class ScenarioContext
     private ResourceRegistry? _registry;
 
     /// <summary>
-    /// Creates a context for seed 0 and <see cref="FakeClock.Reference"/>.
+    /// Creates a context with the options of an enclosing <see cref="ScenarioCatalog"/> invocation, else seed 0 and
+    /// <see cref="FakeClock.Reference"/>.
     /// </summary>
     public ScenarioContext()
-        : this(FakeGenerationOptions.Default)
+        : this(AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default)
     {
     }
 

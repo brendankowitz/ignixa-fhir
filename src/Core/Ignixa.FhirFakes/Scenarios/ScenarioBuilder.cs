@@ -66,9 +66,9 @@ public sealed class ScenarioBuilder
     private ReferenceFormat _referenceFormat = ReferenceFormat.UrnUuid;
 
     /// <summary>
-    /// Creates a new scenario builder for seed 0 and <see cref="FakeClock.Reference"/>: two builders configured
-    /// alike produce byte-identical scenarios. Use <see cref="ScenarioBuilder(IFhirSchemaProvider, int)"/> for
-    /// distinct data.
+    /// Creates a new scenario builder for seed 0 and <see cref="FakeClock.Reference"/> (or the options of an enclosing
+    /// <see cref="ScenarioCatalog"/> invocation): two builders configured alike produce byte-identical scenarios. Use
+    /// <see cref="ScenarioBuilder(IFhirSchemaProvider, int)"/> for distinct data.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider)

@@ -65,7 +65,7 @@ public static class ResourceBundleComposer
             ["resourceType"] = "Bundle",
             ["id"] = ContentIds.Derive(
                 "Bundle/" + bundleType,
-                entries.Select(entry => entry!["fullUrl"]!.GetValue<string>())),
+                entries),
             ["type"] = bundleType,
             ["entry"] = entries,
         };

@@ -34,7 +34,7 @@ internal static class GenerationCliOptions
     /// </summary>
     public static Option<string?> CreateReferenceTimeOption() => new(ReferenceTimeName)
     {
-        Description = "The instant generated timestamps are computed from, as ISO 8601 (e.g. 2025-06-01T00:00:00Z; no offset means UTC). Default: "
+        Description = "The instant generated timestamps are computed from, as an ISO 8601 date or date-time (e.g. 2025-06-01 or 2025-06-01T00:00:00Z; no offset means UTC). Default: "
             + FormatInstant(FakeClock.ReferenceTime),
     };
 
@@ -44,14 +44,16 @@ internal static class GenerationCliOptions
     public static bool TryParseClock(string? value, out TimeProvider clock, out string? error)
     {
         error = null;
-        if (string.IsNullOrWhiteSpace(value))
+        clock = FakeClock.Reference;
+        if (value is null)
         {
-            clock = FakeClock.Reference;
             return true;
         }
 
-        if (DateTimeOffset.TryParse(
+        // Exact ISO 8601 forms only: a lenient parse would accept a time without a date and fill in today's date.
+        if (DateTimeOffset.TryParseExact(
                 value.Trim(),
+                ReferenceTimeFormats,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
                 out var instant))
@@ -60,10 +62,34 @@ internal static class GenerationCliOptions
             return true;
         }
 
-        clock = FakeClock.Reference;
-        error = $"Invalid {ReferenceTimeName} value '{value}'. Use ISO 8601, e.g. 2025-06-01T00:00:00Z.";
+        error = $"Invalid {ReferenceTimeName} value '{value}'. Use an ISO 8601 date or date-time, e.g. 2025-06-01 or 2025-06-01T00:00:00Z.";
         return false;
     }
+
+    /// <summary>
+    /// Names a run in output file names: <c>seed{seed}</c>, plus <c>-at{instant}</c> when the clock is not the default
+    /// reference time, so runs that differ in either never write to the same file.
+    /// </summary>
+    public static string RunLabel(FakeGenerationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var seed = options.Seed.ToString(CultureInfo.InvariantCulture);
+        var instant = options.Clock.GetUtcNow();
+        return instant == FakeClock.ReferenceTime
+            ? $"seed{seed}"
+            : $"seed{seed}-at{instant.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}";
+    }
+
+    private static readonly string[] ReferenceTimeFormats =
+    [
+        "yyyy-MM-dd",
+        "yyyy-MM-dd'T'HH:mm",
+        "yyyy-MM-dd'T'HH:mm:ss",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFF",
+        "yyyy-MM-dd'T'HH:mmK",
+        "yyyy-MM-dd'T'HH:mm:ssK",
+        "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
+    ];
 
     private static string FormatInstant(DateTimeOffset instant) =>
         instant.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);

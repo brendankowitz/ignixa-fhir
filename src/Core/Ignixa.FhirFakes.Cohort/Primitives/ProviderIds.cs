@@ -8,7 +8,7 @@ using Ignixa.FhirFakes.Determinism;
 namespace Ignixa.FhirFakes.Cohort.Primitives;
 
 /// <summary>
-/// Frozen provider identifiers; they feed <see cref="DrawKey.Provider"/>, so a value never changes
+/// Frozen provider identifiers; they feed <see cref="DrawKey.Stream"/>, so a value never changes
 /// or is reused.
 /// </summary>
 internal static class ProviderIds

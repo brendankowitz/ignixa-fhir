@@ -76,7 +76,8 @@ public static class UsCoreDemographics
 
     /// <summary>
     /// The 2020 US Census race-alone shares (61.6%, 12.4%, 6.0%, 1.1% and 0.2%) renormalised over the five OMB categories
-    /// and rounded. People reporting another race or more than one race are not represented.
+    /// and rounded to the nearest 0.005, keeping every category non-zero. People reporting another race or more than one
+    /// race are not represented. The cohort engine draws from this table, so changing a weight changes its output.
     /// </summary>
     public static IReadOnlyList<WeightedCode> RaceWeights { get; } =
     [

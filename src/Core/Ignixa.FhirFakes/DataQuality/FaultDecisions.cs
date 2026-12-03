@@ -20,7 +20,9 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// </remarks>
 public sealed class FaultDecisions
 {
-    // Separate fault decisions, variant choices and resource keys from every other StableHash use.
+    // Separate fault decisions, variant choices and resource keys from every other StableHash use. The ASCII spellings
+    // are kept from the cohort library; the values are frozen. Draw and Choose share the choice hash: a fault uses one
+    // or the other for a resource, never both.
     private const ulong DecisionDomain = 0x636F686F72746664UL;
     private const ulong ChoiceDomain = 0x636F686F72746663UL;
     private const ulong ResourceKeyDomain = 0x636F686F7274726BUL;

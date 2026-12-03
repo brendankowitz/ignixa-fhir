@@ -79,7 +79,7 @@ public static class ScenarioCatalog
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
         IReadOnlyDictionary<string, object?>? parameterOverrides = null) =>
-        Invoke(scenario, schemaProvider, FakeGenerationOptions.Default, parameterOverrides);
+        Invoke(scenario, schemaProvider, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default, parameterOverrides);
 
     /// <summary>
     /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,

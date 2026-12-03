@@ -73,9 +73,15 @@ public sealed class WeightedChoice<T>
     /// <summary>The values in table order.</summary>
     public IReadOnlyList<T> Values { get; }
 
-    /// <summary>The value the uniform draw <paramref name="u"/> in [0, 1) picks.</summary>
+    /// <summary>The value the uniform draw <paramref name="u"/> in [0, 1] picks.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="u"/> is not in [0, 1] (NaN included).</exception>
     public T Pick(double u)
     {
+        if (!(u >= 0 && u <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(u), u, "A draw must lie in [0, 1].");
+        }
+
         // First index whose upper bound exceeds u; zero-weight entries share their predecessor's bound and are skipped.
         int low = 0;
         int high = _lastPositive;
@@ -100,8 +106,21 @@ public sealed class WeightedChoice<T>
     /// <c>u / share</c> is itself uniform on [0, 1).
     /// </summary>
     /// <returns><see langword="true"/> when <paramref name="u"/> falls below <paramref name="share"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="u"/> or <paramref name="share"/> is not in [0, 1] (NaN included).
+    /// </exception>
     public bool TryPickPresent(double u, double share, [MaybeNullWhen(false)] out T value)
     {
+        if (!(share >= 0 && share <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(share), share, "A share must lie in [0, 1].");
+        }
+
+        if (!(u >= 0 && u <= 1))
+        {
+            throw new ArgumentOutOfRangeException(nameof(u), u, "A draw must lie in [0, 1].");
+        }
+
         if (u < share)
         {
             value = Pick(u / share);

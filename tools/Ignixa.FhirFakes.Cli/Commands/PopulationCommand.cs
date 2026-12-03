@@ -121,7 +121,7 @@ internal static class PopulationCommand
             if (ndjson)
             {
                 // Generate ndjson files - one file per resource type across all patients
-                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, options.Seed, contexts);
+                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, GenerationCliOptions.RunLabel(options), contexts);
             }
             else if (resolvedReferences)
             {
@@ -134,7 +134,7 @@ internal static class PopulationCommand
                     context.RewriteReferences(schemaProvider.ReferenceMetadataProvider, ReferenceFormat.Resolved);
                     
                     var sanitizedState = SanitizeFileName(state);
-                    var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{i + 1}-seed{options.Seed}.json";
+                    var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{i + 1}-{GenerationCliOptions.RunLabel(options)}.json";
                     var outputPath = Path.Combine(outFolder, filename);
 
                     var bundle = context.ToBatchBundle();
@@ -153,7 +153,7 @@ internal static class PopulationCommand
             {
                 // Generate a single large transaction bundle with all patients
                 var sanitizedState = SanitizeFileName(state);
-                var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-seed{options.Seed}.json";
+                var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{GenerationCliOptions.RunLabel(options)}.json";
                 var outputPath = Path.Combine(outFolder, filename);
 
                 // Rewrite all contexts' references to urn:uuid format for transaction bundle
@@ -187,7 +187,7 @@ internal static class PopulationCommand
         string outFolder,
         string state,
         int count,
-        int seed,
+        string runLabel,
         List<ScenarioContext> contexts)
     {
         // Rewrite references for all contexts to resolved format
@@ -208,7 +208,7 @@ internal static class PopulationCommand
         foreach (var (resourceType, resources) in allResourcesByType)
         {
             var sanitizedState = SanitizeFileName(state);
-            var filename = $"{fhirVersion}-population-{sanitizedState}-{resourceType}-{count}-seed{seed}.ndjson";
+            var filename = $"{fhirVersion}-population-{sanitizedState}-{resourceType}-{count}-{runLabel}.ndjson";
             var outputPath = Path.Combine(outFolder, filename);
 
             // Write resources as newline-delimited JSON

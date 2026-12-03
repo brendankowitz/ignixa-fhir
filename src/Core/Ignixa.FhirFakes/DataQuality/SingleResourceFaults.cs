@@ -65,19 +65,7 @@ internal static class SingleResourceFaults
     public static List<IElement> Candidates(FaultKind fault, IElement resource, string? localCodeSystem)
     {
         var found = new List<IElement>();
-
-        // Resource metadata (tags, security labels, profiles) is server-managed and keeps test-isolation tags
-        // searchable, so faults never touch it.
-        foreach (IElement child in resource.Children().Where(child => child.Name != "meta"))
-        {
-            if (IsCandidate(fault, child, resource, localCodeSystem))
-            {
-                found.Add(child);
-            }
-
-            Collect(child, fault, localCodeSystem, found);
-        }
-
+        Collect(resource, fault, localCodeSystem, found);
         return found;
     }
 
@@ -110,7 +98,9 @@ internal static class SingleResourceFaults
 
     private static void Collect(IElement parent, FaultKind fault, string? localCodeSystem, List<IElement> found)
     {
-        foreach (IElement child in parent.Children())
+        // Resource metadata (tags, security labels, profiles), of the resource and of any contained or bundled one, is
+        // server-managed and keeps test-isolation tags searchable, so faults never touch it.
+        foreach (IElement child in parent.Children().Where(child => child.InstanceType != "Meta"))
         {
             if (IsCandidate(fault, child, parent, localCodeSystem))
             {

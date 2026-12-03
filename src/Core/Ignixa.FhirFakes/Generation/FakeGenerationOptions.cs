@@ -6,8 +6,8 @@
 namespace Ignixa.FhirFakes.Generation;
 
 /// <summary>
-/// Inputs that fully determine a generation run: the same options and the same library version produce
-/// byte-identical output, including ids and timestamps.
+/// Inputs that fully determine a generation run: the same options and the same Ignixa.FhirFakes and Bogus versions
+/// produce byte-identical output, including ids and timestamps.
 /// </summary>
 public sealed record FakeGenerationOptions
 {

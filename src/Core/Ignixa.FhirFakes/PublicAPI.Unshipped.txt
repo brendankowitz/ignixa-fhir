@@ -23,16 +23,9 @@ Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.WithClock(System.TimePro
 Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.WithLastUpdated(System.DateTimeOffset lastUpdated) -> TBuilder!
 Ignixa.FhirFakes.Builders.Profiles.IPatientProfile.ApplyElements(System.Text.Json.Nodes.JsonObject! patient, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext! context) -> void
 Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.<Clone>$() -> Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext!
 Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Attributes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>!
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Attributes.init -> void
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Deconstruct(out System.Collections.Generic.IReadOnlyDictionary<string!, object!>! Attributes, out Bogus.Randomizer! Randomizer, out System.DateTimeOffset Now) -> void
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Equals(Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext? other) -> bool
 Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Now.get -> System.DateTimeOffset
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Now.init -> void
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.PatientProfileContext(System.Collections.Generic.IReadOnlyDictionary<string!, object!>! Attributes, Bogus.Randomizer! Randomizer, System.DateTimeOffset Now) -> void
 Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Randomizer.get -> Bogus.Randomizer!
-Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Randomizer.init -> void
 Ignixa.FhirFakes.Builders.Profiles.USCorePatientProfile.ApplyElements(System.Text.Json.Nodes.JsonObject! patient, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext! context) -> void
 Ignixa.FhirFakes.DataQuality.DataQualityPipeline
 Ignixa.FhirFakes.DataQuality.DataQualityPipeline.Apply(Ignixa.Serialization.SourceNodes.ResourceJsonNode! resource) -> Ignixa.FhirFakes.EdgeCases.MutationManifest!
@@ -123,9 +116,6 @@ Ignixa.FhirFakes.Terminology.WeightedCode.Equals(Ignixa.FhirFakes.Terminology.We
 Ignixa.FhirFakes.Terminology.WeightedCode.Weight.get -> double
 Ignixa.FhirFakes.Terminology.WeightedCode.Weight.init -> void
 Ignixa.FhirFakes.Terminology.WeightedCode.WeightedCode(Ignixa.FhirFakes.Scenarios.Codes.FhirCode! Code, double Weight) -> void
-override Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Equals(object? obj) -> bool
-override Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.GetHashCode() -> int
-override Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.ToString() -> string!
 override Ignixa.FhirFakes.Determinism.DrawKey.GetHashCode() -> int
 override Ignixa.FhirFakes.Generation.FakeGenerationOptions.Equals(object? obj) -> bool
 override Ignixa.FhirFakes.Generation.FakeGenerationOptions.GetHashCode() -> int
@@ -133,14 +123,11 @@ override Ignixa.FhirFakes.Generation.FakeGenerationOptions.ToString() -> string!
 override Ignixa.FhirFakes.Terminology.WeightedCode.Equals(object? obj) -> bool
 override Ignixa.FhirFakes.Terminology.WeightedCode.GetHashCode() -> int
 override Ignixa.FhirFakes.Terminology.WeightedCode.ToString() -> string!
-static Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.operator !=(Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext? left, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext? right) -> bool
-static Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.operator ==(Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext? left, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext? right) -> bool
 static Ignixa.FhirFakes.DataQuality.DataQualityPipeline.SupportedFaults.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.DataQuality.FaultKind>!
 static Ignixa.FhirFakes.DataQuality.FaultDecisions.ResourceKey(uint discriminator, long scope, string! localKey) -> ulong
 static Ignixa.FhirFakes.DataQuality.UnitVariants.IsVariantOf(string! text, string! unit) -> bool
 static Ignixa.FhirFakes.DataQuality.UnitVariants.Of(string! unit) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Ignixa.FhirFakes.Determinism.DeterministicIds.Derive(ulong seed, ulong domain, uint discriminator, long scope, string! localKey) -> string!
-static Ignixa.FhirFakes.Determinism.DeterministicIds.FormatUuidV8(System.UInt128 value) -> string!
 static Ignixa.FhirFakes.Determinism.DeterministicMath.Erf(double x) -> double
 static Ignixa.FhirFakes.Determinism.DeterministicMath.Exp(double x) -> double
 static Ignixa.FhirFakes.Determinism.DeterministicMath.Log(double x) -> double

@@ -50,7 +50,7 @@ public class SchemaBasedFhirResourceFaker
     private const int MaxRecursionDepth = 5; // Prevent infinite recursion in complex type generation
 
     private readonly IFhirSchemaProvider _schemaProvider;
-    private readonly int? _seed;
+    private int? _seed;
     private Faker _faker;
     private Randomizer _structureRandom;
     private TimeProvider _clock = FakeClock.Reference;
@@ -156,11 +156,12 @@ public class SchemaBasedFhirResourceFaker
         // instead of rebuilt per state.
         _faker.Random = new Randomizer(seed);
         _structureRandom = new Randomizer(seed);
+        _seed = seed;
         _resolvedTheme = null;
     }
 
-    // Both streams start from the same seed: _structureRandom reproduces the System.Random(seed) sequence this
-    // class used before, so seeded output keeps its values.
+    // Both streams start from the same seed; Randomizer(seed) draws the same sequence as System.Random(seed), so seeded
+    // structural picks (array sizes, value-set codes) keep their values.
     private (Faker Faker, Randomizer StructureRandom) CreateRandomness(int seed)
     {
         var faker = new Faker { Random = new Randomizer(seed) };
@@ -272,7 +273,7 @@ public class SchemaBasedFhirResourceFaker
         var root = new JsonObject
         {
             ["resourceType"] = resourceType,
-            ["id"] = _faker.Random.Guid().ToString()
+            ["id"] = _seed is null ? UnseededEntropy.NewId() : _faker.Random.Guid().ToString()
         };
 
         // Add meta

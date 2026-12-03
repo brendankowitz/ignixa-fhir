@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
 
@@ -132,7 +133,7 @@ public sealed class ProbabilisticBranchState : ScenarioState
                 (probabilityA, stateA),
                 (1.0 - probabilityA, stateB)
             ],
-            Name = $"BinaryBranch({probabilityA:P1})"
+            Name = string.Create(CultureInfo.InvariantCulture, $"BinaryBranch({probabilityA:P1})")
         };
     }
 }

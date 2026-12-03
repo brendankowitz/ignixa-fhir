@@ -51,25 +51,28 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     public IReadOnlyList<string> AvailableStates => _demographics.States;
 
     /// <summary>
-    /// Generates a population of patients for a specific US state as FHIR transaction bundles.
+    /// Generates a population of patients for a specific US state, with the options of an enclosing
+    /// <see cref="ScenarioCatalog.Invoke(DiscoveredScenario, IFhirSchemaProvider, FakeGenerationOptions, IReadOnlyDictionary{string, object?}?)"/>
+    /// or else seed 0 and <see cref="FakeClock.Reference"/>, so the result is identical on every call.
     /// </summary>
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate (e.g., 100, 1000, 10000)</param>
-    /// <returns>Enumerable of BundleJsonNode objects, each representing one patient's complete medical history as a FHIR transaction bundle</returns>
+    /// <returns>One <see cref="ScenarioContext"/> per patient, holding the patient's complete medical history.</returns>
     /// <example>
     /// var generator = new PopulationGenerator(schemaProvider);
-    /// foreach (var bundle in generator.Generate("Massachusetts", 1000))
+    /// foreach (var patient in generator.Generate("Massachusetts", 1000))
     /// {
-    ///     // Each bundle contains a patient with demographics matching Boston census data
-    ///     await fhirClient.PostAsync(bundle);
+    ///     // Each context holds one patient with demographics matching Massachusetts census data
+    ///     var bundle = patient.ToBundle();
     /// }
     /// </example>
     public IEnumerable<ScenarioContext> Generate(string state, int populationSize) =>
-        Generate(state, populationSize, FakeGenerationOptions.Default);
+        Generate(state, populationSize, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default);
 
     /// <summary>
-    /// Generates a reproducible population: patient <c>i</c> depends only on (<paramref name="seed"/>, <c>i</c>), so
-    /// the same seed always yields the same patients and a larger population extends a smaller one.
+    /// Generates a reproducible population: patient <c>i</c> depends only on (<paramref name="state"/>,
+    /// <paramref name="seed"/>, <c>i</c>), so the same seed always yields the same patients and a larger population
+    /// extends a smaller one.
     /// </summary>
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate</param>
@@ -79,7 +82,7 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
 
     /// <summary>
     /// Generates a reproducible population with the seed and clock in <paramref name="options"/>: patient <c>i</c>
-    /// depends only on (seed, clock, <c>i</c>).
+    /// depends only on (state, seed, clock, <c>i</c>). Patients of different states or indexes get distinct ids.
     /// </summary>
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate</param>
@@ -96,7 +99,10 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
 
     private ScenarioContext GeneratePatient(string state, int index, FakeGenerationOptions options)
     {
-        var patientSeed = GenerationEntropy.DeriveSeed(options.Seed, string.Create(CultureInfo.InvariantCulture, $"population-patient/{index}"));
+        // Keys every draw and id of the patient by state and index, so populations of different states under one seed
+        // never share ids.
+        var patientScope = string.Create(CultureInfo.InvariantCulture, $"population:{state}/patient/{index}");
+        var patientSeed = GenerationEntropy.DeriveSeed(options.Seed, patientScope);
         var random = new Bogus.Randomizer(GenerationEntropy.DeriveSeed(patientSeed, "selection"));
 
         // 1. Select city (weighted by population)
@@ -116,7 +122,7 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
         // 4. Configure lifecycle generator with sampled demographics
         var lifecycle = new PatientLifecycleGenerator(_schemaProvider)
             .WithSeed(options.Seed)
-            .WithEntityScope(string.Create(CultureInfo.InvariantCulture, $"population-patient/{index}"))
+            .WithEntityScope(patientScope)
             .WithClock(options.Clock)
             .WithBirthYear(birthYear)
             .WithGender(patientBuilder.Gender!)

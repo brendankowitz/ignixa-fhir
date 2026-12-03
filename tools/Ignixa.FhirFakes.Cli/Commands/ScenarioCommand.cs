@@ -135,7 +135,7 @@ internal static class ScenarioCommand
             // Use ToBatchBundle if resolved references is requested
             var bundle = resolvedReferences ? context.ToBatchBundle() : context.ToBundle();
 
-            // The bundle id derives from its contents, so the file name is stable for a given seed and arguments
+            // The bundle id hashes its contents, so a rerun overwrites its own file and any other run writes a new one
             var filename = $"{fhirVersion}-bundle-{scenario.Id}-{bundle.Id}.json";
             var outputPath = Path.Combine(outFolder, filename);
             var json = bundle.SerializeToString(pretty: true);

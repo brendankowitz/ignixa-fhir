@@ -3,12 +3,18 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Lifecycle;
+using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Scenarios.States;
+using Ignixa.Serialization;
 using Ignixa.Serialization.TestSupport;
 using Ignixa.Specification.Generated;
 using Shouldly;
+using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
 
 namespace Ignixa.FhirFakes.Tests.Generation;
 
@@ -49,6 +55,63 @@ public class GenerationIdentityTests
 
         // Assert
         context.Patient.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void GivenTwoLifecyclesWithOneSeedAndDifferentDemographics_WhenSimulated_ThenPatientIdsDiffer()
+    {
+        // Act
+        string first = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(1980).WithGender("female").SimulateUntilAge(3));
+        string second = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(2005).WithGender("female").SimulateUntilAge(3));
+
+        // Assert
+        first.ShouldNotBe(second);
+    }
+
+    [Fact]
+    public void GivenPopulationsOfTwoStatesWithOneSeed_WhenGenerated_ThenFirstPatientIdsDiffer()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(Schema);
+
+        // Act
+        string texas = PatientId(generator.Generate("Texas", 1, seed: 3).Single());
+        string washington = PatientId(generator.Generate("Washington", 1, seed: 3).Single());
+
+        // Assert
+        texas.ShouldNotBe(washington);
+    }
+
+    [Fact]
+    public void GivenBinaryBranchUnderDifferentCultures_WhenBuilt_ThenOutputIsIdentical()
+    {
+        // Act
+        string invariant = BuildBranchScenario(CultureInfo.InvariantCulture);
+        string french = BuildBranchScenario(new CultureInfo("fr-FR"));
+
+        // Assert
+        french.ShouldBe(invariant);
+    }
+
+    private static string BuildBranchScenario(CultureInfo culture)
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = culture;
+        try
+        {
+            ScenarioContext context = new ScenarioBuilder(Schema, 11)
+                .WithPatient(age: 40)
+                .AddProbabilisticBranch(
+                    0.25,
+                    new ConditionOnsetState { Code = FhirCode.Conditions.Asthma },
+                    new ConditionOnsetState { Code = FhirCode.Conditions.HypertensionEssential })
+                .Build();
+            return string.Join("\n", context.AllResources.Select(resource => resource.SerializeToString()));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
     }
 
     private static string PatientId(ScenarioContext context) => context.Patient!.MutableNode()["id"]!.GetValue<string>();

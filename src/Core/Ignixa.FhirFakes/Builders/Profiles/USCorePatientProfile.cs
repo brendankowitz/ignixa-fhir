@@ -223,10 +223,18 @@ public sealed class USCorePatientProfile : IPatientProfile
         ArgumentNullException.ThrowIfNull(context);
 
         string? gender = patient["gender"]?.GetValue<string>();
-        if (patient["extension"] is not JsonArray extensions)
+        JsonArray extensions;
+        switch (patient["extension"])
         {
-            extensions = [];
-            patient["extension"] = extensions;
+            case null:
+                extensions = [];
+                patient["extension"] = extensions;
+                break;
+            case JsonArray existing:
+                extensions = existing;
+                break;
+            default:
+                throw new ArgumentException("Patient.extension must be a JSON array.", nameof(patient));
         }
 
         if (!extensions.Any(e => e?["url"]?.GetValue<string>() == UsCoreUrls.BirthSexExtension))
@@ -252,10 +260,27 @@ public sealed class USCorePatientProfile : IPatientProfile
         }
     }
 
-    private static bool IsAdult(JsonObject patient, DateTimeOffset now) =>
-        patient["birthDate"]?.GetValue<string>() is { Length: >= 10 } birthDate
-        && DateOnly.TryParseExact(birthDate[..10], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly born)
-        && born.AddYears(AdultAge) <= DateOnly.FromDateTime(now.UtcDateTime);
+    // Adult when even the latest birth date the FHIR date allows (YYYY, YYYY-MM or YYYY-MM-DD) is at least 18 years ago.
+    private static bool IsAdult(JsonObject patient, DateTimeOffset now)
+    {
+        if (patient["birthDate"]?.GetValue<string>() is not { } birthDate)
+        {
+            return false;
+        }
+
+        DateOnly latestBirth = birthDate.Length switch
+        {
+            4 when DateOnly.TryParseExact(birthDate, "yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly year)
+                => year.AddYears(1).AddDays(-1),
+            7 when DateOnly.TryParseExact(birthDate, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly month)
+                => month.AddMonths(1).AddDays(-1),
+            10 when DateOnly.TryParseExact(birthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)
+                => day,
+            _ => throw new ArgumentException($"Patient.birthDate '{birthDate}' is not a FHIR date.", nameof(patient)),
+        };
+
+        return latestBirth.AddYears(AdultAge) <= DateOnly.FromDateTime(now.UtcDateTime);
+    }
 
     private static JsonObject CodeableConcept(FhirCode code) => new()
     {

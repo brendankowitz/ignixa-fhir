@@ -52,6 +52,56 @@ public class ReproducibleGenerationCommandTests
         error.ShouldContain("--reference-time");
     }
 
+    [Theory]
+    [InlineData("08:30:00")]
+    [InlineData("08:30")]
+    [InlineData("")]
+    [InlineData("June 15, 2030")]
+    public void GivenReferenceTimeWithoutIsoDate_WhenParsingClock_ThenParsingFails(string value)
+    {
+        // Act
+        var parsed = GenerationCliOptions.TryParseClock(value, out _, out var error);
+
+        // Assert
+        parsed.ShouldBeFalse();
+        error.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void GivenDateOnlyReferenceTime_WhenParsingClock_ThenClockIsUtcMidnight()
+    {
+        // Act
+        var parsed = GenerationCliOptions.TryParseClock("2030-06-15", out var clock, out _);
+
+        // Assert
+        parsed.ShouldBeTrue();
+        clock.GetUtcNow().ShouldBe(new DateTimeOffset(2030, 6, 15, 0, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task GivenDifferentReferenceTimes_WhenRunningPopulation_ThenFileNamesDiffer()
+    {
+        // Act
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--ndjson");
+        var second = await RunAsync(
+            PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--ndjson", "--reference-time", "2030-06-15");
+
+        // Assert
+        first.Files.Keys.ShouldAllBe(name => name.Contains("-seed0.", StringComparison.Ordinal));
+        second.Files.Keys.ShouldAllBe(name => name.Contains("-seed0-at20300615T000000Z.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GivenDifferentParameters_WhenRunningScenario_ThenFileNamesDiffer()
+    {
+        // Act
+        var first = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient", "--param", "age=60");
+        var second = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient", "--param", "age=70");
+
+        // Assert
+        first.Files.Keys.Single().ShouldNotBe(second.Files.Keys.Single());
+    }
+
     [Fact]
     public async Task GivenSameSeed_WhenRunningPopulationTwice_ThenFilesAreByteIdentical()
     {

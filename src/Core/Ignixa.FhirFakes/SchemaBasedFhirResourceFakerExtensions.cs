@@ -125,7 +125,7 @@ public static class SchemaBasedFhirResourceFakerExtensions
             ["resourceType"] = "Bundle",
             ["id"] = ContentIds.Derive(
                 "Bundle/transaction",
-                entries.Select(entry => entry!["fullUrl"]!.GetValue<string>())),
+                entries),
             ["type"] = "transaction",
             ["entry"] = entries
         };

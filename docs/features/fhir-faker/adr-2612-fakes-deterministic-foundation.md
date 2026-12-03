@@ -18,8 +18,8 @@ and workarounds in our own codebase:
 - **Fakes was not reproducible.** Seeding was opt-in and stream-based (one Bogus `Randomizer` per builder), and outside
   `PatientBuilder.WithSeed` and `EdgeCasePipeline` most paths ignored the seed: `Random.Shared` in the vital-sign
   correlation engine, probabilistic branches, population and lifecycle generation; unseeded `new Faker()` and
-  `new Random()` in scenario states; `Guid.NewGuid()` ids in 17 builders, 15 scenario states, the bundle composer and the
-  appointment enricher; and wall-clock reads (`DateTime.UtcNow`) for `meta.lastUpdated`, scenario start times, ages and
+  `new Random()` in scenario states; `Guid.NewGuid()` ids in 14 builders, 15 scenario states, both bundle composers
+    (`ResourceBundleComposer`, `SchemaBasedFhirResourceFakerExtensions`) and the appointment enricher; and wall-clock reads (`DateTime.UtcNow`) for `meta.lastUpdated`, scenario start times, ages and
   birth years. A seeded `ScenarioBuilder` or workflow did not give identical output twice.
 - **Determinism primitives existed only in the cohort library**: a stable hash, a counter-based random generator, UUID
   v8 id derivation and platform-independent math kernels.
@@ -47,7 +47,8 @@ and workarounds in our own codebase:
 1. **Opt-in options with today's defaults.** Non-breaking; callers who do not opt in keep random, wall-clock output.
 2. **Deterministic by default, scoped (chosen).** No wall clock anywhere (a fixed reference instant, injectable);
    graph generators (scenarios, population, lifecycle, workflows, CLI) default to seed 0 and derive ids from it;
-   standalone builders keep unique ids and values unless seeded, so independent builds never collide. Breaking.
+   standalone builders keep unique ids and values unless seeded (`PatientBuilder.WithSeed`) or given an id (`WithId`),
+   so independent builds never collide. Breaking.
 3. **Deterministic by default everywhere**, standalone builders included. Breaking, and two unseeded builds of the same
    builder would collide.
 
@@ -68,7 +69,7 @@ determinism option 2 (breaking, scoped), fault option 1, plus the US Core and AP
 
 `StableHash`, `KeyedRandom` with `DrawKey(Seed, Entity, Stream, Scope, Slot)`, `DeterministicIds` (UUID v8 from seed,
 domain, discriminator, scope and local key), `DeterministicMath` (`Exp`, `Log`, `Erf`, normal CDF and quantile) and
-`WeightedChoice<T>`, moved verbatim from the cohort library. Values are frozen: a change to any output is a breaking
+`WeightedChoice<T>`, moved from the cohort library, renamed and generalised, with bit-identical outputs. Values are frozen: a change to any output is a breaking
 change, pinned by known-answer vectors and a bit-pattern golden of the math kernels. The cohort keeps only its two id
 domains (`ResourceIds`).
 
@@ -93,10 +94,13 @@ where `learn` can fit it.
   the state key: its `StateId`, or its type, name and code plus an occurrence index; sub-scenarios, chosen branches and
   lifecycle events nest further. Ids are hashed from the whole key, so distinct scenarios and patients under one seed
   get distinct ids, and adding or changing one state changes no other state's values.
-- Standalone builders and the unseeded schema faker keep unique ids and values (one internal `UnseededEntropy` holds
-  every unseeded source), with timestamps from their clock.
-- `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(`, `Guid.NewGuid`, wall-clock reads,
-  unseeded `new Faker()`/`new Randomizer()` outside `UnseededEntropy`; the cohort's banned-API guard also scans
+- Lifecycles key ids by their configuration and populations by state and patient index; unseeded standalone builders
+  take random GUID ids.
+- Standalone builders and the unseeded schema faker keep unique ids and values unless seeded
+  (`PatientBuilder.WithSeed`) or given an id (`WithId`), with timestamps from their clock; one internal
+  `UnseededEntropy` holds every unseeded source.
+- `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(`, `Guid.NewGuid`, wall-clock reads
+  (including `TimeProvider.System` and `DateTime.Today`), unseeded `new Faker()`/`new Randomizer()` outside `UnseededEntropy`; the cohort's banned-API guard also scans
   `Determinism`, `Terminology` and `DataQuality`.
 
 ### One fault vocabulary, two appliers (`Ignixa.FhirFakes.DataQuality`)
@@ -130,11 +134,11 @@ Fakes stays stable and references no pre-release package; the alpha cohort libra
 | US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |
 | Seeded scenarios | Patient seeded with the scenario seed | Patient seeded from the state's own stream | None; the same seed still reproduces |
 | CLI output names | Random GUID suffix | Seed or content-derived bundle id | None |
+| CLI `--reference-time` | (new) | ISO 8601 date or date-time; a time without a date is rejected | — |
 
-The repository releases every package at one version, so a major version bump is the owner's release decision; this
-branch records the break here and in the documentation and does not bump the version. In-repo callers that relied on
+Every package ships at one version; whether this break takes a major version is a release decision. In-repo callers that relied on
 distinct unseeded output were migrated: the end-to-end fixtures (`E2ETestBase`, `ChainingScenario`,
-`PatientCompartmentScenario`) now take a per-run seed from `ScenarioSeeds`, because they write by id into a shared
+`PatientCompartmentScenario`) now take a unique seed per scenario from `ScenarioSeeds`, because they write by id into a shared
 server.
 
 ## Evidence
@@ -142,7 +146,7 @@ server.
 ### Throughput: builders against byte emitters
 
 `FakesBuilderBenchmarks` (new) beside the cohort's `CohortEmitBenchmarks` and `CohortEngineBenchmarks`: BenchmarkDotNet
-0.15.8, .NET 10.0.15, Release, one thread, AMD EPYC 9V74 in a Hyper-V VM (8 cores, 16 logical). Fakes output is
+0.15.8, .NET 10.0.15, Release, one thread, an 8-core, 16-thread AMD EPYC VM. Fakes output is
 serialized to compact NDJSON into a reused buffer; MB is 10^6 bytes.
 
 | Workload | Per operation | Mean | Throughput per core | Allocated per op |
@@ -158,12 +162,12 @@ Per observation, the cohort's emitter is about 23 times faster than Fakes' build
 nothing, against about 10 KB. At these rates a petabyte of NDJSON is about 270 core-hours for the cohort engine, about
 4,500 core-hours at the observation builder's rate and about 50,000 at the scenario rate. The cohort therefore keeps its
 byte emitters and shares Fakes' primitives, terminology and fault vocabulary rather than its object graphs; ADR 2611's
-"infeasible at scale" is now a measured factor of 16 to 180 in compute.
+"infeasible for a trillion resources" is now a measured factor of 16 to 180 in compute.
 
 Fakes before and after this change, same machine and benchmark: the observation builder (9.062 ms to 9.153 ms) and
 `PatientBuilder` (198.6 ms to 199.6 ms) are unchanged within noise. The diabetic scenario went from 94.6 ms (95.7 MB) to
 16.1 ms (16.6 MB): reseeding one reused Bogus `Faker` per state replaced the per-state and per-observation `Faker`
-construction (a first version that rebuilt the faker per state measured 118.3 ms). The cohort engine's 1,022 MB/s matches
+construction. The cohort engine's 1,022 MB/s matches
 ADR 2611's 988 MB/s within run-to-run noise, so building on Fakes cost the hot path nothing.
 
 ### Cohort output unchanged
@@ -176,9 +180,8 @@ consumes.
 
 Tests generate each entry point twice and compare serialized output, ids and `meta.lastUpdated` included; different
 seeds differ; adding a state leaves other states' resources unchanged; two catalog scenarios run with one seed get
-different patient ids; `NondeterminismGuardTests` keeps unseeded sources confined to `UnseededEntropy`. Moving the
-reseeding onto one reused faker left 5,675 CLI-generated population resources and a seeded scenario bundle
-byte-identical.
+different patient ids; `NondeterminismGuardTests` keeps unseeded sources confined to `UnseededEntropy`.
+
 ## Consequences
 
 - **Reproducible test data.** Fixtures, snapshots and failure reports regenerate exactly; a scenario's output is a

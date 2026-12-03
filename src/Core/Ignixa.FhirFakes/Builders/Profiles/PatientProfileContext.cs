@@ -7,9 +7,26 @@ namespace Ignixa.FhirFakes.Builders.Profiles;
 
 /// <summary>
 /// What a profile sees when it adds its own elements to a built patient (see
-/// <see cref="IPatientProfile.ApplyElements"/>).
+/// <see cref="IPatientProfile.ApplyElements"/>). Created by the patient builder.
 /// </summary>
-/// <param name="Attributes">The profile attributes sampled or set on the builder.</param>
-/// <param name="Randomizer">The builder's randomizer; seeded when the builder is seeded.</param>
-/// <param name="Now">The builder's current time, from its clock.</param>
-public sealed record PatientProfileContext(IReadOnlyDictionary<string, object> Attributes, Bogus.Randomizer Randomizer, DateTimeOffset Now);
+public sealed class PatientProfileContext
+{
+    internal PatientProfileContext(IReadOnlyDictionary<string, object> attributes, Bogus.Randomizer randomizer, DateTimeOffset now)
+    {
+        Attributes = attributes;
+        Randomizer = randomizer;
+        Now = now;
+    }
+
+    /// <summary>The profile attributes sampled or set on the builder.</summary>
+    public IReadOnlyDictionary<string, object> Attributes { get; }
+
+    /// <summary>
+    /// The builder's randomizer, seeded when the builder is seeded. Profiles draw from it last, after every other value
+    /// of the patient, so their draws never shift those values.
+    /// </summary>
+    public Bogus.Randomizer Randomizer { get; }
+
+    /// <summary>The builder's current time, from its clock.</summary>
+    public DateTimeOffset Now { get; }
+}

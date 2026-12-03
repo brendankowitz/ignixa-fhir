@@ -654,7 +654,8 @@ public sealed class OrganizationState : ScenarioState
     private static readonly DemographicsDataProvider StaticDemographics = DemographicsDataProvider.CreateDefault();
 
     // Factories run when a scenario is configured, before any run seed exists, so generated names come from a
-    // fixed stream per factory: deterministic, and independent of how many states were created before.
+    // fixed stream per factory: deterministic, and independent of how many states were created before, so
+    // organization names do not vary with the run seed.
     private static Faker NameFaker(string factory) =>
         GenerationEntropy.CreateFaker(GenerationEntropy.DeriveSeed(0, "organization-name:" + factory), FakeClock.Reference);
 

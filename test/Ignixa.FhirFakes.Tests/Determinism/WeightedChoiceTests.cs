@@ -35,6 +35,20 @@ public class WeightedChoiceTests
     }
 
     [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(-0.1)]
+    [InlineData(1.5)]
+    public void GivenDrawOutsideUnitInterval_WhenPicked_ThenThrows(double u) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => Table.Pick(u));
+
+    [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(-0.5)]
+    [InlineData(2.0)]
+    public void GivenShareOutsideUnitInterval_WhenTryPickPresent_ThenThrows(double share) =>
+        Should.Throw<ArgumentOutOfRangeException>(() => Table.TryPickPresent(0.1, share, out _));
+
+    [Theory]
     [InlineData(-1.0)]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]

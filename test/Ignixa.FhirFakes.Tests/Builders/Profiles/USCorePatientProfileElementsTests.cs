@@ -64,6 +64,42 @@ public class USCorePatientProfileElementsTests
         patient["communication"].ShouldBeNull();
     }
 
+    [Theory]
+    [InlineData("1980")]
+    [InlineData("1980-03")]
+    public void GivenAdultWithPartialBirthDate_WhenElementsApplied_ThenMaritalStatusRecorded(string birthDate)
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "male", ["birthDate"] = birthDate };
+
+        // Act
+        USCorePatientProfile.Instance.ApplyElements(patient, Context());
+
+        // Assert
+        patient["maritalStatus"].ShouldNotBeNull();
+    }
+
+    [Theory]
+    [InlineData("1980-01-01junk")]
+    [InlineData("80")]
+    public void GivenMalformedBirthDate_WhenElementsApplied_ThenThrows(string birthDate) =>
+        Should.Throw<ArgumentException>(() =>
+            USCorePatientProfile.Instance.ApplyElements(new JsonObject { ["gender"] = "male", ["birthDate"] = birthDate }, Context()));
+
+    [Fact]
+    public void GivenNonArrayExtension_WhenElementsApplied_ThenThrowsWithoutChangingPatient()
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "male", ["extension"] = new JsonObject() };
+
+        // Act and Assert
+        Should.Throw<ArgumentException>(() => USCorePatientProfile.Instance.ApplyElements(patient, Context()));
+        patient["extension"].ShouldBeOfType<JsonObject>();
+    }
+
+    private static PatientProfileContext Context() =>
+        new(new Dictionary<string, object>(), new Bogus.Randomizer(1), new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero));
+
     private static JsonObject Build(int age, bool female, int seed) =>
         Parse(PatientBuilderFactory.Create(Schema, seed)
             .WithProfile(USCorePatientProfile.Instance)

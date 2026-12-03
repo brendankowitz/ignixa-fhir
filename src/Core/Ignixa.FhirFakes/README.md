@@ -161,7 +161,7 @@ var procedure = faker.Generate("Procedure");
 Scenarios, populations, lifecycles and workflow packs default to seed 0 and a fixed reference clock
 (`FakeClock.Reference`, 2025-01-01T00:00:00Z), so the same inputs give byte-identical JSON, ids and
 `meta.lastUpdated` included. Pass `FakeGenerationOptions` (seed and clock) for different data, or
-`TimeProvider.System` for wall-clock timestamps. Standalone builders stay unique unless seeded.
+`TimeProvider.System` for wall-clock timestamps. Standalone builders stay unique unless seeded (`PatientBuilder.WithSeed`) or given an id (`WithId`).
 
 ```csharp
 var options = new FakeGenerationOptions { Seed = 7 };

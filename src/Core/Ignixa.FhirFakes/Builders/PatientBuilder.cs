@@ -179,7 +179,8 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// <returns>This builder for method chaining.</returns>
     /// <remarks>
     /// Seeding is opt-in. When set, the builder uses a single seeded <see cref="Bogus.Randomizer"/>
-    /// as the sole source of randomness (names, address, BMI, telecom, and the default id).
+    /// as the sole source of randomness (names, address, BMI, telecom, profile elements such as US Core marital status
+    /// and language, and the default id).
     /// Given the same seed, clock and explicit configuration, <see cref="Build"/> produces byte-identical JSON.
     /// </remarks>
     public PatientBuilder WithSeed(int seed)
@@ -813,7 +814,8 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         var patientJson = new JsonObject
         {
             ["resourceType"] = "Patient",
-            ["id"] = Id ?? _faker.Random.Guid().ToString(),
+            // An unseeded builder takes a random GUID: its randomizer's 31-bit seed would make ids collide at scale.
+            ["id"] = Id ?? (IsSeeded ? _faker.Random.Guid().ToString() : UnseededEntropy.NewId()),
             ["meta"] = BuildMeta(),
             ["gender"] = _gender ?? PatientBuilderConstants.Gender.Unknown,
             ["birthDate"] = _birthDateString ?? CalculateBirthDate().ToString("yyyy-MM-dd"),
@@ -874,7 +876,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         }
 
         // Last, so the profile's draws never shift the values drawn above.
-        _profile.ApplyElements(patientJson, new PatientProfileContext(_profileAttributes, _faker.Random, Clock.GetUtcNow()));
+        _profile.ApplyElements(patientJson, new PatientProfileContext(_profileAttributes.AsReadOnly(), _faker.Random, Clock.GetUtcNow()));
 
         var resource = JsonSourceNodeFactory.Parse<ResourceJsonNode>(patientJson);
         ApplyEdgeCasesIfEnabled(resource);
@@ -942,9 +944,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     private DateTime CalculateBirthDate()
     {
-        // Randomize the calendar month/day so a generated population doesn't all share one birthday
-        // (previously every patient was pinned to July 1). Randomness routes through _faker, so results
-        // are reproducible when a seed is supplied via WithSeed (unseeded builders draw fresh values).
+        // Randomize the calendar month/day so a generated population doesn't all share one birthday. Randomness routes
+        // through _faker, so results are reproducible when a seed is supplied via WithSeed (unseeded builders draw
+        // fresh values).
         var month = _faker.Random.Int(1, 12);
 
         // Honor an explicitly supplied birth year (WithBirthYear); randomize the day within it.

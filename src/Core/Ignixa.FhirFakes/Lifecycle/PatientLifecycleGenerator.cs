@@ -66,9 +66,9 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     private readonly List<ILifecycleEvent> _events = [];
 
     private int? _birthYear;
-    private int _seed;
-    private string _entityScope = "lifecycle";
-    private TimeProvider _clock = FakeClock.Reference;
+    private int _seed = AmbientGenerationOptions.Current?.Seed ?? 0;
+    private string? _entityScope;
+    private TimeProvider _clock = AmbientGenerationOptions.Current?.Clock ?? FakeClock.Reference;
     private string _gender = "unknown";
     private string? _givenName;
     private string? _familyName;
@@ -81,17 +81,19 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     public int BirthYear => _birthYear ?? _clock.GetUtcNow().UtcDateTime.Year - 30;
 
     /// <summary>
-    /// Gets the run seed. Defaults to 0.
+    /// Gets the run seed. Defaults to the seed of an enclosing <see cref="Scenarios.ScenarioCatalog"/> invocation, else 0.
     /// </summary>
     public int Seed => _seed;
 
     /// <summary>
-    /// Gets the clock behind generated timestamps. Defaults to <see cref="FakeClock.Reference"/>.
+    /// Gets the clock behind generated timestamps. Defaults to the clock of an enclosing
+    /// <see cref="Scenarios.ScenarioCatalog"/> invocation, else <see cref="FakeClock.Reference"/>.
     /// </summary>
     public TimeProvider Clock => _clock;
 
     /// <summary>
-    /// Sets the run seed. The same seed, clock and configuration always simulate the same life.
+    /// Sets the run seed. The same seed, clock and configuration always simulate the same life; lives with different
+    /// demographics (gender, birth year, names, postal code, area code) get different ids under one seed.
     /// </summary>
     /// <param name="seed">The run seed.</param>
     /// <returns>The current generator instance for fluent chaining.</returns>
@@ -111,6 +113,17 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         _entityScope = scope;
         return this;
     }
+
+    // Keys a standalone simulation by its demographics, so two different lives under one seed never share ids.
+    private string DefaultEntityScope(int birthYear) => string.Join(
+        '\u001F',
+        "lifecycle",
+        _gender,
+        birthYear.ToString(CultureInfo.InvariantCulture),
+        _givenName ?? string.Empty,
+        _familyName ?? string.Empty,
+        _zipCode ?? string.Empty,
+        _areaCode ?? string.Empty);
 
     /// <summary>
     /// Sets the clock behind generated timestamps such as <c>meta.lastUpdated</c> and the default birth year.
@@ -413,7 +426,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
             ScenarioName = $"Lifecycle_{_gender}_{birthYear}",
             Description = $"Patient lifecycle simulation from birth to age {targetAge}"
         };
-        using var entity = context.Entropy.Enter(_entityScope);
+        using var entity = context.Entropy.Enter(_entityScope ?? DefaultEntityScope(birthYear));
 
         // Generate initial patient at age 0
         var patient = GeneratePatient(context, birthYear);

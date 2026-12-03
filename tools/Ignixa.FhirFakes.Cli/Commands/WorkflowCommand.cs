@@ -146,7 +146,7 @@ internal static class WorkflowCommand
                 ? ResourceBundleComposer.ToBatchBundle(result.Graph.AllResources)
                 : ResourceBundleComposer.ToTransactionBundle(result.Graph.AllResources);
 
-            // The bundle id derives from its contents, so file names are stable for a given seed and arguments
+            // The bundle id hashes its contents, so a rerun overwrites its own files and any other run writes new ones
             var runId = bundle.Id;
             var bundleFilename = $"{fhirVersion}-workflow-{scenario.Id}-{runId}.json";
             var bundlePath = Path.Combine(outFolder, bundleFilename);
