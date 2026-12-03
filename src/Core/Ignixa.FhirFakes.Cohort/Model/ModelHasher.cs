@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Model;
 

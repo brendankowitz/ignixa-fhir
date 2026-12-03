@@ -15,10 +15,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a DiagnosticReport resource with associated Observations.
 /// DiagnosticReports represent laboratory panels, imaging reports, and other diagnostic studies.
 /// </summary>
-public sealed class DiagnosticReportState : ScenarioState
+public sealed class DiagnosticReportState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the diagnostic report code (from DiagnosticReports constants).
     /// </summary>
@@ -78,8 +76,12 @@ public sealed class DiagnosticReportState : ScenarioState
             throw new InvalidOperationException("Cannot create DiagnosticReport without a Patient. Ensure InitialState runs first.");
         }
 
+        var bogus = context.CreateFaker("values");
+
         // Use DiagnosticReportBuilder for basic structure
         var builder = DiagnosticReportBuilder.Create(faker.SchemaProvider)
+            .WithId(context.NewId("DiagnosticReport"))
+            .WithClock(context.Clock)
             .WithStatus(Status)
             .WithCode(Code.Code, Code.System, Code.Display)
             .WithSubject(context.Patient.Id);
@@ -174,7 +176,7 @@ public sealed class DiagnosticReportState : ScenarioState
         node[effectiveField] = context.CurrentTime.ToString("o");
 
         // Set issued date (when report was made available)
-        node["issued"] = context.CurrentTime.AddMinutes(_faker.Random.Int(5, 120)).ToString("o");
+        node["issued"] = context.CurrentTime.AddMinutes(bogus.Random.Int(5, 120)).ToString("o");
 
         // Set performer
         // STU3 performer is a BackboneElement[] holding the Reference in "actor"; from R4 on it is Reference[] itself.
@@ -196,7 +198,7 @@ public sealed class DiagnosticReportState : ScenarioState
         // If no practitioner or organization, add display name
         if (performers.Count == 0)
         {
-            var performerName = PerformerName ?? GeneratePerformerName(isImaging);
+            var performerName = PerformerName ?? GeneratePerformerName(isImaging, bogus);
             performers.Add(Performer(new JsonObject { ["display"] = performerName }, performerInBackbone));
         }
 
@@ -223,14 +225,14 @@ public sealed class DiagnosticReportState : ScenarioState
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GeneratePerformerName(bool isImaging)
+    private static string GeneratePerformerName(bool isImaging, Faker bogus)
     {
         var specialties = isImaging
             ? new[] { "Radiology", "Diagnostic Imaging", "Nuclear Medicine" }
             : new[] { "Pathology", "Clinical Laboratory", "Medical Laboratory" };
 
-        var specialty = specialties[_faker.Random.Int(0, specialties.Length - 1)];
-        return $"{specialty} Department - {_faker.Name.FullName()}, MD";
+        var specialty = specialties[bogus.Random.Int(0, specialties.Length - 1)];
+        return $"{specialty} Department - {bogus.Name.FullName()}, MD";
     }
 
     private static Ignixa.Serialization.SourceNodes.ResourceJsonNode CreateObservation(
@@ -248,7 +250,7 @@ public sealed class DiagnosticReportState : ScenarioState
         RemoveChoiceConflicts(node, "effective");
         RemoveChoiceConflicts(node, "value");
 
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Observation");
         node["status"] = "final";
 
         // Set category as laboratory

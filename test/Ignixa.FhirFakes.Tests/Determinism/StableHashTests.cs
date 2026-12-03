@@ -4,10 +4,10 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
-namespace Ignixa.FhirFakes.Cohort.Tests.Primitives;
+namespace Ignixa.FhirFakes.Tests.Determinism;
 
 public class StableHashTests
 {

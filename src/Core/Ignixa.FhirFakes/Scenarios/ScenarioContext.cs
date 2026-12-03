@@ -4,7 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text.Json.Nodes;
+using Bogus;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.Models;
 using Ignixa.Serialization.SourceNodes;
 
@@ -35,7 +37,66 @@ public sealed class ScenarioContext
     private readonly List<ScenarioEvent> _timeline = [];
     private readonly Dictionary<string, object> _attributes = [];
     private readonly Dictionary<string, ResourceJsonNode> _stateResources = [];
+    private readonly GenerationEntropy _entropy;
     private ResourceRegistry? _registry;
+
+    /// <summary>
+    /// Creates a context with the options of an enclosing <see cref="ScenarioCatalog"/> invocation, else seed 0 and
+    /// <see cref="FakeClock.Reference"/>.
+    /// </summary>
+    public ScenarioContext()
+        : this(AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default)
+    {
+    }
+
+    /// <summary>
+    /// Creates a context whose ids, random draws and timestamps are determined by <paramref name="options"/>.
+    /// </summary>
+    public ScenarioContext(FakeGenerationOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _entropy = new GenerationEntropy(options);
+        CurrentTime = Now.AddYears(-1);
+    }
+
+    /// <summary>
+    /// Gets the run seed.
+    /// </summary>
+    public int Seed => _entropy.Seed;
+
+    /// <summary>
+    /// Gets the clock behind generated timestamps.
+    /// </summary>
+    public TimeProvider Clock => _entropy.Clock;
+
+    /// <summary>
+    /// Gets the current instant of <see cref="Clock"/> in UTC. Unlike <see cref="CurrentTime"/>, it does not advance
+    /// with the simulation.
+    /// </summary>
+    public DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Gets the keyed entropy for this run; <see cref="ScenarioStateRunner"/> scopes it to each executing state.
+    /// </summary>
+    internal GenerationEntropy Entropy => _entropy;
+
+    /// <summary>
+    /// Creates a randomizer for <paramref name="purpose"/> within the executing state. Each call returns a new
+    /// stream keyed by (seed, state, purpose, call count), so draws are reproducible and independent of other states.
+    /// </summary>
+    public Randomizer CreateRandomizer(string purpose) => new(_entropy.NextSeed(purpose));
+
+    /// <summary>
+    /// Creates a Bogus <see cref="Faker"/> for <paramref name="purpose"/> within the executing state, keyed like
+    /// <see cref="CreateRandomizer"/>, whose relative date helpers are anchored to <see cref="Clock"/>.
+    /// </summary>
+    public Faker CreateFaker(string purpose) => GenerationEntropy.CreateFaker(_entropy.NextSeed(purpose), Clock);
+
+    /// <summary>
+    /// Returns a new id for a <paramref name="resourceType"/> resource created by the executing state. Ids are
+    /// UUID version 8 text derived from (seed, state, resource type, call count).
+    /// </summary>
+    public string NewId(string resourceType) => _entropy.NextId(resourceType);
 
     /// <summary>
     /// Gets or sets the scenario name.
@@ -54,9 +115,9 @@ public sealed class ScenarioContext
 
     /// <summary>
     /// Gets or sets the current simulation time.
-    /// Used for temporal sequencing of resources.
+    /// Used for temporal sequencing of resources. Defaults to one year before <see cref="Now"/>.
     /// </summary>
-    public DateTime CurrentTime { get; set; } = DateTime.UtcNow.AddYears(-1);
+    public DateTime CurrentTime { get; set; }
 
     /// <summary>
     /// Gets or sets the patient's birth date.

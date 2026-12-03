@@ -171,7 +171,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
         var practitionerJson = new JsonObject
         {
             ["resourceType"] = "Practitioner",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = true
         };

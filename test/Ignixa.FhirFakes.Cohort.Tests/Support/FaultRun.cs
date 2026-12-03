@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Support;
 

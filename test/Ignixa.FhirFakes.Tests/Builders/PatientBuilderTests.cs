@@ -13,6 +13,7 @@ using Ignixa.Specification;
 using Ignixa.Specification.Generated;
 using Xunit;
 using Ignixa.Serialization.TestSupport;
+using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Tests.Builders;
 
@@ -87,7 +88,7 @@ public class PatientBuilderTests
     {
         // Arrange
         const int requestedAge = 40;
-        var asOf = DateTime.UtcNow;
+        var asOf = FakeClock.ReferenceTime.UtcDateTime;
 
         // Act
         var birthDates = Enumerable.Range(0, 50)
@@ -342,7 +343,7 @@ public class PatientBuilderTests
         // Assert: the overridden age is honored exactly (birth year is solved from the randomized
         // month/day, so it is not necessarily today.Year - 45).
         var birthDate = patient.MutableNode()["birthDate"]?.GetValue<string>();
-        AgeAsOf(DateTime.Parse(birthDate!), DateTime.UtcNow).ShouldBe(45);
+        AgeAsOf(DateTime.Parse(birthDate!), FakeClock.ReferenceTime.UtcDateTime).ShouldBe(45);
     }
 
     [Fact]

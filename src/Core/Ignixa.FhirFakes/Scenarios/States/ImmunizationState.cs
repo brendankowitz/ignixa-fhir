@@ -18,10 +18,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates an Immunization resource.
 /// Immunizations represent vaccines administered with dose tracking and series information.
 /// </summary>
-public sealed class ImmunizationState : ScenarioState
+public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the vaccine code (from Immunizations constants).
     /// </summary>
@@ -91,6 +89,8 @@ public sealed class ImmunizationState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create Immunization without a Patient. Ensure InitialState runs first.");
@@ -100,7 +100,7 @@ public sealed class ImmunizationState : ScenarioState
         var node = immunization.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Immunization");
         node["status"] = Status;
 
         // Set vaccine code
@@ -155,21 +155,21 @@ public sealed class ImmunizationState : ScenarioState
         // Set manufacturer. R5 changed the type from Reference(Organization) to
         // CodeableReference(Organization), which has no direct ".display" — the name goes in
         // ".concept.text" instead.
-        var manufacturerName = Manufacturer ?? GenerateManufacturer();
+        var manufacturerName = Manufacturer ?? GenerateManufacturer(bogus);
         node["manufacturer"] = faker.SchemaProvider.IsR5OrLater()
             ? new JsonObject { ["concept"] = new JsonObject { ["text"] = manufacturerName } }
             : new JsonObject { ["display"] = manufacturerName };
 
         // Set lot number
-        var lotNum = LotNumber ?? GenerateLotNumber();
+        var lotNum = LotNumber ?? GenerateLotNumber(bogus);
         node["lotNumber"] = lotNum;
 
         // Set expiration date
         var expDate = ExpirationDate ?? context.CurrentTime.AddYears(2);
-        node["expirationDate"] = expDate.ToString("yyyy-MM-dd");
+        node["expirationDate"] = expDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
         // Set administration site
-        var administrationSite = Site ?? GenerateSite();
+        var administrationSite = Site ?? GenerateSite(bogus);
         node["site"] = new JsonObject
         {
             ["coding"] = new JsonArray
@@ -213,7 +213,7 @@ public sealed class ImmunizationState : ScenarioState
 
         var performerRef = new JsonObject
         {
-            ["display"] = _faker.Name.FullName() + ", RN"
+            ["display"] = bogus.Name.FullName() + ", RN"
         };
 
         // Add practitioner reference if available
@@ -353,7 +353,7 @@ public sealed class ImmunizationState : ScenarioState
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateManufacturer()
+    private string GenerateManufacturer(Faker bogus)
     {
         var manufacturers = new[]
         {
@@ -365,23 +365,23 @@ public sealed class ImmunizationState : ScenarioState
             "Johnson & Johnson",
             "AstraZeneca"
         };
-        return manufacturers[_faker.Random.Int(0, manufacturers.Length - 1)];
+        return manufacturers[bogus.Random.Int(0, manufacturers.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateLotNumber()
+    private string GenerateLotNumber(Faker bogus)
     {
         var letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        var letter1 = letters[_faker.Random.Int(0, 25)];
-        var letter2 = letters[_faker.Random.Int(0, 25)];
-        return $"{letter1}{letter2}{_faker.Random.Int(10000, 99999)}";
+        var letter1 = letters[bogus.Random.Int(0, 25)];
+        var letter2 = letters[bogus.Random.Int(0, 25)];
+        return $"{letter1}{letter2}{bogus.Random.Int(10000, 99999)}";
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateSite()
+    private string GenerateSite(Faker bogus)
     {
         var sites = new[] { "left arm", "right arm", "left thigh", "right thigh" };
-        return sites[_faker.Random.Int(0, sites.Length - 1)];
+        return sites[bogus.Random.Int(0, sites.Length - 1)];
     }
 
     private static string MapSiteToCode(string site) => site.ToUpperInvariant() switch

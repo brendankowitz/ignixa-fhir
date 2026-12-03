@@ -13,6 +13,9 @@ using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.Determinism;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -211,17 +214,17 @@ internal sealed class FaultCensus
     // Public terminologies a coded element may draw on: any of them is standard where the element uses it.
     private static readonly FrozenSet<string> Terminologies = new[]
     {
-        "http://loinc.org",
-        "http://snomed.info/sct",
-        "http://www.nlm.nih.gov/research/umls/rxnorm",
+        CodeSystems.Loinc,
+        CodeSystems.SnomedCt,
+        CodeSystems.RxNorm,
         "http://hl7.org/fhir/sid/ndc",
-        "http://hl7.org/fhir/sid/icd-10",
-        "http://hl7.org/fhir/sid/icd-10-cm",
+        CodeSystems.Icd10,
+        CodeSystems.Icd10Cm,
         "http://hl7.org/fhir/sid/icd-9-cm",
-        "http://www.cms.gov/Medicare/Coding/ICD10",
+        CodeSystems.Icd10Pcs,
         "http://www.cms.gov/Medicare/Coding/ICD9",
         "http://www.ama-assn.org/go/cpt",
-        "http://unitsofmeasure.org",
+        CodeSystems.Ucum,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     private readonly int _minPatients;

@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 

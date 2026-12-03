@@ -1,0 +1,170 @@
+// -------------------------------------------------------------------------------------------------
+// Copyright (c) Ignixa Contributors. All rights reserved.
+// Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
+// -------------------------------------------------------------------------------------------------
+
+using System.Globalization;
+using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Lifecycle;
+using Ignixa.FhirFakes.Population;
+using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Scenarios.States;
+using Ignixa.Serialization;
+using Ignixa.Serialization.TestSupport;
+using Ignixa.Specification.Generated;
+using Shouldly;
+using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
+
+namespace Ignixa.FhirFakes.Tests.Generation;
+
+/// <summary>
+/// Reproducible ids must still be distinct where generated graphs are distinct, so their output can share one store.
+/// </summary>
+public class GenerationIdentityTests
+{
+    private static readonly IFhirSchemaProvider Schema = new R4CoreSchemaProvider();
+
+    [Fact]
+    public void GivenTwoCatalogScenariosWithOneSeed_WhenInvoked_ThenPatientIdsDiffer()
+    {
+        // Act
+        string diabetic = PatientId(ScenarioCatalog.Invoke(ScenarioCatalog.Find("DiabeticPatient")!, Schema));
+        string hypertensive = PatientId(ScenarioCatalog.Invoke(ScenarioCatalog.Find("HypertensivePatient")!, Schema));
+
+        // Assert
+        diabetic.ShouldNotBe(hypertensive);
+    }
+
+    [Fact]
+    public void GivenTwoLifecyclesWithOneSeedAndDistinctEntityScopes_WhenSimulated_ThenPatientIdsDiffer()
+    {
+        // Act
+        string first = PatientId(new PatientLifecycleGenerator(Schema).WithSeed(5).WithEntityScope("population-patient/0").SimulateUntilAge(3));
+        string second = PatientId(new PatientLifecycleGenerator(Schema).WithSeed(5).WithEntityScope("population-patient/1").SimulateUntilAge(3));
+
+        // Assert
+        first.ShouldNotBe(second);
+    }
+
+    [Fact]
+    public void GivenNullThirdArgument_WhenInvoked_ThenBindsToTheParameterOverridesOverload()
+    {
+        // Act
+        ScenarioContext context = ScenarioCatalog.Invoke(ScenarioCatalog.Find("DiabeticPatient")!, Schema, null);
+
+        // Assert
+        context.Patient.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void GivenTwoLifecyclesWithOneSeedAndDifferentDemographics_WhenSimulated_ThenPatientIdsDiffer()
+    {
+        // Act
+        string first = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(1980).WithGender("female").SimulateUntilAge(3));
+        string second = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(2005).WithGender("female").SimulateUntilAge(3));
+
+        // Assert
+        first.ShouldNotBe(second);
+    }
+
+    [Fact]
+    public void GivenPopulationsOfTwoStatesWithOneSeed_WhenGenerated_ThenFirstPatientIdsDiffer()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(Schema);
+
+        // Act
+        string texas = PatientId(generator.Generate("Texas", 1, seed: 3).Single());
+        string washington = PatientId(generator.Generate("Washington", 1, seed: 3).Single());
+
+        // Assert
+        texas.ShouldNotBe(washington);
+    }
+
+    [Fact]
+    public void GivenBuilderFactorySetsPatientId_WhenScenarioBuilt_ThenFactoryIdIsKept()
+    {
+        // Act
+        ScenarioContext context = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(builder => builder, schema => PatientBuilderFactory.Create(schema).WithId("factory-id")))
+            .Build();
+
+        // Assert
+        PatientId(context).ShouldBe("factory-id");
+    }
+
+    [Fact]
+    public void GivenBinaryBranchUnderDifferentCultures_WhenBuilt_ThenOutputIsIdentical()
+    {
+        // Act
+        string invariant = BuildBranchScenario(CultureInfo.InvariantCulture);
+        string french = BuildBranchScenario(new CultureInfo("fr-FR"));
+
+        // Assert
+        french.ShouldBe(invariant);
+    }
+
+    [Fact]
+    public void GivenCatalogScenarioUnderNonGregorianCulture_WhenInvoked_ThenOutputIsIdentical()
+    {
+        // Act
+        string invariant = InvokeUnder(CultureInfo.InvariantCulture, "DiabeticPatient");
+        string thai = InvokeUnder(new CultureInfo("th-TH"), "DiabeticPatient");
+
+        // Assert
+        thai.ShouldBe(invariant);
+    }
+
+    [Fact]
+    public void GivenBirthDateThenClock_WhenReadingAge_ThenAgeFollowsTheClock()
+    {
+        // Arrange
+        var builder = PatientBuilderFactory.Create(Schema, 1).WithBirthDate(2000, 1, 1);
+
+        // Act
+        builder.WithClock(Ignixa.FhirFakes.Generation.FakeClock.At(new DateTimeOffset(2030, 1, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        // Assert
+        builder.Age.ShouldBe(30);
+    }
+
+    private static string InvokeUnder(CultureInfo culture, string scenario)
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = culture;
+        try
+        {
+            ScenarioContext context = ScenarioCatalog.Invoke(ScenarioCatalog.Find(scenario)!, Schema);
+            return string.Join("\n", context.AllResources.Select(resource => resource.SerializeToString()));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    private static string BuildBranchScenario(CultureInfo culture)
+    {
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = culture;
+        try
+        {
+            ScenarioContext context = new ScenarioBuilder(Schema, 11)
+                .WithPatient(age: 40)
+                .AddProbabilisticBranch(
+                    0.25,
+                    new ConditionOnsetState { Code = FhirCode.Conditions.Asthma },
+                    new ConditionOnsetState { Code = FhirCode.Conditions.HypertensionEssential })
+                .Build();
+            return string.Join("\n", context.AllResources.Select(resource => resource.SerializeToString()));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+    }
+
+    private static string PatientId(ScenarioContext context) => context.Patient!.MutableNode()["id"]!.GetValue<string>();
+}

@@ -331,8 +331,14 @@ var usPatient = PatientBuilderFactory.Create(schemaProvider)
 **`IPatientProfile`** is the contract every profile implements: `NameGenerationStrategy` (locale-aware
 name generation), `ProfileUrl` and `CountryCode`, `RequiredAttributes` (attribute keys
 `DemographicsDataProvider` must sample), `BuildExtensions`/`BuildIdentifiers` (the profile-specific
-FHIR extensions and identifiers to add), `ValidateAttributes`, and `SampleProfileAttributes` (draws
-profile attributes from a city's demographic distribution using a seeded `Bogus.Randomizer`).
+FHIR extensions and identifiers to add), `ValidateAttributes`, `SampleProfileAttributes` (draws
+profile attributes from a city's demographic distribution using a seeded `Bogus.Randomizer`), and `ApplyElements` (adds
+other profile-specific elements last, so its draws never shift the patient's other values; the default adds nothing).
+
+The US Core profile codes race and ethnicity with an `ombCategory` coding (CDC Race and Ethnicity) before the required
+`text` when the value maps to an OMB category (`Hispanic`, `Arab` and `Other` keep text only), records birth sex from
+administrative gender, and draws a marital status for adults and a preferred language from the
+[`UsCoreDemographics`](#terminology) weights.
 
 `PatientProfileFactory` centralizes lookup: `GetProfile(countryCode)` (falls back to
 `DefaultPatientProfile` for an unrecognized or missing code), the `USCore`/`AUBase`/`UKCore`/`Default`
@@ -340,7 +346,7 @@ static accessors used above, and `RegisterProfile(countryCode, profile)` for add
 
 | Profile | Country | Identifier | Key extension |
 |---------|---------|------------|----------------|
-| `USCorePatientProfile` | US | — | Race (`us-core-race`) and ethnicity (`us-core-ethnicity`) |
+| `USCorePatientProfile` | US | — | Race (`us-core-race`) and ethnicity (`us-core-ethnicity`) with OMB category codings, birth sex (`us-core-birthsex`); also marital status (adults) and preferred language |
 | `AUBasePatientProfile` | AU | — | Indigenous Status (ABS-coded) |
 | `UKCorePatientProfile` | GB (alias `UK`) | NHS Number (Modulus-11 check digit, with verification-status extension) | Ethnic Category (ONS 2011 census codes) |
 | `DefaultPatientProfile` | fallback | — | none — used when no country-specific profile is registered |
@@ -518,13 +524,8 @@ if (found is not null)
 }
 ```
 
-**Determinism caveat:** `WorkflowScenarioOptions.Seed` only reproduces the `PatientBuilder`-generated
-demographics of each patient in the pack — names, birthdates, and other sampled attributes come out
-identical across runs with the same seed. It does **not** make the whole generated graph
-byte-reproducible: every `ScenarioState.Execute()` call mints a fresh resource id via `Guid.NewGuid()`,
-and `PractitionerState` draws names from its own unseeded `Bogus.Faker`, independent of the pack's seed.
-Don't rely on a workflow pack producing byte-identical output run-to-run — only patient demographics are
-stable today.
+**Determinism:** `WorkflowScenarioOptions.Seed` (default 0) and `.Clock` (default `FakeClock.Reference`) fully
+determine a pack's output: the same options produce byte-identical resources, ids and timestamps.
 
 `WorkflowScenarioCatalog.Invoke` throws `ScenarioInvocationException` (wrapping the original exception)
 if the pack's factory method itself throws.
@@ -662,7 +663,7 @@ ignixa-fakes help scenarios
 parsed into the parameter's declared CLR type (int, decimal, bool, string, or enum) using invariant
 culture. An unknown parameter name or an unparseable value exits with code `2`.
 
-**Output**: `{version}-bundle-{scenario}-{guid}.json` (transaction or batch bundle)
+**Output**: `{version}-bundle-{scenario}-{bundleId}.json` (transaction or batch bundle; the bundle id derives from its contents)
 
 ### Population Command
 
@@ -683,9 +684,12 @@ ignixa-fakes r4 population --from California --count 1000 --out ./output --ndjso
 
 | Option | Output Files |
 |--------|--------------|
-| (default) | Single `{version}-bundle-population-{state}-{count}-{guid}.json` transaction bundle |
-| `--resolved-references` | Multiple `{version}-bundle-population-{state}-{count}-{n}-{guid}.json` batch bundles |
-| `--ndjson` | Multiple `{version}-population-{state}-{type}-{count}-{guid}.ndjson` files per resource type |
+| (default) | Single `{version}-bundle-population-{state}-{count}-seed{seed}[-at{instant}].json` transaction bundle |
+| `--resolved-references` | Multiple `{version}-bundle-population-{state}-{count}-{n}-seed{seed}[-at{instant}].json` batch bundles |
+| `--ndjson` | Multiple `{version}-population-{state}-{type}-{count}-seed{seed}[-at{instant}].ndjson` files per resource type |
+
+The `-at{instant}` suffix (`-at{yyyyMMddTHHmmssZ}`, or `-at{yyyyMMddTHHmmssfffffffZ}` when the instant has fractional
+seconds) is appended after `seed{seed}` only when `--reference-time` differs from the default.
 
 The `--ndjson` format creates separate files for each resource type (Patient.ndjson, Observation.ndjson, Condition.ndjson, etc.), suitable for bulk import.
 
@@ -747,7 +751,7 @@ Seed: 1234567890  (pass --seed 1234567890 to replay)
 
 **Output files:**
 
-For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`.
+For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`.
 
 When edge cases are applied, a sidecar `.manifest.json` file is written alongside the resource file (see [Edge-Case Manifest](#edge-case-manifest)).
 
@@ -770,74 +774,154 @@ ignixa-fakes r4 workflow DailyAppointmentSchedule --out ./output --resolved-refe
 ignixa-fakes r4 workflow DailyAppointmentSchedule --out ./output --tag my-test-run --validate
 ```
 
-**Output**: one `{version}-workflow-{scenario}-{guid}.json` bundle file, plus a
-`{version}-workflow-{scenario}-{guid}-manifest.json` describing the scenario id, seed, primary resource
-type, and per-type resource counts.
+**Output**: one `{version}-workflow-{scenario}-{bundleId}.json` bundle file, plus a
+`{version}-workflow-{scenario}-{bundleId}-manifest.json` describing the scenario id, seed, primary resource
+type, and per-type resource counts. The bundle id derives from the bundle's contents.
 
 ### Command Reference
 
 | Command | Options |
 |---------|---------|
-| `scenario <name>` | `--out`, `--resolved-references`, `--validate`, `--param name=value` (repeatable) |
-| `population` | `--out`, `--from`, `--count`, `--resolved-references`, `--ndjson` |
-| `resource <type> [stateName]` | `--out`, `--firstname`, `--surname`, `--from`, `--validate`, `--edge-cases [selectors]`, `--seed`, `--include-invalid`, `--density`, `--theme`, `--verbose` |
-| `workflow <name>` | `--out`, `--seed`, `--tag`, `--resolved-references`, `--validate`, `--param name=value` (repeatable) |
+| `scenario <name>` | `--out`, `--seed`, `--reference-time`, `--resolved-references`, `--validate`, `--param name=value` (repeatable) |
+| `population` | `--out`, `--from`, `--count`, `--seed`, `--reference-time`, `--resolved-references`, `--ndjson` |
+| `resource <type> [stateName]` | `--out`, `--firstname`, `--surname`, `--from`, `--validate`, `--edge-cases [selectors]`, `--seed`, `--reference-time`, `--include-invalid`, `--density`, `--theme`, `--verbose` |
+| `workflow <name>` | `--out`, `--seed`, `--reference-time`, `--tag`, `--resolved-references`, `--validate`, `--param name=value` (repeatable) |
 | `help scenarios` | Lists all available predefined scenarios |
 
 ## Deterministic / Reproducible Generation
 
-All three generation surfaces support seeded, byte-reproducible output.
+Generation is reproducible by default. The same inputs and the same `Ignixa.FhirFakes` (and Bogus) version produce
+byte-identical JSON, including resource ids and `meta.lastUpdated`.
 
-**Determinism contract:** the same seed plus the same configuration produces byte-identical JSON on every run, with one exception — `meta.lastUpdated` is stamped with the wall-clock time by the schema-based generator and therefore differs between runs even with an identical seed.
+| Surface | Default | Reproducible from |
+|---|---|---|
+| `ScenarioBuilder`, predefined scenarios, `ScenarioCatalog.Invoke` | seed `0` | `FakeGenerationOptions` (seed and clock) |
+| `PopulationGenerator` | seed `0`; patient *i* depends only on `(state, seed, i)` | `Generate(state, count, seed)` or `Generate(state, count, options)` |
+| `PatientLifecycleGenerator` | seed `0` | `WithSeed(int)`, `WithClock(TimeProvider)` |
+| Workflow packs (`WorkflowScenarioCatalog`) | seed `0`, reference clock | `WorkflowScenarioOptions.Seed`, `.Clock` |
+| Standalone builders (`PatientBuilder`, `ObservationBuilder`, ...) and `SchemaBasedFhirResourceFaker` | new ids and values on every build | `PatientBuilder.WithSeed(int)`; `SchemaBasedFhirResourceFaker(schemaProvider, seed[, clock])`; other builders: `WithId(...)` (timestamps follow `WithClock`/`WithLastUpdated`) |
 
-### PatientBuilder
-
-Call `WithSeed(int)` on the builder, or pass `seed` to the factory:
+**No wall clock.** Every timestamp (`meta.lastUpdated`, ages, birth years, scenario start dates, care-plan periods) is
+computed from a `TimeProvider` that defaults to `FakeClock.Reference`, fixed at `2025-01-01T00:00:00Z`. Pass another
+clock to move generated data in time, or `TimeProvider.System` to opt back into wall-clock time.
 
 ```csharp
-using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
+using Ignixa.FhirFakes.Scenarios;
 
-// Via factory (recommended)
+// Seed 0 and the reference clock: identical output on every run and machine
+var first = new ScenarioBuilder(schemaProvider).WithPatient(p => p.WithAge(52)).AddEncounter("Visit").Build();
+
+// Another seed, anchored at another instant
+var options = new FakeGenerationOptions { Seed = 7, Clock = FakeClock.At(new DateTimeOffset(2030, 6, 1, 0, 0, 0, TimeSpan.Zero)) };
+var second = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.WithAge(52)).AddEncounter("Visit").Build();
+
+// A predefined scenario with options
+var scenario = ScenarioCatalog.Find("DiabeticPatient")!;
+var context = ScenarioCatalog.Invoke(scenario, schemaProvider, options);
+
+// Standalone builders: unique unless seeded (PatientBuilder.WithSeed) or given an id (WithId); timestamps follow the builder's clock
 var patient = PatientBuilderFactory.Create(schemaProvider, seed: 42)
-    .WithAge(35)
-    .WithGender(g => g.Female)
-    .Build();
-
-// Via builder method
-var patient = PatientBuilderFactory.Create(schemaProvider)
-    .WithSeed(42)
+    .WithClock(TimeProvider.System)
     .WithAge(35)
     .Build();
 ```
 
-`WithSeed(int)` sets the underlying `Bogus.Randomizer` for names, addresses, phone numbers, BMI, and the default id. When combined with `WithEdgeCases`, the edge-case pipeline derives its seed from the same base value unless you override it explicitly.
+**Isolation.** Inside a scenario each state draws from its own stream, keyed by the seed, the scenario's name, the
+state's key (its `StateId`, or its type, name and code plus an occurrence index) and the purpose of the draw, and its
+ids are derived the same way. Adding or changing one state does not change the values other states generate (apart from
+references to the new resource). Lifecycles key their ids by their configuration (gender, birth year, names, postal
+code) and populations by state and patient index, so different configurations or states under one seed get different
+ids.
 
-### SchemaBasedFhirResourceFaker
+:::warning Breaking change
+Earlier versions generated new values, ids and wall-clock timestamps on every unseeded scenario, population, lifecycle
+and workflow run. Now two unseeded runs produce the same patients and ids. To generate distinct data, for example
+several scenarios written into one FHIR server, pass a distinct seed per run. To keep "now"-relative timestamps, pass
+`TimeProvider.System` as the clock. Seeded `PatientBuilder` output keeps its random draws, but ages, birth years and
+`meta.lastUpdated` now follow the clock, and US Core patients gain OMB codings, birth sex, marital status (adults) and a
+preferred language.
+:::
 
-Pass a seed to the constructor. The seed is propagated to any `PatientBuilder` created internally (`CreatePatient`, `CreateSeattlePatient`):
+### Determinism primitives
+
+`Ignixa.FhirFakes.Determinism` exposes the platform-independent building blocks behind reproducible generation; their
+values are frozen, so a change to them is a breaking change.
+
+| Type | Purpose |
+|---|---|
+| `StableHash` | Allocation-free 64/128-bit hashing of bytes and strings, identical on every platform. |
+| `KeyedRandom`, `DrawKey` | Counter-based draws: each value is a hash of `(seed, entity, stream, scope, slot)`, so a draw never depends on earlier draws. |
+| `DeterministicIds` | RFC 9562 UUID version 8 ids derived from a seed, a domain, a discriminator, a scope and a local key. |
+| `DeterministicMath` | `Exp`, `Log`, `Erf`, normal CDF and quantile built from correctly rounded IEEE operations only. |
+| `WeightedChoice<T>` | Picks from a weighted table with one uniform draw. |
 
 ```csharp
-var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed: 42)
-{
-    Density = GenerationDensity.Maximum
-};
+using Ignixa.FhirFakes.Determinism;
 
-var patient = faker.Generate("Patient");
-var observation = faker.Generate("Observation");
+double u = KeyedRandom.Uniform(new DrawKey(Seed: 42, Entity: 7, Stream: 1, Scope: 0, Slot: 3));
+string id = DeterministicIds.Derive(seed: 42, domain: 0x6D79617070UL, discriminator: 1, scope: 7, localKey: "visit-1");
 ```
 
 ### CLI
 
-Pass `--seed` to the `resource` command. When `--edge-cases` is active and no `--seed` is provided, a seed is drawn at runtime and printed to stdout for replay:
+`scenario`, `population` and `workflow` default to seed `0`; `resource` output is new on every run unless `--seed` is
+given. Every generating command accepts `--reference-time`, an ISO 8601 date or date-time (for example `2030-06-01` or
+`2030-06-01T00:00:00Z`; no offset means UTC; default `2025-01-01T00:00:00Z`). A time without a date is rejected.
 
 ```bash
-# Explicit seed — fully reproducible
+# Reproducible by default; pass another seed for different data
+ignixa-fakes r4 population --from Massachusetts --count 100 --out ./output --seed 7
+
+# Anchor generated timestamps at another instant
+ignixa-fakes r4 scenario DiabeticPatient --out ./output --reference-time 2030-06-01T00:00:00Z
+
+# Explicit seed for a single resource
 ignixa-fakes r4 resource Patient --out ./output --seed 42
 
-# Auto seed with edge cases — printed to stdout
+# With --edge-cases and no --seed, resource prints the seed it drew so the run can be replayed
 ignixa-fakes r4 resource Patient --out ./output --edge-cases
 # Seed: 1234567890  (pass --seed 1234567890 to replay)
 ```
+
+## Terminology
+
+`Ignixa.FhirFakes.Terminology` holds reference data shared by the builders and by
+[FHIR Fakes Cohorts](./fhir-fakes-cohorts.md): `CodeSystems` (canonical code-system URIs, including ICD-10-CM and
+ICD-10-PCS beside WHO ICD-10), `UsCoreUrls` (profile and extension URLs) and `UsCoreDemographics`: the OMB race and
+ethnicity categories (CDC Race and Ethnicity code system), HL7 v3 marital status and BCP 47 language codes, the birth sex
+mapping, and weight tables with their public sources (2020 US Census race-alone and Hispanic or Latino shares, American
+Community Survey adult marital status, and an illustrative preferred-language table). `FhirCode.Systems` aliases
+`CodeSystems`.
+
+## Data-Quality Faults
+
+`Ignixa.FhirFakes.DataQuality` describes realistic data-quality faults (`FaultKind`: unit variants, missing units,
+sentinel values, float noise, reduced date precision, trailing whitespace, placeholder text, free-text-only codes, local
+code systems, corrected statuses, dropped links, duplicates, implausible values and boilerplate narrative). Unlike the
+[edge-case pipeline](#edge-case--fuzz-data-generation), which stresses parsers with hostile values, these reproduce the mess
+of real clinical records, each at a rate.
+
+`DataQualityPipeline` applies the single-resource faults to a generated resource. Each fault is decided per resource
+from `(seed, resource type and id, fault)` alone, so changing one fault's rate never changes which resources another
+fault hits, and every applied fault is recorded in a `MutationManifest`.
+
+```csharp
+using Ignixa.FhirFakes.DataQuality;
+
+var pipeline = new DataQualityPipeline(
+    seed: 42,
+    schemaProvider,
+    new Dictionary<FaultKind, double> { [FaultKind.MissingUnit] = 0.05, [FaultKind.TrailingWhitespace] = 0.02 },
+    scale: 1.0,
+    localCodeSystem: new Uri("http://example.org/fhir/CodeSystem/local"));
+
+MutationManifest manifest = pipeline.Apply(observation);
+```
+
+`DataQualityPipeline.SupportedFaults` lists the faults it applies. The graph-level faults (`DroppedOptionalLink`,
+`ExactDuplicate`, `DuplicateIdentifier`) and those that need clinical context (`ImplausibleValue`,
+`BoilerplateNarrative`) are rejected; [FHIR Fakes Cohorts](./fhir-fakes-cohorts.md#messiness) applies them.
 
 ---
 

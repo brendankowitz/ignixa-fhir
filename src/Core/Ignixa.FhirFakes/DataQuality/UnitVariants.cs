@@ -3,34 +3,34 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-namespace Ignixa.FhirFakes.Cohort.Messiness;
+namespace Ignixa.FhirFakes.DataQuality;
 
 /// <summary>
 /// The spellings <see cref="FaultKind.UnitVariant"/> writes in place of a UCUM unit: authored case and spelling variants
-/// for the units of the acute-care catalogs (as entered by hand or exported by other systems), and for any other unit its
+/// for common laboratory and vital-sign UCUM units (as entered by hand or exported by other systems), and for any other unit its
 /// all-upper and all-lower case forms. Every variant is non-empty and differs from its unit; a unit with no variant (one
 /// without letters that is not authored) cannot carry the fault.
 /// </summary>
-internal static class UnitVariants
+public static class UnitVariants
 {
-    private static readonly string[] GramsPerDeciliter = ["G/DL", "g/dl", "gm/dL"];
-    private static readonly string[] MilligramsPerDeciliter = ["MG/DL", "mg/dl"];
-    private static readonly string[] MillimolesPerLiter = ["MMOL/L", "mmol/l"];
-    private static readonly string[] Percent = ["percent", "pct"];
-    private static readonly string[] ThousandsPerMicroliter = ["K/uL", "10^3/uL", "x10E3/uL"];
-    private static readonly string[] MillionsPerMicroliter = ["M/uL", "10^6/uL", "x10E6/uL"];
-    private static readonly string[] Femtoliters = ["fl", "FL"];
-    private static readonly string[] Picograms = ["PG"];
-    private static readonly string[] Seconds = ["sec", "seconds"];
-    private static readonly string[] Inr = ["INR", "ratio"];
-    private static readonly string[] UnitsPerLiter = ["IU/L", "u/L", "units/L"];
-    private static readonly string[] Ph = ["pH", "units"];
-    private static readonly string[] MillimetersOfMercury = ["mmHg", "mm Hg"];
-    private static readonly string[] PerMinute = ["bpm", "per min", "/MIN"];
-    private static readonly string[] Celsius = ["C", "degC", "deg C"];
-    private static readonly string[] Score = ["score", "points"];
-    private static readonly string[] LitersPerMinute = ["l/min", "LPM"];
-    private static readonly string[] Milliliters = ["ml", "ML", "cc"];
+    private static readonly IReadOnlyList<string> GramsPerDeciliter = Array.AsReadOnly<string>(["G/DL", "g/dl", "gm/dL"]);
+    private static readonly IReadOnlyList<string> MilligramsPerDeciliter = Array.AsReadOnly<string>(["MG/DL", "mg/dl"]);
+    private static readonly IReadOnlyList<string> MillimolesPerLiter = Array.AsReadOnly<string>(["MMOL/L", "mmol/l"]);
+    private static readonly IReadOnlyList<string> Percent = Array.AsReadOnly<string>(["percent", "pct"]);
+    private static readonly IReadOnlyList<string> ThousandsPerMicroliter = Array.AsReadOnly<string>(["K/uL", "10^3/uL", "x10E3/uL"]);
+    private static readonly IReadOnlyList<string> MillionsPerMicroliter = Array.AsReadOnly<string>(["M/uL", "10^6/uL", "x10E6/uL"]);
+    private static readonly IReadOnlyList<string> Femtoliters = Array.AsReadOnly<string>(["fl", "FL"]);
+    private static readonly IReadOnlyList<string> Picograms = Array.AsReadOnly<string>(["PG"]);
+    private static readonly IReadOnlyList<string> Seconds = Array.AsReadOnly<string>(["sec", "seconds"]);
+    private static readonly IReadOnlyList<string> Inr = Array.AsReadOnly<string>(["INR", "ratio"]);
+    private static readonly IReadOnlyList<string> UnitsPerLiter = Array.AsReadOnly<string>(["IU/L", "u/L", "units/L"]);
+    private static readonly IReadOnlyList<string> Ph = Array.AsReadOnly<string>(["pH", "units"]);
+    private static readonly IReadOnlyList<string> MillimetersOfMercury = Array.AsReadOnly<string>(["mmHg", "mm Hg"]);
+    private static readonly IReadOnlyList<string> PerMinute = Array.AsReadOnly<string>(["bpm", "per min", "/MIN"]);
+    private static readonly IReadOnlyList<string> Celsius = Array.AsReadOnly<string>(["C", "degC", "deg C"]);
+    private static readonly IReadOnlyList<string> Score = Array.AsReadOnly<string>(["score", "points"]);
+    private static readonly IReadOnlyList<string> LitersPerMinute = Array.AsReadOnly<string>(["l/min", "LPM"]);
+    private static readonly IReadOnlyList<string> Milliliters = Array.AsReadOnly<string>(["ml", "ML", "cc"]);
 
     /// <summary>Returns the variants of <paramref name="unit"/>, in a fixed order; empty when it has none.</summary>
     public static IReadOnlyList<string> Of(string unit)
@@ -72,7 +72,7 @@ internal static class UnitVariants
             && (string.Equals(text, unit, StringComparison.OrdinalIgnoreCase) || Of(unit).Contains(text, StringComparer.Ordinal));
     }
 
-    private static string[] CaseVariants(string unit)
+    private static IReadOnlyList<string> CaseVariants(string unit)
     {
         string upper = unit.ToUpperInvariant();
 
@@ -80,9 +80,9 @@ internal static class UnitVariants
 #pragma warning disable CA1308
         string lower = unit.ToLowerInvariant();
 #pragma warning restore CA1308
-        return
+        return Array.AsReadOnly<string>(
         [
             .. new[] { upper, lower }.Where(variant => !string.Equals(variant, unit, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal),
-        ];
+        ]);
     }
 }

@@ -90,6 +90,12 @@ internal static class HelpCommand
         Console.WriteLine("  ignixa-fakes r4 resource Patient --out ./output --firstname Bob");
         Console.WriteLine("  ignixa-fakes r5 scenario DiabeticPatient --out ./output --resolved-references");
         Console.WriteLine("  ignixa-fakes r4 population --out ./output --from Seattle --count 100");
+        Console.WriteLine("  ignixa-fakes r4 population --out ./output --from Seattle --count 100 --seed 7 --reference-time 2025-06-01T00:00:00Z");
+        Console.WriteLine();
+        Console.WriteLine("Reproducibility:");
+        Console.WriteLine("  scenario, population and workflow output is fully determined by --seed (default 0) and");
+        Console.WriteLine("  --reference-time (default 2025-01-01T00:00:00Z): the same arguments always produce identical files.");
+        Console.WriteLine("  resource output is new on every run unless --seed is given; --reference-time sets its timestamps.");
     }
 
     private static void ShowScenarios()
@@ -117,7 +123,7 @@ internal static class HelpCommand
         }
 
         Console.WriteLine("Usage:");
-        Console.WriteLine($"  ignixa-fakes r4 scenario <ScenarioName> --out <folder> [--param name=value ...] [--resolved-references]");
+        Console.WriteLine($"  ignixa-fakes r4 scenario <ScenarioName> --out <folder> [--param name=value ...] [--resolved-references] [--seed <n>] [--reference-time <iso-8601>]");
         Console.WriteLine();
         Console.WriteLine("Example:");
         Console.WriteLine("  ignixa-fakes r4 scenario DiabeticPatient --out ./output --param age=60 --param severity=3");
@@ -169,7 +175,7 @@ internal static class HelpCommand
         }
         
         Console.WriteLine("Usage:");
-        Console.WriteLine($"  ignixa-fakes r4 population --out <folder> --from <city|state> --count <number>");
+        Console.WriteLine($"  ignixa-fakes r4 population --out <folder> --from <city|state> --count <number> [--seed <n>] [--reference-time <iso-8601>]");
         Console.WriteLine();
         Console.WriteLine("Example:");
         Console.WriteLine("  ignixa-fakes r4 population --out ./output --from Seattle --count 100");

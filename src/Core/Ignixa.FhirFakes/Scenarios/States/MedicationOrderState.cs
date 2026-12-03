@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
@@ -13,7 +14,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a MedicationRequest resource.
 /// MedicationRequests represent prescriptions and medication orders.
 /// </summary>
-public sealed class MedicationOrderState : ScenarioState
+public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the medication code.
@@ -90,7 +91,7 @@ public sealed class MedicationOrderState : ScenarioState
         var isR5Plus = faker.SchemaProvider.IsR5OrLater();
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("MedicationRequest");
         node["status"] = Status;
         node["intent"] = Intent;
 
@@ -170,8 +171,8 @@ public sealed class MedicationOrderState : ScenarioState
         {
             ["validityPeriod"] = new JsonObject
             {
-                ["start"] = context.CurrentTime.ToString("yyyy-MM-dd"),
-                ["end"] = context.CurrentTime.AddDays(validityDays).ToString("yyyy-MM-dd")
+                ["start"] = context.CurrentTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                ["end"] = context.CurrentTime.AddDays(validityDays).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
             },
             ["quantity"] = new JsonObject
             {

@@ -502,7 +502,7 @@ public sealed class ObservationBuilder : FhirResourceBuilder<ObservationBuilder>
         var obsJson = new JsonObject
         {
             ["resourceType"] = "Observation",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };

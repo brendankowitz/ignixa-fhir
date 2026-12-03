@@ -12,7 +12,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a Condition resource representing disease onset.
 /// Conditions are linked to the patient and optionally to an encounter.
 /// </summary>
-public sealed class ConditionOnsetState : ScenarioState
+public sealed class ConditionOnsetState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the condition code.
@@ -61,7 +61,7 @@ public sealed class ConditionOnsetState : ScenarioState
         var node = condition.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Condition");
 
         // Set clinical status (version-aware)
         if (faker.SchemaProvider.IsStu3())

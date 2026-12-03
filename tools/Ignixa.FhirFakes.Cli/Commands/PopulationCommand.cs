@@ -1,7 +1,7 @@
 using Ignixa.Abstractions;
 using System.CommandLine;
-using System.Diagnostics.CodeAnalysis;
 using Ignixa.FhirFakes;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Serialization;
@@ -23,12 +23,16 @@ internal static class PopulationCommand
         var countOption = new Option<int>("--count") { Description = "Number of patients to generate", DefaultValueFactory = _ => 10 };
         var resolvedReferencesOption = new Option<bool>("--resolved-references") { Description = "Create batch bundles instead of references" };
         var ndjsonOption = new Option<bool>("--ndjson") { Description = "Write ndjson files instead of bundles (implies --resolved-references)" };
+        var seedOption = GenerationCliOptions.CreateSeedOption();
+        var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
 
         populationCommand.Options.Add(outOption);
         populationCommand.Options.Add(fromOption);
         populationCommand.Options.Add(countOption);
         populationCommand.Options.Add(resolvedReferencesOption);
         populationCommand.Options.Add(ndjsonOption);
+        populationCommand.Options.Add(seedOption);
+        populationCommand.Options.Add(referenceTimeOption);
 
         populationCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -37,13 +41,21 @@ internal static class PopulationCommand
             var count = parseResult.GetValue(countOption);
             var resolvedReferences = parseResult.GetValue(resolvedReferencesOption);
             var ndjson = parseResult.GetValue(ndjsonOption);
-            await HandlePopulationCommand(schemaProvider, fhirVersion, outFolder, from, count, resolvedReferences, ndjson);
+            var seed = parseResult.GetValue(seedOption);
+            if (!GenerationCliOptions.TryParseClock(parseResult.GetValue(referenceTimeOption), out var clock, out var clockError))
+            {
+                Console.WriteLine($"✗ {clockError}");
+                Environment.ExitCode = 2;
+                return;
+            }
+
+            var options = new FakeGenerationOptions { Seed = seed, Clock = clock };
+            await HandlePopulationCommand(schemaProvider, fhirVersion, outFolder, from, count, resolvedReferences, ndjson, options);
         });
 
         return populationCommand;
     }
 
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
     private static async Task HandlePopulationCommand(
         IFhirSchemaProvider schemaProvider,
         string fhirVersion,
@@ -51,7 +63,8 @@ internal static class PopulationCommand
         string? from,
         int count,
         bool resolvedReferences,
-        bool ndjson)
+        bool ndjson,
+        FakeGenerationOptions options)
     {
         try
         {
@@ -70,9 +83,8 @@ internal static class PopulationCommand
             string state;
             if (string.IsNullOrEmpty(from))
             {
-                // Default to a random available state
-                var random = new Random();
-                state = generator.AvailableStates[random.Next(generator.AvailableStates.Count)];
+                // Default to a state chosen by the seed, so the run stays reproducible
+                state = generator.AvailableStates[(int)((uint)options.Seed % (uint)generator.AvailableStates.Count)];
                 Console.WriteLine($"No location specified, using: {state}");
             }
             else
@@ -97,7 +109,7 @@ internal static class PopulationCommand
 
             Console.WriteLine($"Generating {count} patients...");
 
-            var contexts = generator.Generate(state, count).ToList();
+            var contexts = generator.Generate(state, count, options).ToList();
 
             if (contexts.Count == 0)
             {
@@ -109,7 +121,7 @@ internal static class PopulationCommand
             if (ndjson)
             {
                 // Generate ndjson files - one file per resource type across all patients
-                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, contexts);
+                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, GenerationCliOptions.RunLabel(options), contexts);
             }
             else if (resolvedReferences)
             {
@@ -121,9 +133,8 @@ internal static class PopulationCommand
                     // Rewrite references for batch bundle (resolved format)
                     context.RewriteReferences(schemaProvider.ReferenceMetadataProvider, ReferenceFormat.Resolved);
                     
-                    var id = Guid.NewGuid().ToString();
                     var sanitizedState = SanitizeFileName(state);
-                    var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{i + 1}-{id}.json";
+                    var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{i + 1}-{GenerationCliOptions.RunLabel(options)}.json";
                     var outputPath = Path.Combine(outFolder, filename);
 
                     var bundle = context.ToBatchBundle();
@@ -141,9 +152,8 @@ internal static class PopulationCommand
             else
             {
                 // Generate a single large transaction bundle with all patients
-                var id = Guid.NewGuid().ToString();
                 var sanitizedState = SanitizeFileName(state);
-                var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{id}.json";
+                var filename = $"{fhirVersion}-bundle-population-{sanitizedState}-{count}-{GenerationCliOptions.RunLabel(options)}.json";
                 var outputPath = Path.Combine(outFolder, filename);
 
                 // Rewrite all contexts' references to urn:uuid format for transaction bundle
@@ -155,7 +165,6 @@ internal static class PopulationCommand
                 // Combine all contexts' resources into a single transaction bundle
                 var allResources = contexts.SelectMany(c => c.AllResources).ToList();
                 var combinedBundle = ResourceBundleComposer.ToTransactionBundle(allResources);
-                combinedBundle.Id = id;
 
                 var json = combinedBundle.SerializeToString(pretty: true);
                 await File.WriteAllTextAsync(outputPath, json);
@@ -178,6 +187,7 @@ internal static class PopulationCommand
         string outFolder,
         string state,
         int count,
+        string runLabel,
         List<ScenarioContext> contexts)
     {
         // Rewrite references for all contexts to resolved format
@@ -197,9 +207,8 @@ internal static class PopulationCommand
         // Write one ndjson file per resource type
         foreach (var (resourceType, resources) in allResourcesByType)
         {
-            var id = Guid.NewGuid().ToString();
             var sanitizedState = SanitizeFileName(state);
-            var filename = $"{fhirVersion}-population-{sanitizedState}-{resourceType}-{count}-{id}.ndjson";
+            var filename = $"{fhirVersion}-population-{sanitizedState}-{resourceType}-{count}-{runLabel}.ndjson";
             var outputPath = Path.Combine(outFolder, filename);
 
             // Write resources as newline-delimited JSON

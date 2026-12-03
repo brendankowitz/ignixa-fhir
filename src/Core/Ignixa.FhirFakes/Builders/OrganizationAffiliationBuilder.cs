@@ -243,7 +243,7 @@ public sealed class OrganizationAffiliationBuilder : FhirResourceBuilder<Organiz
         var affiliationJson = new JsonObject
         {
             ["resourceType"] = "OrganizationAffiliation",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = _active
         };

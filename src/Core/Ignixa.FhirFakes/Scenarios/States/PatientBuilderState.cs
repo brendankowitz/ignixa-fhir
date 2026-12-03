@@ -22,7 +22,7 @@ public sealed class PatientBuilderState : ScenarioState
     private readonly Func<IFhirSchemaProvider, PatientBuilder> _builderFactory;
 
     /// <summary>
-    /// Gets or sets the starting simulation date. Defaults to 1 year ago.
+    /// Gets or sets the starting simulation date. Defaults to one year before the generation clock.
     /// </summary>
     public DateTime? StartDate { get; init; }
 
@@ -51,8 +51,23 @@ public sealed class PatientBuilderState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
-        // Create and configure the PatientBuilder
+        // Create and configure the PatientBuilder. An unseeded builder is seeded from this state's keyed stream
+        // (before configuration, which may already draw demographics) so the patient is reproducible.
         var builder = _builderFactory(faker.SchemaProvider);
+        if (!builder.IsSeeded)
+        {
+            builder.WithSeed(context.Entropy.NextSeed("patient"));
+        }
+
+        // The id comes from the scenario's keyed id stream unless the factory set one (configuration may also set its own):
+        // deriving it from the builder's 32-bit seed would let two different scenarios under one run seed share a patient
+        // id. It is always drawn, so the id stream stays in step either way.
+        string patientId = context.NewId("Patient");
+        builder.WithClock(context.Clock);
+        if (!builder.HasId)
+        {
+            builder.WithId(patientId);
+        }
         builder = _configure(builder);
 
         // Apply the scenario's tag to the patient if set
@@ -64,8 +79,8 @@ public sealed class PatientBuilderState : ScenarioState
         // Build the patient resource
         var patient = builder.Build();
 
-        // Determine start date (default to 1 year ago)
-        var startDate = StartDate ?? DateTime.UtcNow.AddYears(-1);
+        // Determine start date (default to one year before the generation clock)
+        var startDate = StartDate ?? context.Now.AddYears(-1);
 
         // Calculate birth date from patient's configured age
         var age = builder.Age ?? 30; // Default age if not configured

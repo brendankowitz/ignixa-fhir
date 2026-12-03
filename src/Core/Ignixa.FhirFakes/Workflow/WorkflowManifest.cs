@@ -15,7 +15,7 @@ public sealed class WorkflowManifest
     /// <summary>The invoked scenario id (e.g. "DailyAppointmentSchedule").</summary>
     public required string ScenarioId { get; init; }
 
-    /// <summary>The seed used for this run, or null if unseeded.</summary>
+    /// <summary>The seed used for this run (0 when <see cref="WorkflowScenarioOptions.Seed"/> was not set).</summary>
     public int? Seed { get; init; }
 
     /// <summary>The FHIR resource type this pack's search response should treat as the primary match (e.g. "Appointment").</summary>

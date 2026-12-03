@@ -1,5 +1,6 @@
 using Ignixa.Abstractions;
 using System.CommandLine;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Serialization;
 using Ignixa.Specification;
@@ -42,11 +43,16 @@ internal static class ScenarioCommand
             DefaultValueFactory = _ => []
         };
 
+        var seedOption = GenerationCliOptions.CreateSeedOption();
+        var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
+
         scenarioCommand.Arguments.Add(scenarioNameArg);
         scenarioCommand.Options.Add(outOption);
         scenarioCommand.Options.Add(resolvedReferencesOption);
         scenarioCommand.Options.Add(validateOption);
         scenarioCommand.Options.Add(paramOption);
+        scenarioCommand.Options.Add(seedOption);
+        scenarioCommand.Options.Add(referenceTimeOption);
 
         scenarioCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -55,8 +61,15 @@ internal static class ScenarioCommand
             var resolvedReferences = parseResult.GetValue(resolvedReferencesOption);
             var validate = parseResult.GetValue(validateOption);
             var paramValues = parseResult.GetValue(paramOption) ?? [];
+            if (!GenerationCliOptions.TryParseClock(parseResult.GetValue(referenceTimeOption), out var clock, out var clockError))
+            {
+                Console.WriteLine($"X {clockError}");
+                Environment.ExitCode = 2;
+                return;
+            }
 
-            await HandleScenarioCommand(schemaProvider, fhirVersion, scenarioName, outFolder, resolvedReferences, validate, paramValues, cancellationToken);
+            var options = new FakeGenerationOptions { Seed = parseResult.GetValue(seedOption), Clock = clock };
+            await HandleScenarioCommand(schemaProvider, fhirVersion, scenarioName, outFolder, resolvedReferences, validate, paramValues, options, cancellationToken);
         });
 
         return scenarioCommand;
@@ -70,6 +83,7 @@ internal static class ScenarioCommand
         bool resolvedReferences,
         bool validate,
         string[] paramValues,
+        FakeGenerationOptions options,
         CancellationToken cancellationToken)
     {
         try
@@ -101,7 +115,7 @@ internal static class ScenarioCommand
             ScenarioContext context;
             try
             {
-                context = ScenarioCatalog.Invoke(scenario, schemaProvider, overrides);
+                context = ScenarioCatalog.Invoke(scenario, schemaProvider, options, overrides);
             }
             catch (ScenarioInvocationException ex)
             {
@@ -109,10 +123,6 @@ internal static class ScenarioCommand
                 Environment.ExitCode = 1;
                 return;
             }
-
-            var id = Guid.NewGuid().ToString();
-            var filename = $"{fhirVersion}-bundle-{scenario.Id}-{id}.json";
-            var outputPath = Path.Combine(outFolder, filename);
 
             // Rewrite references if using batch bundle (resolved references)
             // Transaction bundles use urn:uuid by default, batch bundles need Patient/id format
@@ -124,6 +134,10 @@ internal static class ScenarioCommand
             // Create a transaction bundle (default behavior)
             // Use ToBatchBundle if resolved references is requested
             var bundle = resolvedReferences ? context.ToBatchBundle() : context.ToBundle();
+
+            // The bundle id hashes its contents, so a rerun overwrites its own file and any other run writes a new one
+            var filename = $"{fhirVersion}-bundle-{scenario.Id}-{bundle.Id}.json";
+            var outputPath = Path.Combine(outFolder, filename);
             var json = bundle.SerializeToString(pretty: true);
             await File.WriteAllTextAsync(outputPath, json, cancellationToken);
 

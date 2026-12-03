@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Scenarios;
@@ -17,8 +18,6 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </summary>
 public sealed class CoverageState : ScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the coverage status ("active", "cancelled", "draft", "entered-in-error").
     /// Default is "active".
@@ -92,6 +91,8 @@ public sealed class CoverageState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create Coverage without a Patient. Ensure InitialState runs first.");
@@ -101,13 +102,13 @@ public sealed class CoverageState : ScenarioState
         var node = coverage.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Coverage");
 
         // Set status
         node["status"] = Status;
 
         // Generate or use provided member ID
-        var memberId = MemberId ?? GenerateMemberId();
+        var memberId = MemberId ?? GenerateMemberId(bogus);
 
         // Set identifier (member ID)
         node["identifier"] = new JsonArray
@@ -181,11 +182,11 @@ public sealed class CoverageState : ScenarioState
         var startDate = StartDate ?? context.BirthDate;
         var periodNode = new JsonObject
         {
-            ["start"] = startDate.ToString("yyyy-MM-dd")
+            ["start"] = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
         };
         if (EndDate.HasValue)
         {
-            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd");
+            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
         }
         node["period"] = periodNode;
 
@@ -269,10 +270,10 @@ public sealed class CoverageState : ScenarioState
     /// Example: "ABC123456789"
     /// </summary>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateMemberId()
+    private string GenerateMemberId(Faker bogus)
     {
-        var prefix = _faker.Random.String2(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-        var digits = _faker.Random.Long(100000000, 999999999);
+        var prefix = bogus.Random.String2(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        var digits = bogus.Random.Long(100000000, 999999999);
         return $"{prefix}{digits}";
     }
 

@@ -3,6 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using Ignixa.FhirFakes.DataQuality;
+
 namespace Ignixa.FhirFakes.EdgeCases;
 
 /// <summary>
@@ -13,4 +15,11 @@ namespace Ignixa.FhirFakes.EdgeCases;
 /// <param name="Before">The value before mutation.</param>
 /// <param name="After">The value after mutation.</param>
 /// <param name="Description">A short human-readable description of what the strategy changed.</param>
-public sealed record MutationRecord(string Category, string Path, string? Before, string? After, string Description);
+public sealed record MutationRecord(string Category, string Path, string? Before, string? After, string Description)
+{
+    /// <summary>
+    /// The data-quality fault this mutation injected, when <see cref="DataQualityPipeline"/> produced it; null for
+    /// edge-case strategies. Not part of <see cref="MutationManifest.ToJson"/>, whose <see cref="Category"/> already names it.
+    /// </summary>
+    public FaultKind? Fault { get; init; }
+}

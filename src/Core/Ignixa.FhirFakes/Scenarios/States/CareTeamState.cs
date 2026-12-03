@@ -66,7 +66,7 @@ public sealed class CareTeamState : ScenarioState
         var node = careTeam.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("CareTeam");
         node["status"] = Status;
         node["name"] = TeamName;
 

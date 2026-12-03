@@ -3,7 +3,9 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.FhirFakes.Workflow.Enrichers;
@@ -37,9 +39,8 @@ public static class DailyAppointmentScheduleScenario
         ArgumentNullException.ThrowIfNull(schemaProvider);
         ArgumentNullException.ThrowIfNull(options);
 
-        var faker = options.Seed is int seed
-            ? new SchemaBasedFhirResourceFaker(schemaProvider, seed)
-            : new SchemaBasedFhirResourceFaker(schemaProvider);
+        var seed = options.Seed ?? 0;
+        var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, options.Clock);
         if (options.Tag is not null)
         {
             faker.WithTag(options.Tag);
@@ -50,8 +51,12 @@ public static class DailyAppointmentScheduleScenario
         var practitioners = new List<ResourceJsonNode>(practitionerCount);
         for (var i = 0; i < practitionerCount; i++)
         {
-            var carrier = new ScenarioContext();
-            PractitionerRoster[i % PractitionerRoster.Length]().Execute(carrier, faker);
+            var carrier = new ScenarioContext(new FakeGenerationOptions { Seed = seed, Clock = options.Clock });
+            using (carrier.Entropy.Enter(string.Create(CultureInfo.InvariantCulture, $"practitioner-{i}")))
+            {
+                ScenarioStateRunner.Run([PractitionerRoster[i % PractitionerRoster.Length]()], carrier, faker);
+            }
+
             workflowGraph.AddScenario(carrier);
             practitioners.Add(carrier.CurrentPractitioner!);
         }
@@ -59,9 +64,9 @@ public static class DailyAppointmentScheduleScenario
         var appointmentSubjects = new List<(ResourceJsonNode Patient, ResourceJsonNode Encounter)>(appointmentCount);
         for (var i = 0; i < appointmentCount; i++)
         {
-            var patientScenario = options.Seed is int baseSeed
-                ? new ScenarioBuilder(schemaProvider, baseSeed + i + 1)
-                : new ScenarioBuilder(schemaProvider);
+            var patientScenario = new ScenarioBuilder(
+                schemaProvider,
+                new FakeGenerationOptions { Seed = GenerationEntropy.DeriveSeed(seed, string.Create(CultureInfo.InvariantCulture, $"appointment-patient/{i}")), Clock = options.Clock });
 
             var context = patientScenario
                 .WithTag(options.Tag)
@@ -75,6 +80,9 @@ public static class DailyAppointmentScheduleScenario
 
         var scheduleDate = new DateTimeOffset(options.Clock.GetUtcNow().UtcDateTime.Date, TimeSpan.Zero);
         workflowGraph.WithEnrichers(_ => new AppointmentSchedulingEnricher(practitioners, appointmentSubjects, scheduleDate));
+
+        // Enrichers draw from the shared faker; give them their own stream rather than whatever the states left behind
+        faker.Reseed(GenerationEntropy.DeriveSeed(seed, "enrichment"));
 
         var graph = workflowGraph.Build(new ResourceGraphEnrichmentContext
         {
@@ -93,7 +101,7 @@ public static class DailyAppointmentScheduleScenario
             Manifest = new WorkflowManifest
             {
                 ScenarioId = "DailyAppointmentSchedule",
-                Seed = options.Seed,
+                Seed = seed,
                 PrimaryResourceType = "Appointment",
                 ResourceCountsByType = resourceCounts,
             },

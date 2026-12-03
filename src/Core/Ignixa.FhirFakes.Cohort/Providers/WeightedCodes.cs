@@ -4,7 +4,8 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.FhirFakes.Cohort.Emit;
-using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.Determinism;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -15,30 +16,32 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// </summary>
 internal sealed class WeightedCodes
 {
-    private readonly ICategoricalDistribution _distribution;
-    private readonly Dictionary<string, CodedValue> _codings;
+    private readonly WeightedChoice<CodedValue> _choice;
 
-    /// <param name="name">Names the vocabulary in the error of an invalid weight table.</param>
-    /// <param name="entries">The codes, their displays and their non-negative weights, which must sum to a positive value.</param>
-    public WeightedCodes(string name, IReadOnlyList<(string Code, string Display, double Weight)> entries)
+    /// <param name="entries">
+    /// The codes, their displays and their non-negative weights, which must sum to a positive value; codes must be distinct.
+    /// </param>
+    public WeightedCodes(IEnumerable<(string Code, string Display, double Weight)> entries)
     {
-        _distribution = DistributionFactory.CreateCategorical(
-            new DistributionSpec(
-                DistributionFactory.CategoricalFamily,
-                Value: null,
-                Knots: null,
-                Weights: entries.ToDictionary(entry => entry.Code, entry => entry.Weight, StringComparer.Ordinal),
-                Components: null),
-            name);
-        _codings = entries.ToDictionary(entry => entry.Code, entry => new CodedValue(entry.Code, entry.Display), StringComparer.Ordinal);
+        var sorted = entries.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
+        if (sorted.Select(entry => entry.Code).Distinct(StringComparer.Ordinal).Count() != sorted.Count)
+        {
+            throw new ArgumentException("Codes must be distinct.", nameof(entries));
+        }
+
+        _choice = new WeightedChoice<CodedValue>([.. sorted.Select(entry => (new CodedValue(entry.Code, entry.Display), entry.Weight))]);
     }
 
+    /// <summary>A vocabulary of the weighted codes <paramref name="weights"/> (their codes and displays; systems are implied).</summary>
+    public static WeightedCodes Of(IEnumerable<WeightedCode> weights) =>
+        new(weights.Select(weight => (weight.Code.Code, weight.Code.Display, weight.Weight)));
+
     /// <summary>The coding <paramref name="u"/> (uniform on [0, 1)) picks.</summary>
-    public CodedValue Pick(double u) => _codings[_distribution.Pick(u)];
+    public CodedValue Pick(double u) => _choice.Pick(u);
 
     /// <summary>
     /// A coding with probability <paramref name="share"/>, else null. One draw both decides and picks: below the share,
     /// <c>u / share</c> is itself uniform on [0, 1).
     /// </summary>
-    public CodedValue? PickPresent(double u, double share) => u < share ? Pick(u / share) : null;
+    public CodedValue? PickPresent(double u, double share) => _choice.TryPickPresent(u, share, out CodedValue value) ? value : null;
 }

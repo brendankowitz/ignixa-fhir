@@ -3,15 +3,16 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-namespace Ignixa.FhirFakes.Cohort.Primitives;
+namespace Ignixa.FhirFakes.Determinism;
 
 /// <summary>
-/// Counter-based random numbers: each value is a hash of its <see cref="RngKey"/>, so draws need
+/// Counter-based random numbers: each value is a hash of its <see cref="DrawKey"/>, so draws need
 /// no mutable generator state and are identical on any machine. Values are frozen.
 /// </summary>
-internal static class CounterRng
+public static class KeyedRandom
 {
-    // Separates RNG draws from every other StableHash use of the same seed.
+    // Separates RNG draws from every other StableHash use of the same seed. The ASCII spelling is kept from the cohort
+    // library; the value is frozen.
     private const ulong Domain = 0x636F686F72726E67UL;
 
     // SplitMix64's gamma. Slot is the field that varies fastest (long runs of consecutive draws in
@@ -24,11 +25,11 @@ internal static class CounterRng
     /// <summary>
     /// Returns the 64-bit value addressed by <paramref name="key"/>.
     /// </summary>
-    public static ulong NextUInt64(in RngKey key)
+    public static ulong NextUInt64(in DrawKey key)
     {
         ulong h = StableHash.Mix(key.Seed ^ Domain);
-        h = StableHash.Mix(h ^ (ulong)key.Patient);
-        h = StableHash.Mix(h ^ (uint)key.Provider);
+        h = StableHash.Mix(h ^ (ulong)key.Entity);
+        h = StableHash.Mix(h ^ (uint)key.Stream);
         h = StableHash.Mix(h ^ key.Scope);
         return StableHash.Mix(h ^ unchecked(key.Slot * SlotGamma));
     }
@@ -36,5 +37,5 @@ internal static class CounterRng
     /// <summary>
     /// Returns a uniform double in [0, 1) from the top 53 bits of <see cref="NextUInt64"/>.
     /// </summary>
-    public static double Uniform(in RngKey key) => (NextUInt64(key) >> 11) * TwoToMinus53;
+    public static double Uniform(in DrawKey key) => (NextUInt64(key) >> 11) * TwoToMinus53;
 }

@@ -99,4 +99,14 @@ public interface IPatientProfile
     /// can make profile attribute sampling reproducible from a seed.
     /// </remarks>
     Dictionary<string, object> SampleProfileAttributes(CityDemographics city, Bogus.Randomizer randomizer);
+
+    /// <summary>
+    /// Adds this profile's own top-level elements to a built patient, after every other element is in place. The
+    /// default adds nothing.
+    /// </summary>
+    /// <param name="patient">The patient being built; elements it already has are left as they are.</param>
+    /// <param name="context">The profile attributes, the builder's randomizer and its current time.</param>
+    void ApplyElements(JsonObject patient, PatientProfileContext context)
+    {
+    }
 }

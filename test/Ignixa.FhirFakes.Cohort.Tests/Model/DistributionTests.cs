@@ -6,6 +6,7 @@
 using System.Globalization;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Model;
@@ -293,5 +294,5 @@ public class DistributionTests
     private static IReadOnlyList<string> Errors(Func<object> create) =>
         [.. Should.Throw<ModelValidationException>(create).Errors.Select(error => error.JsonPath)];
 
-    private static double Draw(int i) => CounterRng.Uniform(new RngKey(2026, 0, ProviderIds.Skeleton, 0x7E57, (ulong)i));
+    private static double Draw(int i) => KeyedRandom.Uniform(new DrawKey(2026, 0, ProviderIds.Skeleton, 0x7E57, (ulong)i));
 }

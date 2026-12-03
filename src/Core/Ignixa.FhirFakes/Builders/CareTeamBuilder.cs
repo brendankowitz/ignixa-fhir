@@ -250,7 +250,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
         var careTeamJson = new JsonObject
         {
             ["resourceType"] = "CareTeam",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };

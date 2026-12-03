@@ -4,7 +4,6 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using Bogus;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
 
@@ -14,8 +13,6 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </summary>
 public sealed class DelayState : ScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the exact delay duration. If set, RangeMin/RangeMax are ignored.
     /// </summary>
@@ -50,7 +47,7 @@ public sealed class DelayState : ScenarioState
             // Generate random delay within range
             var minTicks = RangeMin.Value.Ticks;
             var maxTicks = RangeMax.Value.Ticks;
-            var randomTicks = _faker.Random.Long(minTicks, maxTicks);
+            var randomTicks = context.CreateRandomizer("delay").Long(minTicks, maxTicks);
             delay = TimeSpan.FromTicks(randomTicks);
         }
         else

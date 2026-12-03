@@ -3,19 +3,19 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-namespace Ignixa.FhirFakes.Cohort.Primitives;
+namespace Ignixa.FhirFakes.Determinism;
 
 /// <summary>
 /// Exp, Log, Erf and the standard normal CDF and quantile, built only from correctly rounded IEEE-754
 /// operations (<c>+ − × ÷</c>, <see cref="Math.Sqrt"/>, <see cref="Math.Abs"/>, bit casts and
 /// comparisons), so every result is bit-identical on any machine and runtime. Platform libm functions
-/// such as <c>Math.Exp</c> may differ in the last bit between platforms and are banned in this library.
+/// such as <c>Math.Exp</c> may differ in the last bit between platforms and are not used here.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Every expression is evaluated in the order written; C# never contracts <c>a * b + c</c> into a
 /// fused multiply-add, and no fused API is used. Results are frozen: changing any constant or the
-/// order of any operation changes output bytes and needs an engine version bump.
+/// order of any operation changes generated output and is a breaking change.
 /// </para>
 /// <para>
 /// Measured error against 50-digit references: <see cref="Exp"/> 0.65 ULP; <see cref="Log"/> 0.76 ULP;
@@ -24,7 +24,7 @@ namespace Ignixa.FhirFakes.Cohort.Primitives;
 /// carry the precision loss inherent to subnormals.
 /// </para>
 /// </remarks>
-internal static class CohortMath
+public static class DeterministicMath
 {
     // ln 2 split for Cody-Waite reduction: Ln2Hi keeps 42 significant bits, so k * Ln2Hi is exact for |k| < 2^11.
     private const double Ln2Hi = 0.6931471805598903;
@@ -61,7 +61,7 @@ internal static class CohortMath
     private const double AcklamLowRegion = 0.02425;
 
     // Chebyshev (near-minimax) fit, degree 5 in t = r^2, of (r coth(r / 2) - 2) / r^2 on |r| <= 0.3466;
-    // error 4e-20, derived for this library with 60-digit arithmetic.
+    // error 4e-20, derived for Ignixa with 60-digit arithmetic.
     private static readonly double[] ExpCoefficients =
     [
         0.16666666666666666, -0.0027777777777777545, 6.613756613529993e-05, -1.653439072914736e-06,

@@ -282,7 +282,7 @@ public sealed class GroupBuilder : FhirResourceBuilder<GroupBuilder>
         var groupJson = new JsonObject
         {
             ["resourceType"] = "Group",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["type"] = _type,
             ["actual"] = _actual
