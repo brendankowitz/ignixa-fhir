@@ -154,6 +154,28 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
+    public async Task GivenOnlyAnEarlierManifest_WhenWritingUnseededOutput_ThenFailsAndKeepsTheManifest()
+    {
+        // Arrange
+        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
+        Directory.CreateDirectory(outDir);
+        var resourcePath = Path.Combine(outDir, "r4-patient-x.json");
+        var manifestPath = Path.Combine(outDir, "r4-patient-x.manifest.json");
+        await File.WriteAllTextAsync(manifestPath, "earlier");
+        try
+        {
+            // Act and Assert
+            await Should.ThrowAsync<IOException>(() => ResourceCommand.WriteOutputAsync(resourcePath, "{}", replaceExisting: false, CancellationToken.None));
+            File.Exists(resourcePath).ShouldBeFalse();
+            (await File.ReadAllTextAsync(manifestPath)).ShouldBe("earlier");
+        }
+        finally
+        {
+            Directory.Delete(outDir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void GivenReferenceTimesDifferingBelowOneSecond_WhenLabellingRuns_ThenLabelsDiffer()
     {
         // Arrange

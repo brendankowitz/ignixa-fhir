@@ -344,8 +344,8 @@ internal static class ResourceCommand
     }
 
     // A seeded run replaces its earlier output. An unseeded run draws a 31-bit seed, so a repeated draw must fail rather than
-    // silently replace another run's file.
-    private static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
+    // silently replace another run's resource or manifest.
+    internal static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
     {
         if (replaceExisting)
         {
@@ -353,9 +353,9 @@ internal static class ResourceCommand
             return;
         }
 
-        if (File.Exists(path))
+        if (File.Exists(path) || File.Exists(ManifestPath(path)))
         {
-            throw new IOException($"{path} already exists from another run; rerun, or pass --seed to replace it.");
+            throw new IOException($"{path} or its manifest already exists from another run; rerun, or pass --seed to replace it.");
         }
 
         await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
