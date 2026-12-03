@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Bogus;
@@ -265,7 +266,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder WithBirthDate(int year)
     {
         ValidateYear(year);
-        _birthDateString = year.ToString();
+        _birthDateString = year.ToString(CultureInfo.InvariantCulture);
         _birthYear = year;
         _birthMonth = null;
         _birthDay = null;
@@ -818,7 +819,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             ["id"] = Id ?? (IsSeeded ? _faker.Random.Guid().ToString() : UnseededEntropy.NewId()),
             ["meta"] = BuildMeta(),
             ["gender"] = _gender ?? PatientBuilderConstants.Gender.Unknown,
-            ["birthDate"] = _birthDateString ?? CalculateBirthDate().ToString("yyyy-MM-dd"),
+            ["birthDate"] = _birthDateString ?? CalculateBirthDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             ["name"] = BuildName(),
             ["active"] = _active
         };

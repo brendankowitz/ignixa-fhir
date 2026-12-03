@@ -76,6 +76,9 @@ public abstract class FhirResourceBuilder<TBuilder>
     /// </summary>
     protected string? Id => _id;
 
+    /// <summary>Whether an id was set explicitly with <see cref="WithId"/>.</summary>
+    internal bool HasId => _id is not null;
+
     /// <summary>
     /// Gets the clock behind <c>meta.lastUpdated</c> and any "now"-relative values. Defaults to
     /// <see cref="FakeClock.Reference"/>.

@@ -114,7 +114,9 @@ public sealed class DataQualityPipeline
     public static IReadOnlyList<FaultKind> SupportedFaults => SingleResourceFaults.Supported;
 
     /// <summary>Injects the decided faults into <paramref name="resource"/> in place and returns a manifest of every change.</summary>
-    /// <exception cref="ArgumentException"><paramref name="resource"/> has no id, which keys its decisions.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="resource"/> has no id, which keys its decisions, or its type is unknown to the schema provider.
+    /// </exception>
     public MutationManifest Apply(ResourceJsonNode resource)
     {
         ArgumentNullException.ThrowIfNull(resource);
@@ -122,6 +124,14 @@ public sealed class DataQualityPipeline
         if (string.IsNullOrEmpty(id))
         {
             throw new ArgumentException("The resource needs an id: fault decisions are keyed by its type and id.", nameof(resource));
+        }
+
+        // An unknown type has no typed elements, so it would silently report zero faults at any rate.
+        if (!_schemaProvider.ResourceTypeNames.Contains(resource.ResourceType))
+        {
+            throw new ArgumentException(
+                $"Resource type '{resource.ResourceType}' is not defined by the FHIR {_schemaProvider.Version} schema provider.",
+                nameof(resource));
         }
 
         string identity = $"{resource.ResourceType}/{id}";

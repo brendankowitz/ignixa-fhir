@@ -387,6 +387,17 @@ public class DataQualityPipelineTests
     }
 
     [Fact]
+    public void GivenResourceTypeUnknownToSchema_WhenApplied_ThenThrows()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.UnitVariant] = 1 });
+
+        // Act / Assert
+        Should.Throw<ArgumentException>(() => pipeline.Apply(ResourceJsonNode.Parse("""{"resourceType":"NotAResource","id":"x"}""")))
+            .Message.ShouldContain("NotAResource");
+    }
+
+    [Fact]
     public void GivenAppliedFault_WhenManifestSerialized_ThenFaultIsNamedByCategoryOnly()
     {
         // Arrange

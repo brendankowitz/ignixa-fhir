@@ -5,6 +5,7 @@
 
 using System.CommandLine;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Cli.Commands;
@@ -13,7 +14,7 @@ namespace Ignixa.FhirFakes.Cli.Commands;
 /// The <c>--seed</c> and <c>--reference-time</c> options shared by the generating commands. Output is a pure function
 /// of the seed, the reference time and the command's other arguments.
 /// </summary>
-internal static class GenerationCliOptions
+internal static partial class GenerationCliOptions
 {
     /// <summary>
     /// The option name for the reference instant.
@@ -50,9 +51,11 @@ internal static class GenerationCliOptions
             return true;
         }
 
-        // Exact ISO 8601 forms only: a lenient parse would accept a time without a date and fill in today's date.
-        if (DateTimeOffset.TryParseExact(
-                value.Trim(),
+        // Exact ISO 8601 forms only: a lenient parse would accept a time without a date and fill in today's date, and
+        // the format strings alone accept an empty fraction or a one-digit offset hour.
+        if (IsoInstantPattern().IsMatch(value)
+            && DateTimeOffset.TryParseExact(
+                value,
                 ReferenceTimeFormats,
                 CultureInfo.InvariantCulture,
                 DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal,
@@ -73,11 +76,24 @@ internal static class GenerationCliOptions
     public static string RunLabel(FakeGenerationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        var seed = options.Seed.ToString(CultureInfo.InvariantCulture);
-        var instant = options.Clock.GetUtcNow();
-        return instant == FakeClock.ReferenceTime
-            ? $"seed{seed}"
-            : $"seed{seed}-at{instant.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture)}";
+        return $"seed{options.Seed.ToString(CultureInfo.InvariantCulture)}{ClockSuffix(options.Clock)}";
+    }
+
+    /// <summary>
+    /// Names a non-default clock in output file names: empty for the default reference time, otherwise
+    /// <c>-at{instant}</c> (with sub-second digits when present).
+    /// </summary>
+    public static string ClockSuffix(TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        var instant = clock.GetUtcNow();
+        if (instant == FakeClock.ReferenceTime)
+        {
+            return string.Empty;
+        }
+
+        string format = instant.Ticks % TimeSpan.TicksPerSecond == 0 ? "yyyyMMdd'T'HHmmss'Z'" : "yyyyMMdd'T'HHmmssfffffff'Z'";
+        return $"-at{instant.UtcDateTime.ToString(format, CultureInfo.InvariantCulture)}";
     }
 
     private static readonly string[] ReferenceTimeFormats =
@@ -90,6 +106,9 @@ internal static class GenerationCliOptions
         "yyyy-MM-dd'T'HH:mm:ssK",
         "yyyy-MM-dd'T'HH:mm:ss.FFFFFFFK",
     ];
+
+    [GeneratedRegex(@"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?(Z|[+-]\d{2}:\d{2})?)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex IsoInstantPattern();
 
     private static string FormatInstant(DateTimeOffset instant) =>
         instant.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);

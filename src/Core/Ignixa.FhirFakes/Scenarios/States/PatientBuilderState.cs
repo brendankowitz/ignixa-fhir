@@ -59,9 +59,15 @@ public sealed class PatientBuilderState : ScenarioState
             builder.WithSeed(context.Entropy.NextSeed("patient"));
         }
 
-        // The id comes from the scenario's keyed id stream (configuration may still set its own): deriving it from the
-        // builder's 32-bit seed would let two different scenarios under one run seed share a patient id.
-        builder.WithClock(context.Clock).WithId(context.NewId("Patient"));
+        // The id comes from the scenario's keyed id stream unless the factory set one (configuration may also set its own):
+        // deriving it from the builder's 32-bit seed would let two different scenarios under one run seed share a patient
+        // id. It is always drawn, so the id stream stays in step either way.
+        string patientId = context.NewId("Patient");
+        builder.WithClock(context.Clock);
+        if (!builder.HasId)
+        {
+            builder.WithId(patientId);
+        }
         builder = _configure(builder);
 
         // Apply the scenario's tag to the patient if set

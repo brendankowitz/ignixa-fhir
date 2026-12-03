@@ -688,8 +688,8 @@ ignixa-fakes r4 population --from California --count 1000 --out ./output --ndjso
 | `--resolved-references` | Multiple `{version}-bundle-population-{state}-{count}-{n}-seed{seed}[-at{instant}].json` batch bundles |
 | `--ndjson` | Multiple `{version}-population-{state}-{type}-{count}-seed{seed}[-at{instant}].ndjson` files per resource type |
 
-The `-at{instant}` suffix (`-at{yyyyMMddTHHmmssZ}`) is appended after `seed{seed}` only when `--reference-time` differs
-from the default.
+The `-at{instant}` suffix (`-at{yyyyMMddTHHmmssZ}`, or `-at{yyyyMMddTHHmmssfffffffZ}` when the instant has fractional
+seconds) is appended after `seed{seed}` only when `--reference-time` differs from the default.
 
 The `--ndjson` format creates separate files for each resource type (Patient.ndjson, Observation.ndjson, Condition.ndjson, etc.), suitable for bulk import.
 
@@ -751,7 +751,7 @@ Seed: 1234567890  (pass --seed 1234567890 to replay)
 
 **Output files:**
 
-For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`.
+For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`.
 
 When edge cases are applied, a sidecar `.manifest.json` file is written alongside the resource file (see [Edge-Case Manifest](#edge-case-manifest)).
 
@@ -796,7 +796,7 @@ byte-identical JSON, including resource ids and `meta.lastUpdated`.
 | Surface | Default | Reproducible from |
 |---|---|---|
 | `ScenarioBuilder`, predefined scenarios, `ScenarioCatalog.Invoke` | seed `0` | `FakeGenerationOptions` (seed and clock) |
-| `PopulationGenerator` | seed `0`; patient *i* depends only on `(seed, i)` | `Generate(state, count, seed)` or `Generate(state, count, options)` |
+| `PopulationGenerator` | seed `0`; patient *i* depends only on `(state, seed, i)` | `Generate(state, count, seed)` or `Generate(state, count, options)` |
 | `PatientLifecycleGenerator` | seed `0` | `WithSeed(int)`, `WithClock(TimeProvider)` |
 | Workflow packs (`WorkflowScenarioCatalog`) | seed `0`, reference clock | `WorkflowScenarioOptions.Seed`, `.Clock` |
 | Standalone builders (`PatientBuilder`, `ObservationBuilder`, ...) and `SchemaBasedFhirResourceFaker` | new ids and values on every build | `PatientBuilder.WithSeed(int)`; `SchemaBasedFhirResourceFaker(schemaProvider, seed[, clock])`; other builders: `WithId(...)` (timestamps follow `WithClock`/`WithLastUpdated`) |

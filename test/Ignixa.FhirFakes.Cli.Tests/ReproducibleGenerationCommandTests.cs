@@ -57,6 +57,9 @@ public class ReproducibleGenerationCommandTests
     [InlineData("08:30")]
     [InlineData("")]
     [InlineData("June 15, 2030")]
+    [InlineData("2030-06-15T08:30:00.Z")]
+    [InlineData("2030-06-15T08:30+1:00")]
+    [InlineData(" 2030-06-15")]
     public void GivenReferenceTimeWithoutIsoDate_WhenParsingClock_ThenParsingFails(string value)
     {
         // Act
@@ -82,11 +85,13 @@ public class ReproducibleGenerationCommandTests
     public async Task GivenDifferentReferenceTimes_WhenRunningPopulation_ThenFileNamesDiffer()
     {
         // Act
-        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--ndjson");
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--ndjson");
         var second = await RunAsync(
-            PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--ndjson", "--reference-time", "2030-06-15");
+            PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--ndjson", "--reference-time", "2030-06-15");
 
         // Assert
+        AssertSucceeded(first);
+        AssertSucceeded(second);
         first.Files.Keys.ShouldAllBe(name => name.Contains("-seed0.", StringComparison.Ordinal));
         second.Files.Keys.ShouldAllBe(name => name.Contains("-seed0-at20300615T000000Z.", StringComparison.Ordinal));
     }
@@ -99,15 +104,47 @@ public class ReproducibleGenerationCommandTests
         var second = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient", "--param", "age=70");
 
         // Assert
+        AssertSucceeded(first);
+        AssertSucceeded(second);
         first.Files.Keys.Single().ShouldNotBe(second.Files.Keys.Single());
+    }
+
+    [Fact]
+    public async Task GivenSameSeedAndDifferentReferenceTimes_WhenRunningResource_ThenFileNamesDiffer()
+    {
+        // Act
+        var first = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--seed", "7");
+        var second = await RunAsync(
+            ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--seed", "7", "--reference-time", "2030-06-15");
+
+        // Assert
+        AssertSucceeded(first);
+        AssertSucceeded(second);
+        second.Files.Keys.Single().ShouldBe(first.Files.Keys.Single().Replace(".json", "-at20300615T000000Z.json", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GivenReferenceTimesDifferingBelowOneSecond_WhenLabellingRuns_ThenLabelsDiffer()
+    {
+        // Arrange
+        GenerationCliOptions.TryParseClock("2030-06-15T08:30:00.1Z", out var first, out _).ShouldBeTrue();
+        GenerationCliOptions.TryParseClock("2030-06-15T08:30:00.9Z", out var second, out _).ShouldBeTrue();
+
+        // Act
+        string firstLabel = GenerationCliOptions.RunLabel(new FakeGenerationOptions { Clock = first });
+        string secondLabel = GenerationCliOptions.RunLabel(new FakeGenerationOptions { Clock = second });
+
+        // Assert
+        firstLabel.ShouldBe("seed0-at20300615T0830001000000Z");
+        secondLabel.ShouldBe("seed0-at20300615T0830009000000Z");
     }
 
     [Fact]
     public async Task GivenSameSeed_WhenRunningPopulationTwice_ThenFilesAreByteIdentical()
     {
         // Act
-        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "5");
-        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "5");
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--seed", "5");
+        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--seed", "5");
 
         // Assert
         first.ExitCode.ShouldBe(0);
@@ -119,10 +156,12 @@ public class ReproducibleGenerationCommandTests
     public async Task GivenDifferentSeeds_WhenRunningPopulation_ThenOutputDiffers()
     {
         // Act
-        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "1");
-        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "TX", "--seed", "2");
+        var first = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--seed", "1");
+        var second = await RunAsync(PopulationCommand.Create(new R4CoreSchemaProvider(), "r4"), "--count", "1", "--from", "Texas", "--seed", "2");
 
         // Assert
+        AssertSucceeded(first);
+        AssertSucceeded(second);
         first.Files.Values.Single().ShouldNotBe(second.Files.Values.Single());
     }
 
@@ -154,6 +193,7 @@ public class ReproducibleGenerationCommandTests
         var seedZero = await RunAsync(ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"), "DiabeticPatient", "--seed", "0");
 
         // Assert
+        AssertSucceeded(unseeded);
         unseeded.Files.ShouldBe(seedZero.Files);
     }
 
@@ -193,16 +233,22 @@ public class ReproducibleGenerationCommandTests
         Directory.CreateDirectory(outDir);
         try
         {
-            await command.Parse([.. args, "--out", outDir]).InvokeAsync();
+            int returned = await command.Parse([.. args, "--out", outDir]).InvokeAsync();
             var files = new SortedDictionary<string, string>(
                 Directory.GetFiles(outDir).ToDictionary(file => Path.GetFileName(file), File.ReadAllText),
                 StringComparer.Ordinal);
-            return new RunResult(Environment.ExitCode, files);
+            return new RunResult(returned != 0 ? returned : Environment.ExitCode, files);
         }
         finally
         {
             Directory.Delete(outDir, recursive: true);
         }
+    }
+
+    private static void AssertSucceeded(RunResult result)
+    {
+        result.ExitCode.ShouldBe(0);
+        result.Files.ShouldNotBeEmpty();
     }
 
     private sealed record RunResult(int ExitCode, SortedDictionary<string, string> Files);

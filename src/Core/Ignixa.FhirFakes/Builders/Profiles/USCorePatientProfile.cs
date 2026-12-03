@@ -222,20 +222,21 @@ public sealed class USCorePatientProfile : IPatientProfile
         ArgumentNullException.ThrowIfNull(patient);
         ArgumentNullException.ThrowIfNull(context);
 
+        // Validate everything before changing the patient, so invalid input never leaves it half-updated.
         string? gender = patient["gender"]?.GetValue<string>();
+        bool isAdult = IsAdult(patient, context.Now);
         JsonArray extensions;
-        switch (patient["extension"])
+        if (!patient.TryGetPropertyValue("extension", out JsonNode? extensionNode))
         {
-            case null:
-                extensions = [];
-                patient["extension"] = extensions;
-                break;
-            case JsonArray existing:
-                extensions = existing;
-                break;
-            default:
-                throw new ArgumentException("Patient.extension must be a JSON array.", nameof(patient));
+            extensions = [];
         }
+        else
+        {
+            extensions = extensionNode as JsonArray
+                ?? throw new ArgumentException("Patient.extension must be a JSON array.", nameof(patient));
+        }
+
+        patient["extension"] = extensions;
 
         if (!extensions.Any(e => e?["url"]?.GetValue<string>() == UsCoreUrls.BirthSexExtension))
         {
@@ -246,7 +247,7 @@ public sealed class USCorePatientProfile : IPatientProfile
             });
         }
 
-        if (patient["maritalStatus"] is null && IsAdult(patient, context.Now))
+        if (patient["maritalStatus"] is null && isAdult)
         {
             patient["maritalStatus"] = CodeableConcept(MaritalStatuses.Pick(context.Randomizer.Double()));
         }

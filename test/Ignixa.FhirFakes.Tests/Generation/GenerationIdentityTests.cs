@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Lifecycle;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
@@ -80,6 +81,18 @@ public class GenerationIdentityTests
 
         // Assert
         texas.ShouldNotBe(washington);
+    }
+
+    [Fact]
+    public void GivenBuilderFactorySetsPatientId_WhenScenarioBuilt_ThenFactoryIdIsKept()
+    {
+        // Act
+        ScenarioContext context = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(builder => builder, schema => PatientBuilderFactory.Create(schema).WithId("factory-id")))
+            .Build();
+
+        // Assert
+        PatientId(context).ShouldBe("factory-id");
     }
 
     [Fact]

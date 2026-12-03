@@ -51,6 +51,16 @@ public sealed class ProbabilisticBranchState : ScenarioState
             throw new InvalidOperationException("ProbabilisticBranchState requires at least one branch");
         }
 
+        // Branches may be initialized directly, bypassing the factories; NaN would otherwise fail every comparison silently.
+        foreach (var (probability, _) in Branches)
+        {
+            if (!(probability >= 0.0 && probability <= 1.0))
+            {
+                throw new InvalidOperationException(
+                    $"Each branch probability must be between 0.0 and 1.0. Found: {probability.ToString(CultureInfo.InvariantCulture)}");
+            }
+        }
+
         // Validate that probabilities sum to approximately 1.0
         var totalProbability = Branches.Sum(b => b.Probability);
         if (Math.Abs(totalProbability - 1.0) > ProbabilityTolerance)
@@ -95,7 +105,7 @@ public sealed class ProbabilisticBranchState : ScenarioState
         // Validate individual probabilities
         foreach (var (probability, _) in branches)
         {
-            if (probability < 0.0 || probability > 1.0)
+            if (!(probability >= 0.0 && probability <= 1.0))
             {
                 throw new ArgumentException(
                     $"Each branch probability must be between 0.0 and 1.0. Found: {probability:F4}",
@@ -119,7 +129,7 @@ public sealed class ProbabilisticBranchState : ScenarioState
     /// <returns>A configured ProbabilisticBranchState with two branches.</returns>
     public static ProbabilisticBranchState Binary(double probabilityA, ScenarioState stateA, ScenarioState stateB)
     {
-        if (probabilityA < 0.0 || probabilityA > 1.0)
+        if (!(probabilityA >= 0.0 && probabilityA <= 1.0))
         {
             throw new ArgumentException(
                 $"Probability must be between 0.0 and 1.0. Found: {probabilityA:F4}",

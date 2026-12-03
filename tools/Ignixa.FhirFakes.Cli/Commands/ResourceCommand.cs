@@ -214,7 +214,7 @@ internal static class ResourceCommand
                 var manifest = ApplyEdgeCases(schemaProvider, patient, edgeCasesEnabled, selectors, seed, includeInvalid);
 
                 var id = string.IsNullOrEmpty(patient.Id) ? "unknown" : patient.Id;
-                var filename = $"{fhirVersion}-patient-{id}.json";
+                var filename = $"{fhirVersion}-patient-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
                 var outputPath = Path.Combine(outFolder, filename);
 
                 var json = patient.SerializeToString(pretty: true);
@@ -253,7 +253,7 @@ internal static class ResourceCommand
                     var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
 
                     var id = string.IsNullOrEmpty(observation.Id) ? "unknown" : observation.Id;
-                    var filename = $"{fhirVersion}-observation-{stateName}-{id}.json";
+                    var filename = $"{fhirVersion}-observation-{stateName}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
                     var outputPath = Path.Combine(outFolder, filename);
 
                     var json = observation.SerializeToString(pretty: true);
@@ -311,7 +311,7 @@ internal static class ResourceCommand
         var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
 
         var id = string.IsNullOrEmpty(resource.Id) ? "unknown" : resource.Id;
-        var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}.json";
+        var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
         var outputPath = Path.Combine(outFolder, filename);
 
         var json = resource.SerializeToString(pretty: true);

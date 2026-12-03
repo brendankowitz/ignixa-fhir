@@ -84,7 +84,7 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
         ArgumentNullException.ThrowIfNull(conditionName);
         ArgumentNullException.ThrowIfNull(scenarioFactory);
 
-        if (probability < 0.0 || probability > 1.0)
+        if (!(probability >= 0.0 && probability <= 1.0))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(probability),

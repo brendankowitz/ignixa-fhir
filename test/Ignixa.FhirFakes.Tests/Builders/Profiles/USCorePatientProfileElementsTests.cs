@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
@@ -95,6 +96,45 @@ public class USCorePatientProfileElementsTests
         // Act and Assert
         Should.Throw<ArgumentException>(() => USCorePatientProfile.Instance.ApplyElements(patient, Context()));
         patient["extension"].ShouldBeOfType<JsonObject>();
+    }
+
+    [Fact]
+    public void GivenNullExtension_WhenElementsApplied_ThenThrows() =>
+        Should.Throw<ArgumentException>(() =>
+            USCorePatientProfile.Instance.ApplyElements(new JsonObject { ["gender"] = "male", ["extension"] = null }, Context()));
+
+    [Fact]
+    public void GivenMalformedBirthDateAndExistingMaritalStatus_WhenElementsApplied_ThenThrowsWithoutChangingPatient()
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "male", ["birthDate"] = "bad", ["maritalStatus"] = new JsonObject() };
+
+        // Act and Assert
+        Should.Throw<ArgumentException>(() => USCorePatientProfile.Instance.ApplyElements(patient, Context()));
+        patient["extension"].ShouldBeNull();
+        patient["communication"].ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenNonGregorianCurrentCulture_WhenAdultBuilt_ThenBirthDateIsGregorianAndMaritalStatusRecorded()
+    {
+        // Arrange
+        CultureInfo previous = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = new CultureInfo("th-TH");
+        JsonObject patient;
+        try
+        {
+            // Act
+            patient = Build(age: 40, female: true, seed: 7);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+        }
+
+        // Assert
+        patient["birthDate"]!.GetValue<string>().ShouldStartWith("198");
+        patient["maritalStatus"].ShouldNotBeNull();
     }
 
     private static PatientProfileContext Context() =>
