@@ -32,6 +32,10 @@ public sealed class WeightedChoice<T>
 
         _values = new T[entries.Count];
         _upper = new double[entries.Count];
+
+        // Each weight is read once, so a list that changes under the constructor cannot pass validation with one value
+        // and lay out the table with another.
+        double[] weights = new double[entries.Count];
         double total = 0;
         for (int i = 0; i < entries.Count; i++)
         {
@@ -43,6 +47,7 @@ public sealed class WeightedChoice<T>
             }
 
             _values[i] = value;
+            weights[i] = weight;
             total += weight;
         }
 
@@ -52,18 +57,18 @@ public sealed class WeightedChoice<T>
         }
 
         _lastPositive = -1;
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; i < weights.Length; i++)
         {
-            if (entries[i].Weight > 0)
+            if (weights[i] > 0)
             {
                 _lastPositive = i;
             }
         }
 
         double cumulative = 0;
-        for (int i = 0; i < entries.Count; i++)
+        for (int i = 0; i < weights.Length; i++)
         {
-            cumulative += entries[i].Weight;
+            cumulative += weights[i];
             _upper[i] = i >= _lastPositive ? 1.0 : cumulative / total;
         }
 
@@ -105,6 +110,10 @@ public sealed class WeightedChoice<T>
     /// Picks a value with probability <paramref name="share"/>. One draw both decides and picks: below the share,
     /// <c>u / share</c> is itself uniform on [0, 1).
     /// </summary>
+    /// <remarks>
+    /// The test is strict, so <c>u = 1</c> is never below a share and returns false even at share 1. That costs nothing
+    /// in practice: draws come from <see cref="KeyedRandom.Uniform"/>, which lies in [0, 1).
+    /// </remarks>
     /// <returns><see langword="true"/> when <paramref name="u"/> falls below <paramref name="share"/>.</returns>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="u"/> or <paramref name="share"/> is not in [0, 1] (NaN included).

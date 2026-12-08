@@ -24,14 +24,34 @@ public class WeightedChoiceTests
     public void GivenDrawAboveShare_WhenTryPickPresent_ThenFalse() => Table.TryPickPresent(0.9, 0.5, out _).ShouldBeFalse();
 
     [Fact]
-    public void GivenDrawBelowShare_WhenTryPickPresent_ThenScaledDrawPicks()
+    public void GivenDrawBelowShare_WhenTryPickPresent_ThenRescaledDrawPicks()
     {
+        // Arrange: the raw draw 0.2 would pick "a" (below 0.25); rescaled by the share it is 0.4, which picks "c".
+        Table.Pick(0.2).ShouldBe("a");
+
         // Act
-        bool present = Table.TryPickPresent(0.4, 0.5, out string? value);
+        bool present = Table.TryPickPresent(0.2, 0.5, out string? value);
 
         // Assert
         present.ShouldBeTrue();
         value.ShouldBe("c");
+    }
+
+    [Fact]
+    public void GivenDrawOfOneAtShareOne_WhenTryPickPresent_ThenFalse() => Table.TryPickPresent(1, 1, out _).ShouldBeFalse();
+
+    [Fact]
+    public void GivenEntriesThatChangeWhenReread_WhenConstructed_ThenTableUsesTheValidatedWeights()
+    {
+        // Arrange: the first read of each entry gives equal weights; any later read gives "a" no weight.
+        var entries = new RereadChangingEntries([("a", 1), ("b", 1)], [("a", 0), ("b", 1)]);
+
+        // Act
+        var choice = new WeightedChoice<string>(entries);
+
+        // Assert
+        choice.Pick(0.25).ShouldBe("a");
+        choice.Pick(0.75).ShouldBe("b");
     }
 
     [Theory]
@@ -58,4 +78,26 @@ public class WeightedChoiceTests
     [Fact]
     public void GivenAllZeroWeights_WhenConstructed_ThenThrows() =>
         Should.Throw<ArgumentException>(() => new WeightedChoice<string>([("a", 0)]));
+
+    // Returns each entry from first on its first read and from later on every read after.
+    private sealed class RereadChangingEntries((string, double)[] first, (string, double)[] later) : IReadOnlyList<(string Value, double Weight)>
+    {
+        private readonly bool[] _read = new bool[first.Length];
+
+        public int Count => first.Length;
+
+        public (string Value, double Weight) this[int index]
+        {
+            get
+            {
+                bool reread = _read[index];
+                _read[index] = true;
+                return reread ? later[index] : first[index];
+            }
+        }
+
+        public IEnumerator<(string Value, double Weight)> GetEnumerator() => Enumerable.Range(0, Count).Select(i => this[i]).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }
