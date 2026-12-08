@@ -24,6 +24,8 @@ public class DeterminismKnownAnswerTests
     [Fact]
     public void GivenFixedKey_WhenNextUInt64_ThenFrozenValue() => KeyedRandom.NextUInt64(new DrawKey(42, 7, 5, 1, 2)).ShouldBe(0x9946BD9C30C1A5EBUL);
 
+    // Deliberately the cohort's patient-domain vector (ResourceIds' PatientDomain tag and ResourceKind.Patient = 4): the
+    // cohort's PrimitivesKnownAnswerTests pins the same id through ResourceIds.Derive, so the two stay in step.
     [Fact]
     public void GivenFixedInputs_WhenDerive_ThenFrozenId() =>
         DeterministicIds.Derive(42, 0x636F686F72746964UL, 4, 0, "p").ShouldBe("e969a3b0-e8c4-8a41-aae6-043831f8d0ee");

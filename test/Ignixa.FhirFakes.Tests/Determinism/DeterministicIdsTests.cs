@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text.RegularExpressions;
 using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
@@ -26,12 +27,13 @@ public class DeterministicIdsTests
         DeterministicIds.Derive(seed, domain, discriminator, scope, localKey).ShouldNotBe(DeterministicIds.Derive(42, 1, 2, 3, "p"));
 
     [Fact]
-    public void GivenManyKeys_WhenDerived_ThenDistinct()
+    public void GivenManyKeys_WhenDerived_ThenAllUuidV8AndDistinct()
     {
         // Act
         string[] ids = [.. Enumerable.Range(0, 5_000).Select(i => DeterministicIds.Derive(7, 1, 2, i % 50, $"k-{i}"))];
 
         // Assert
+        ids.ShouldAllBe(id => Regex.IsMatch(id, UuidV8Pattern));
         ids.Distinct(StringComparer.Ordinal).Count().ShouldBe(ids.Length);
     }
 }
