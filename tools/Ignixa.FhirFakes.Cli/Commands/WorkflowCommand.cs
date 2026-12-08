@@ -32,10 +32,7 @@ internal static class WorkflowCommand
             Required = true
         };
 
-        var seedOption = new Option<int?>("--seed")
-        {
-            Description = "Seed for reproducible generation (default 0); the same seed and arguments produce identical output"
-        };
+        var seedOption = GenerationCliOptions.CreateSeedOption();
 
         var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
 
