@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.EdgeCases;
 using Ignixa.Serialization.SourceNodes;
@@ -26,8 +27,9 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// Determinism: a decision depends only on the seed, the resource's type and id, the fault and its effective rate, so
 /// rating another fault never changes which resources a fault is decided for. The element a decided fault lands on is
 /// chosen, with <see cref="FaultDecisions.Choose"/>, among its candidates in the resource as given, in schema-typed
-/// depth-first order. Faults apply in ascending <see cref="FaultKind"/> order; a fault whose element is, contains or lies
-/// within one an earlier fault changed is skipped (as a unit cannot be both missing and misspelled) and not recorded.
+/// depth-first order; <c>meta</c>, of the resource or of any contained one, is never a candidate. Faults apply in
+/// ascending <see cref="FaultKind"/> order; a fault whose element is, contains or lies within one an earlier fault
+/// changed is skipped (as a unit cannot be both missing and misspelled) and not recorded.
 /// Immutable; <see cref="Apply"/> may run concurrently on distinct resources.
 /// </para>
 /// </remarks>
@@ -115,24 +117,38 @@ public sealed class DataQualityPipeline
 
     /// <summary>Injects the decided faults into <paramref name="resource"/> in place and returns a manifest of every change.</summary>
     /// <exception cref="ArgumentException">
-    /// <paramref name="resource"/> has no id, which keys its decisions, or its type is unknown to the schema provider.
+    /// <paramref name="resource"/> has no id, which keys its decisions; its <c>resourceType</c> is not a string naming a
+    /// type of the schema provider; or it is tagged with a FHIR version other than the schema provider's.
     /// </exception>
     public MutationManifest Apply(ResourceJsonNode resource)
     {
         ArgumentNullException.ThrowIfNull(resource);
+
+        // The element tree is cached; the caller may have changed the JSON since it was built, and targets in a stale tree
+        // would point at detached nodes, reporting changes the resource never receives.
+        resource.InvalidateCaches();
         string id = resource.Id;
         if (string.IsNullOrEmpty(id))
         {
             throw new ArgumentException("The resource needs an id: fault decisions are keyed by its type and id.", nameof(resource));
         }
 
+        // Untagged and Unspecified resources are typed by the schema provider as they are.
+        if (resource.FhirVersion is { } version && version != FhirVersion.Unspecified && version != _schemaProvider.Version)
+        {
+            throw new ArgumentException(
+                $"The resource is tagged FHIR {version}, but the schema provider is FHIR {_schemaProvider.Version}.",
+                nameof(resource));
+        }
+
         // An unknown type has no typed elements, so it would silently report zero faults at any rate. The raw value is
         // checked ordinally: ResourceType strips a prefix and the provider's name set may ignore case.
-        string? rawType = resource.MutableNode["resourceType"]?.GetValue<string>();
+        JsonNode? typeNode = resource.MutableNode["resourceType"];
+        string? rawType = typeNode is JsonValue typeValue && typeValue.TryGetValue(out string? text) ? text : null;
         if (rawType is null || !_schemaProvider.ResourceTypeNames.Any(name => string.Equals(name, rawType, StringComparison.Ordinal)))
         {
             throw new ArgumentException(
-                $"Resource type '{rawType}' is not defined by the FHIR {_schemaProvider.Version} schema provider.",
+                $"Resource type '{rawType ?? typeNode?.ToJsonString()}' is not defined by the FHIR {_schemaProvider.Version} schema provider.",
                 nameof(resource));
         }
 

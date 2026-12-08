@@ -326,6 +326,81 @@ public class DataQualityPipelineTests
         resource.MutableNode()["valueQuantity"]!["value"]!.ToJsonString().ShouldBe("999999");
     }
 
+    [Fact]
+    public void GivenFaultsOverlappingInBothDirections_WhenForced_ThenEarlierChangesWinAndUnrelatedFaultsApply()
+    {
+        // Arrange: MissingUnit's quantity contains UnitVariant's unit; CodeSystemFallback's system lies within FreeTextCode's concept.
+        FaultKind[] faults = [FaultKind.UnitVariant, FaultKind.MissingUnit, FaultKind.FreeTextCode, FaultKind.CodeSystemFallback, FaultKind.CorrectedStatus];
+        var pipeline = new DataQualityPipeline(Seed, Schema, faults.ToDictionary(fault => fault, _ => 1.0), localCodeSystem: LocalSystem);
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.Select(record => record.Fault).ShouldBe([FaultKind.UnitVariant, FaultKind.FreeTextCode, FaultKind.CorrectedStatus]);
+        JsonObject json = resource.MutableNode();
+        json["valueQuantity"]!["unit"]!.GetValue<string>().ShouldBeOneOf("MMOL/L", "mmol/l");
+        json["valueQuantity"]!["code"]!.GetValue<string>().ShouldBe("mmol/L");
+        json["code"]!.ToJsonString().ShouldBe("""{"text":"Glucose in blood"}""");
+        json["status"]!.GetValue<string>().ShouldBe("corrected");
+    }
+
+    [Fact]
+    public void GivenElementTreeMaterializedThenValueQuantityRemoved_WhenMissingUnitForced_ThenNoRecordForTheRemovedQuantity()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.MissingUnit] = 1 });
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+        resource.ToElement(Schema).Children("valueQuantity").ShouldHaveSingleItem();
+        resource.MutableNode().Remove("valueQuantity");
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.ShouldNotContain(record => record.Path == "Observation.valueQuantity");
+        manifest.Mutations.ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(FhirVersion.R5)]
+    [InlineData(FhirVersion.Stu3)]
+    public void GivenResourceTaggedWithAnotherFhirVersion_WhenApplied_ThenThrows(FhirVersion version)
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1 });
+        var resource = new ResourceJsonNode(JsonNode.Parse(Observation)!.AsObject(), version);
+
+        // Act / Assert
+        Should.Throw<ArgumentException>(() => pipeline.Apply(resource)).Message.ShouldContain(version.ToString());
+        resource.MutableNode()["status"]!.GetValue<string>().ShouldBe("final");
+    }
+
+    [Theory]
+    [InlineData(FhirVersion.R4)]
+    [InlineData(FhirVersion.Unspecified)]
+    public void GivenResourceTaggedWithSchemaOrUnspecifiedVersion_WhenApplied_ThenFaultsApply(FhirVersion version)
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1 });
+        var resource = new ResourceJsonNode(JsonNode.Parse(Observation)!.AsObject(), version);
+
+        // Act / Assert
+        pipeline.Apply(resource).Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.CorrectedStatus);
+    }
+
+    [Fact]
+    public void GivenNonStringResourceType_WhenApplied_ThenThrowsArgumentException()
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1 });
+        var resource = new ResourceJsonNode(new JsonObject { ["resourceType"] = 42, ["id"] = "x", ["status"] = "final" });
+
+        // Act / Assert
+        Should.Throw<ArgumentException>(() => pipeline.Apply(resource)).Message.ShouldContain("42");
+    }
+
     [Theory]
     [InlineData(FaultKind.ImplausibleValue)]
     [InlineData(FaultKind.DroppedOptionalLink)]
