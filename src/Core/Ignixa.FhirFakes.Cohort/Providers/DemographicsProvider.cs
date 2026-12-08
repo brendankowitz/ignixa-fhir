@@ -48,12 +48,14 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
     private const double LanguageShare = 0.95;
 
     // The shared US Core weights: 2020 US Census race-alone and Hispanic or Latino shares.
-    private static readonly WeightedCodes Races = WeightedCodes.Of(UsCoreDemographics.RaceWeights);
-    private static readonly WeightedCodes Ethnicities = WeightedCodes.Of(UsCoreDemographics.EthnicityWeights);
+    private static readonly WeightedCodes Races = WeightedCodes.Of("race", CodeSystems.CdcRaceAndEthnicity, UsCoreDemographics.RaceWeights);
+    private static readonly WeightedCodes Ethnicities = WeightedCodes.Of("ethnicity", CodeSystems.CdcRaceAndEthnicity, UsCoreDemographics.EthnicityWeights);
 
     // Authored (illustrative): the American Community Survey's adult marital status (UsCoreDemographics.AdultMaritalStatusWeights)
     // tilted towards widowed for an older inpatient population.
     private static readonly WeightedCodes MaritalStatuses = WeightedCodes.Of(
+        "marital status",
+        CodeSystems.V3MaritalStatus,
         [
             new(UsCoreDemographics.Married, 0.48),
             new(UsCoreDemographics.NeverMarried, 0.29),
@@ -62,7 +64,7 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
             new(UsCoreDemographics.LegallySeparated, 0.02),
         ]);
 
-    private static readonly WeightedCodes Languages = WeightedCodes.Of(UsCoreDemographics.PreferredLanguageWeights);
+    private static readonly WeightedCodes Languages = WeightedCodes.Of("language", CodeSystems.Bcp47, UsCoreDemographics.PreferredLanguageWeights);
 
     public int ProviderId => ProviderIds.Demographics;
 
