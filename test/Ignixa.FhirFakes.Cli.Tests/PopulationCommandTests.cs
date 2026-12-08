@@ -122,4 +122,27 @@ public class PopulationCommandTests
         Environment.ExitCode.ShouldBe(0);
         Directory.GetFiles(tempDir.Path).ShouldNotBeEmpty();
     }
+
+    [Fact]
+    public async Task GivenNdjsonOutput_WhenGeneratingPopulation_ThenRecordsAreSeparatedByLineFeedOnly()
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory();
+        var command = PopulationCommand.Create(new R4CoreSchemaProvider(), "r4");
+
+        // Act
+        await command.Parse(["--out", tempDir.Path, "--count", "2", "--from", "TX", "--ndjson"]).InvokeAsync();
+
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        var files = Directory.GetFiles(tempDir.Path, "*.ndjson");
+        files.ShouldNotBeEmpty();
+        foreach (var file in files)
+        {
+            var bytes = await File.ReadAllBytesAsync(file);
+            bytes.AsSpan().IndexOf("\r\n"u8).ShouldBe(-1, file);
+            bytes[^1].ShouldBe((byte)'\n', file);
+        }
+    }
 }

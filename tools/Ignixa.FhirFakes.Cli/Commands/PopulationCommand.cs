@@ -211,12 +211,12 @@ internal static class PopulationCommand
             var filename = $"{fhirVersion}-population-{sanitizedState}-{resourceType}-{count}-{runLabel}.ndjson";
             var outputPath = Path.Combine(outFolder, filename);
 
-            // Write resources as newline-delimited JSON
+            // NDJSON separates records with a line feed on every platform, never the platform newline
             await using var writer = new StreamWriter(outputPath);
             foreach (var resource in resources)
             {
-                var json = resource.SerializeToString();
-                await writer.WriteLineAsync(json);
+                await writer.WriteAsync(resource.SerializeToString());
+                await writer.WriteAsync('\n');
                 totalResources++;
             }
 
