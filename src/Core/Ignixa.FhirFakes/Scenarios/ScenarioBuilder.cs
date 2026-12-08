@@ -59,6 +59,9 @@ public sealed class ScenarioBuilder
     private readonly SchemaBasedFhirResourceFaker _faker;
     private readonly ResourceRegistry _registry = new();
     private readonly FakeGenerationOptions _options;
+
+    // Captured at construction, like the ambient options: the enclosing catalog invocation's entropy scope, if any.
+    private readonly string? _invocationScope = AmbientGenerationOptions.CurrentScope;
     private string _scenarioName = "Unnamed Scenario";
     private string _description = string.Empty;
     private string? _tag;
@@ -1767,7 +1770,10 @@ public sealed class ScenarioBuilder
         // Configure faker with tag before executing states
         _faker.WithTag(_tag);
 
-        // Keyed under the scenario's name, so two different scenarios run with one seed get different ids.
+        // Keyed under the scenario's name, and under the catalog scenario's id when created during a ScenarioCatalog
+        // invocation: differently named scenarios under one seed get different ids, but unnamed builders outside a
+        // catalog invocation share one scope (and so share ids).
+        using (_invocationScope is null ? null : (IDisposable)context.Entropy.Enter(_invocationScope))
         using (context.Entropy.Enter("scenario:" + _scenarioName))
         {
             ScenarioStateRunner.Run(_states, context, _faker);

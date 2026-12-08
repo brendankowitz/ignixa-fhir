@@ -84,7 +84,9 @@ public static class ScenarioCatalog
     /// <summary>
     /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
     /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
-    /// explicit options uses this seed and clock.
+    /// explicit options uses this seed and clock, and every builder it creates keys its ids under
+    /// <see cref="DiscoveredScenario.Id"/>, so two scenarios never share ids under one seed even when their builders
+    /// are unnamed.
     /// </summary>
     /// <exception cref="ScenarioInvocationException">
     /// The scenario's factory method itself threw during invocation. The original exception is available
@@ -106,7 +108,7 @@ public static class ScenarioCatalog
         ScenarioContext context;
         try
         {
-            using var ambient = AmbientGenerationOptions.Use(options);
+            using var ambient = AmbientGenerationOptions.Use(options, "catalog:" + scenario.Id);
             context = (ScenarioContext)scenario.Method.Invoke(null, args)!;
         }
         catch (TargetInvocationException ex) when (ex.InnerException != null)

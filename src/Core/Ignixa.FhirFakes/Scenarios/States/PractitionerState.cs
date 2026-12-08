@@ -116,7 +116,7 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
         _builder.WithName(givenName, familyName);
 
         // Generate or use provided NPI
-        var npi = NpiNumber ?? GenerateNpi(IsOrganization, bogus.Random);
+        var npi = NpiNumber ?? NpiGenerator.Generate(IsOrganization, bogus.Random);
         _builder.WithNpi(npi);
 
         // Add specialty as qualification
@@ -222,98 +222,14 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
     /// </remarks>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
     public static string GenerateNpi(bool isOrganization = false) =>
-        GenerateNpi(isOrganization, new Randomizer(UnseededEntropy.NewSeed()));
+        NpiGenerator.Generate(isOrganization, new Randomizer(UnseededEntropy.NewSeed()));
 
     /// <summary>
-    /// Generates a valid NPI like <see cref="GenerateNpi(bool)"/>, drawing digits from <paramref name="random"/>.
-    /// </summary>
-    internal static string GenerateNpi(bool isOrganization, Randomizer random)
-    {
-
-        // First digit: 1 for individual (Type 1), 2 for organization (Type 2)
-        var prefix = isOrganization ? "2" : "1";
-
-        // Generate 8 random digits (positions 2-9)
-        var randomDigits = new char[8];
-        for (int i = 0; i < 8; i++)
-        {
-            randomDigits[i] = (char)('0' + random.Number(0, 9));
-        }
-
-        // Combine prefix and random digits to form first 9 digits
-        var nineDigits = prefix + new string(randomDigits);
-
-        // Calculate Luhn check digit
-        var checkDigit = CalculateLuhnCheckDigit(nineDigits);
-
-        return nineDigits + checkDigit;
-    }
-
-    /// <summary>
-    /// Validates whether an NPI has a valid Luhn check digit.
+    /// Validates an NPI: ten digits starting with 1 or 2, with a valid Luhn check digit.
     /// </summary>
     /// <param name="npi">The 10-digit NPI to validate.</param>
-    /// <returns>True if the NPI has a valid Luhn check digit; otherwise false.</returns>
-    public static bool ValidateNpi(string npi)
-    {
-        if (string.IsNullOrEmpty(npi) || npi.Length != 10)
-        {
-            return false;
-        }
-
-        if (!npi.All(char.IsDigit))
-        {
-            return false;
-        }
-
-        var nineDigits = npi[..9];
-        var expectedCheckDigit = CalculateLuhnCheckDigit(nineDigits);
-
-        return npi[9] == expectedCheckDigit;
-    }
-
-    /// <summary>
-    /// Calculates the Luhn check digit for NPI validation.
-    /// </summary>
-    /// <param name="nineDigits">The first 9 digits of the NPI.</param>
-    /// <returns>The calculated check digit character.</returns>
-    /// <remarks>
-    /// The NPI check digit is calculated using a modified Luhn algorithm:
-    /// 1. Prefix the 9-digit NPI with "80840" (CMS constant)
-    /// 2. Double every other digit starting from the rightmost position
-    /// 3. Sum all digits (if doubled digit > 9, sum the individual digits)
-    /// 4. Check digit = (10 - (sum mod 10)) mod 10
-    /// </remarks>
-    private static char CalculateLuhnCheckDigit(string nineDigits)
-    {
-        // Prepend the CMS constant "80840" to the 9 digits
-        var fullNumber = "80840" + nineDigits;
-
-        var sum = 0;
-        var alternate = true; // Start with doubling (from right, the check digit position)
-
-        // Process from right to left (but we're calculating for position 10, so start doubling)
-        for (int i = fullNumber.Length - 1; i >= 0; i--)
-        {
-            var digit = fullNumber[i] - '0';
-
-            if (alternate)
-            {
-                digit *= 2;
-                if (digit > 9)
-                {
-                    digit -= 9; // Same as summing digits: 12 -> 1+2=3 -> 12-9=3
-                }
-            }
-
-            sum += digit;
-            alternate = !alternate;
-        }
-
-        // Calculate check digit
-        var checkDigit = (10 - (sum % 10)) % 10;
-        return (char)('0' + checkDigit);
-    }
+    /// <returns>True if the NPI is valid; otherwise false.</returns>
+    public static bool ValidateNpi(string npi) => NpiGenerator.Validate(npi);
 
     /// <summary>
     /// Infers an appropriate name prefix based on specialty.

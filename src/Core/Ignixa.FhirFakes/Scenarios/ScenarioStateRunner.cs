@@ -3,8 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Globalization;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios.States;
 
 namespace Ignixa.FhirFakes.Scenarios;
@@ -27,14 +27,10 @@ internal static class ScenarioStateRunner
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
-        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var occurrences = new OccurrenceKeys();
         foreach (var state in states)
         {
-            var key = KeyOf(state);
-            occurrences.TryGetValue(key, out var occurrence);
-            occurrences[key] = occurrence + 1;
-
-            using var scope = context.Entropy.Enter(key + "#" + occurrence.ToString(CultureInfo.InvariantCulture));
+            using var scope = context.Entropy.Enter(occurrences.Next(KeyOf(state)));
             faker.Reseed(context.Entropy.NextSeed("faker"));
             state.Execute(context, faker);
         }

@@ -12,11 +12,13 @@ namespace Ignixa.FhirFakes.Generation;
 /// <summary>
 /// Keyed entropy for one generation run. Every seed and id is a pure function of
 /// (run seed, scope path, purpose, per-purpose counter), so a scope's draws never depend on how many draws
-/// other scopes made: inserting or changing one scenario state leaves the other states' values unchanged.
+/// other scopes made: inserting or changing one scenario state leaves the other states' random draws and ids
+/// unchanged. Values derived from shared context, such as <c>CurrentTime</c>, can still change.
 /// </summary>
 /// <remarks>
 /// Not thread-safe; a run is generated on one thread. Scopes nest (for example a sub-scenario inside a state) and
-/// must be disposed in reverse order of entry.
+/// must be disposed in reverse order of entry. Segments are escaped before they join the path, so a segment
+/// containing <c>/</c> never aliases a nested scope.
 /// </remarks>
 internal sealed class GenerationEntropy
 {
@@ -45,7 +47,7 @@ internal sealed class GenerationEntropy
     public Scope Enter(string segment)
     {
         ArgumentException.ThrowIfNullOrEmpty(segment);
-        _path.Add(segment);
+        _path.Add(Escape(segment));
         return new Scope(this, _path.Count - 1);
     }
 
@@ -76,10 +78,26 @@ internal sealed class GenerationEntropy
     public static Faker CreateFaker(int seed, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
+        return CreateFaker(seed, () => clock);
+    }
+
+    /// <summary>
+    /// Creates a Bogus <see cref="Faker"/> seeded with <paramref name="seed"/> whose relative date helpers read the
+    /// clock returned by <paramref name="clock"/> at each call, for owners whose clock can be replaced later.
+    /// </summary>
+    public static Faker CreateFaker(int seed, Func<TimeProvider> clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
         var faker = new Faker { Random = new Randomizer(seed) };
-        faker.Date.LocalSystemClock = () => clock.GetUtcNow().UtcDateTime;
+        faker.Date.LocalSystemClock = () => clock().GetUtcNow().UtcDateTime;
         return faker;
     }
+
+    // '\' and '/' are escaped so the joined path is unambiguous: "a/b" as one segment differs from "a" then "b".
+    private static string Escape(string segment) =>
+        segment.Contains('\\', StringComparison.Ordinal) || segment.Contains('/', StringComparison.Ordinal)
+            ? segment.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("/", "\\/", StringComparison.Ordinal)
+            : segment;
 
     private string NextKey(string kind, string purpose)
     {

@@ -93,6 +93,26 @@ public class DailyAppointmentScheduleScenarioTests
         }
     }
 
+    [Fact]
+    public void GivenManyAppointments_WhenInvoked_ThenEveryPatientAndEncounterIdIsDistinct()
+    {
+        // Arrange: per-appointment 32-bit seeds collided for this seed, giving two appointments one patient
+        var schemaProvider = new R4CoreSchemaProvider();
+        var scenario = WorkflowScenarioCatalog.Find("DailyAppointmentSchedule")!;
+
+        // Act
+        var result = WorkflowScenarioCatalog.Invoke(
+            scenario, schemaProvider, new WorkflowScenarioOptions { Seed = 2197970 },
+            new Dictionary<string, object?> { ["practitionerCount"] = 1, ["appointmentCount"] = 48 });
+
+        // Assert
+        IdsOf(result, "Patient").Distinct().Count().ShouldBe(48);
+        IdsOf(result, "Encounter").Distinct().Count().ShouldBe(48);
+    }
+
+    private static List<string> IdsOf(WorkflowScenarioResult result, string resourceType) =>
+        result.Graph.AllResources.Where(r => r.ResourceType == resourceType).Select(r => r.Id).ToList();
+
     private static bool HasQualifiedTestIsolationTag(JsonNode? tagElement, string tag) =>
         tagElement is not null &&
         tagElement["system"] is { } system &&

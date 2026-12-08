@@ -291,9 +291,7 @@ internal sealed class CompositeState : ScenarioState
 
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
-        foreach (var state in States)
-        {
-            state.Execute(context, faker);
-        }
+        // Each child gets its own entropy scope, so inserting a child never shifts a sibling's draws or ids.
+        ScenarioStateRunner.Run(States, context, faker);
     }
 }

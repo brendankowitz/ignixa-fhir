@@ -6,6 +6,7 @@
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Scenarios.Predefined;
 using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Serialization.TestSupport;
@@ -74,6 +75,60 @@ public class ScenarioIsolationTests
             .ToList();
         changed.ShouldBe(["Observation"]);
     }
+
+    [Fact]
+    public void GivenEncounterOfAnotherTypeInsertedBefore_WhenBuilding_ThenExistingEncounterKeepsItsId()
+    {
+        // Act
+        var original = new ScenarioBuilder(_schemaProvider, seed: 5)
+            .WithPatient(p => p.WithAge(40))
+            .AddWellnessVisit()
+            .Build();
+        var edited = new ScenarioBuilder(_schemaProvider, seed: 5)
+            .WithPatient(p => p.WithAge(40))
+            .AddEmergencyVisit()
+            .AddWellnessVisit()
+            .Build();
+
+        // Assert
+        var wellnessCode = FhirCode.EncounterTypes.Wellness.Code;
+        var originalWellness = original.Encounters.Single(e => EncounterTypeCode(e) == wellnessCode);
+        var editedWellness = edited.Encounters.Single(e => EncounterTypeCode(e) == wellnessCode);
+        var emergency = edited.Encounters.Single(e => EncounterTypeCode(e) == FhirCode.EncounterTypes.Emergency.Code);
+        editedWellness.Id.ShouldBe(originalWellness.Id);
+        emergency.Id.ShouldNotBe(originalWellness.Id);
+    }
+
+    [Fact]
+    public void GivenCompositeChildOfAnotherCodeInserted_WhenBuilding_ThenSiblingKeepsItsId()
+    {
+        // Act
+        var original = BuildWithComposite(new CompositeState { States = [Onset(FhirCode.Conditions.Hypertension)] });
+        var edited = BuildWithComposite(new CompositeState
+        {
+            States = [Onset(FhirCode.Conditions.Asthma), Onset(FhirCode.Conditions.Hypertension)],
+        });
+
+        // Assert
+        var hypertension = FhirCode.Conditions.Hypertension.Code;
+        edited.Conditions.Single(c => ConditionCode(c) == hypertension).Id
+            .ShouldBe(original.Conditions.Single(c => ConditionCode(c) == hypertension).Id);
+    }
+
+    private ScenarioContext BuildWithComposite(CompositeState composite) =>
+        new ScenarioBuilder(_schemaProvider, seed: 13)
+            .WithPatient(p => p.WithAge(50))
+            .AddWellnessVisit()
+            .AddProbabilisticBranch(1.0, composite, new DelayState { Exact = TimeSpan.Zero })
+            .Build();
+
+    private static ConditionOnsetState Onset(FhirCode code) => new() { Code = code };
+
+    private static string? EncounterTypeCode(ResourceJsonNode encounter) =>
+        encounter.MutableNode()["type"]?[0]?["coding"]?[0]?["code"]?.GetValue<string>();
+
+    private static string? ConditionCode(ResourceJsonNode condition) =>
+        condition.MutableNode()["code"]?["coding"]?[0]?["code"]?.GetValue<string>();
 
     private ScenarioContext Build(bool insertExtraState)
     {

@@ -70,15 +70,17 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
         Generate(state, populationSize, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default);
 
     /// <summary>
-    /// Generates a reproducible population: patient <c>i</c> depends only on (<paramref name="state"/>,
-    /// <paramref name="seed"/>, <c>i</c>), so the same seed always yields the same patients and a larger population
-    /// extends a smaller one.
+    /// Generates a reproducible population with <paramref name="seed"/> and the clock of an enclosing
+    /// <see cref="ScenarioCatalog.Invoke(DiscoveredScenario, IFhirSchemaProvider, FakeGenerationOptions, IReadOnlyDictionary{string, object?}?)"/>
+    /// (else <see cref="FakeClock.Reference"/>): patient <c>i</c> depends only on (<paramref name="state"/>,
+    /// <paramref name="seed"/>, clock, <c>i</c>), so the same seed and clock always yield the same patients and a
+    /// larger population extends a smaller one.
     /// </summary>
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate</param>
     /// <param name="seed">The run seed.</param>
     public IEnumerable<ScenarioContext> Generate(string state, int populationSize, int seed) =>
-        Generate(state, populationSize, FakeGenerationOptions.Default with { Seed = seed });
+        Generate(state, populationSize, (AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default) with { Seed = seed });
 
     /// <summary>
     /// Generates a reproducible population with the seed and clock in <paramref name="options"/>: patient <c>i</c>

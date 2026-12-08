@@ -13,28 +13,40 @@ namespace Ignixa.FhirFakes.Generation;
 /// </summary>
 internal static class AmbientGenerationOptions
 {
-    private static readonly AsyncLocal<FakeGenerationOptions?> CurrentValue = new();
+    private static readonly AsyncLocal<Ambient?> CurrentValue = new();
 
     /// <summary>
     /// The options in effect for the current invocation, or <see langword="null"/> outside one.
     /// </summary>
-    public static FakeGenerationOptions? Current => CurrentValue.Value;
+    public static FakeGenerationOptions? Current => CurrentValue.Value?.Options;
 
     /// <summary>
-    /// Applies <paramref name="options"/> until the returned scope is disposed.
+    /// The entropy scope segment of the current invocation (for example <c>catalog:DiabeticPatient</c>), which every
+    /// <see cref="Scenarios.ScenarioBuilder"/> created during it enters around its own scope, or <see langword="null"/>.
     /// </summary>
-    public static Scope Use(FakeGenerationOptions options)
+    public static string? CurrentScope => CurrentValue.Value?.ScopeSegment;
+
+    /// <summary>
+    /// Applies <paramref name="options"/> and, when given, <paramref name="scopeSegment"/> until the returned scope is
+    /// disposed.
+    /// </summary>
+    public static Scope Use(FakeGenerationOptions options, string? scopeSegment = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         var previous = CurrentValue.Value;
-        CurrentValue.Value = options;
+        CurrentValue.Value = new Ambient(options, scopeSegment);
         return new Scope(previous);
     }
 
     /// <summary>
+    /// The options and scope segment of one invocation.
+    /// </summary>
+    internal sealed record Ambient(FakeGenerationOptions Options, string? ScopeSegment);
+
+    /// <summary>
     /// Restores the options that were in effect before <see cref="Use"/>.
     /// </summary>
-    internal readonly struct Scope(FakeGenerationOptions? previous) : IDisposable
+    internal readonly struct Scope(Ambient? previous) : IDisposable
     {
         public void Dispose() => CurrentValue.Value = previous;
     }

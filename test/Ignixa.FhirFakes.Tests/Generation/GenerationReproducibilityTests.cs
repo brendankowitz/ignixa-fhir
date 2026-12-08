@@ -4,11 +4,13 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Lifecycle;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.Codes;
+using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.FhirFakes.Workflow;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -328,6 +330,64 @@ public class GenerationReproducibilityTests
 
         // Assert
         LastUpdated(resource).ShouldBe(instant.UtcDateTime.ToString("o"));
+    }
+
+    [Fact]
+    public void GivenFactoryThatSamplesDemographics_WhenBuildingTwiceWithSameSeedAndClock_ThenPatientIsByteIdentical()
+    {
+        // Arrange: FromSeattle samples age, gender and zip code inside the factory, before the state could seed it
+        ScenarioContext Build() => new ScenarioBuilder(_schemaProvider, seed: 17)
+            .AddState(new PatientBuilderState(builder => builder, schema => PatientBuilderFactory.Create(schema).FromSeattle().WithName()))
+            .Build();
+
+        // Act
+        var first = Build();
+        var second = Build();
+
+        // Assert
+        first.Patient!.MutableNode().ToJsonString().ShouldBe(second.Patient!.MutableNode().ToJsonString());
+    }
+
+    [Fact]
+    public void GivenEnclosingInvocationClock_WhenGeneratingPopulationWithSeedOnly_ThenTheClockIsInherited()
+    {
+        // Arrange
+        var clock = FakeClock.At(new DateTimeOffset(2040, 3, 1, 0, 0, 0, TimeSpan.Zero));
+        var generator = new PopulationGenerator(_schemaProvider);
+        var expected = generator.Generate("Texas", 1, new FakeGenerationOptions { Seed = 6, Clock = clock }).Single();
+
+        // Act
+        ScenarioContext actual;
+        using (AmbientGenerationOptions.Use(new FakeGenerationOptions { Seed = 99, Clock = clock }))
+        {
+            actual = generator.Generate("Texas", 1, seed: 6).Single();
+        }
+
+        // Assert
+        Serialize(actual.AllResources).ShouldBe(Serialize(expected.AllResources));
+    }
+
+    [Fact]
+    public void GivenUnnamedHospital_WhenBuildingWithDifferentSeeds_ThenHospitalNamesVary()
+    {
+        // Act
+        var names = Enumerable.Range(1, 12)
+            .Select(seed => new ScenarioBuilder(_schemaProvider, seed).WithPatient(age: 40).AddHospital().Build())
+            .Select(context => context.CurrentOrganization!.MutableNode()["name"]!.GetValue<string>())
+            .ToList();
+
+        // Assert
+        names.Distinct().Count().ShouldBeGreaterThan(1);
+    }
+
+    [Fact]
+    public void GivenNamedHospital_WhenBuilding_ThenTheGivenNameIsUsed()
+    {
+        // Act
+        var context = new ScenarioBuilder(_schemaProvider, seed: 3).WithPatient(age: 40).AddHospital("Lakeside Hospital").Build();
+
+        // Assert
+        context.CurrentOrganization!.MutableNode()["name"]!.GetValue<string>().ShouldBe("Lakeside Hospital");
     }
 
     private ScenarioContext BuildCustomScenario(ScenarioBuilder builder) =>

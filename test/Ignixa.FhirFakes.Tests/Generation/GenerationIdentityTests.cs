@@ -130,6 +130,58 @@ public class GenerationIdentityTests
         builder.Age.ShouldBe(30);
     }
 
+    [Fact]
+    public void GivenFlatSegmentContainingSlash_WhenDerivingIds_ThenItDoesNotAliasTheNestedScope()
+    {
+        // Arrange
+        var options = new Ignixa.FhirFakes.Generation.FakeGenerationOptions { Seed = 4 };
+        var flat = new Ignixa.FhirFakes.Generation.GenerationEntropy(options);
+        var nested = new Ignixa.FhirFakes.Generation.GenerationEntropy(options);
+
+        // Act
+        string flatId;
+        using (flat.Enter("outer#0/id:child"))
+        {
+            flatId = flat.NextId("Patient");
+        }
+
+        string nestedId;
+        using (nested.Enter("outer#0"))
+        using (nested.Enter("id:child"))
+        {
+            nestedId = nested.NextId("Patient");
+        }
+
+        // Assert
+        flatId.ShouldNotBe(nestedId);
+    }
+
+    [Fact]
+    public void GivenTwoCatalogScenariosWithUnnamedBuilders_WhenInvokedWithOneSeed_ThenIdsDiffer()
+    {
+        // Arrange
+        ScenarioCatalog.RegisterAssembly(typeof(GenerationIdentityTests).Assembly);
+
+        // Act
+        ScenarioContext first = ScenarioCatalog.Invoke(ScenarioCatalog.Find("UnnamedTestScenarioA")!, Schema);
+        ScenarioContext second = ScenarioCatalog.Invoke(ScenarioCatalog.Find("UnnamedTestScenarioB")!, Schema);
+
+        // Assert
+        PatientId(first).ShouldNotBe(PatientId(second));
+        first.CurrentEncounter!.Id.ShouldNotBe(second.CurrentEncounter!.Id);
+    }
+
+    [Fact]
+    public void GivenConfigureReturnsAnotherBuilder_WhenScenarioBuilt_ThenThrowsInvalidOperation()
+    {
+        // Arrange
+        var builder = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(_ => PatientBuilderFactory.Create(Schema), schema => PatientBuilderFactory.Create(schema)));
+
+        // Act & Assert
+        Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("configure");
+    }
+
     private static string InvokeUnder(CultureInfo culture, string scenario)
     {
         CultureInfo previous = CultureInfo.CurrentCulture;

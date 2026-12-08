@@ -157,6 +157,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder(IFhirSchemaProvider schemaProvider)
         : base(schemaProvider)
     {
+        SeedFromPendingScope();
     }
 
     /// <summary>
@@ -173,6 +174,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
         _demographics = demographics;
         _nameGenerator = nameGenerator;
+        SeedFromPendingScope();
     }
 
     /// <summary>
@@ -197,6 +199,15 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// Gets whether <see cref="WithSeed"/> has been applied.
     /// </summary>
     internal bool IsSeeded => _baseSeed.HasValue;
+
+    // A builder created inside a seeded generation (see PendingPatientSeed) is seeded before any configuration draws.
+    private void SeedFromPendingScope()
+    {
+        if (PendingPatientSeed.TryTake(out var seed))
+        {
+            WithSeed(seed);
+        }
+    }
 
     /// <summary>
     /// The mutation manifest from the most recent <see cref="Build"/> call that had edge cases enabled.

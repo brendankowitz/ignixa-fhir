@@ -447,17 +447,16 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
             context.SetAttribute("age", age);
 
             // Execute all applicable events for this age (in order added), each in its own entropy scope keyed by
-            // age, event name and occurrence so adding an event does not change the others' output
-            var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+            // age, event name and occurrence, so adding an event does not change the others' random draws and ids
+            // (values derived from shared context, such as CurrentTime, can still change)
+            var occurrences = new OccurrenceKeys();
             foreach (var evt in _events)
             {
-                occurrences.TryGetValue(evt.Name, out var occurrence);
-                occurrences[evt.Name] = occurrence + 1;
-
+                var eventKey = occurrences.Next(evt.Name);
                 if (evt.IsApplicable(age))
                 {
                     using var scope = context.Entropy.Enter(
-                        string.Create(CultureInfo.InvariantCulture, $"age-{age}/{evt.Name}#{occurrence}"));
+                        string.Create(CultureInfo.InvariantCulture, $"age-{age}/{eventKey}"));
                     evt.Execute(context, _schemaProvider);
                 }
             }

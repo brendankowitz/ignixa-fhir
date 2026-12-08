@@ -64,11 +64,10 @@ public static class DailyAppointmentScheduleScenario
         var appointmentSubjects = new List<(ResourceJsonNode Patient, ResourceJsonNode Encounter)>(appointmentCount);
         for (var i = 0; i < appointmentCount; i++)
         {
-            var patientScenario = new ScenarioBuilder(
-                schemaProvider,
-                new FakeGenerationOptions { Seed = GenerationEntropy.DeriveSeed(seed, string.Create(CultureInfo.InvariantCulture, $"appointment-patient/{i}")), Clock = options.Clock });
-
-            var context = patientScenario
+            // Every appointment shares the run seed and is told apart by its scenario name, which keys its entropy
+            // scope: ids hash the full scope path, whereas a per-appointment 32-bit seed could collide.
+            var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = options.Clock })
+                .WithName(string.Create(CultureInfo.InvariantCulture, $"appointment-patient/{i}"))
                 .WithTag(options.Tag)
                 .WithPatient(_ => { })
                 .AddState(EncounterState.Ambulatory("Scheduled visit"))

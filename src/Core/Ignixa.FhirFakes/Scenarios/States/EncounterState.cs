@@ -12,12 +12,14 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates an Encounter resource.
 /// Encounters represent clinical visits and provide context for other resources.
 /// </summary>
-public sealed class EncounterState : ScenarioState
+public sealed class EncounterState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the encounter type code.
     /// </summary>
     public FhirCode EncounterType { get; init; } = FhirCode.EncounterTypes.Ambulatory;
+
+    FhirCode ICodedScenarioState.Code => EncounterType;
 
     /// <summary>
     /// Gets or sets the encounter status.

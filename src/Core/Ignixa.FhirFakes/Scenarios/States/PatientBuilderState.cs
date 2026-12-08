@@ -29,8 +29,10 @@ public sealed class PatientBuilderState : ScenarioState
     /// <summary>
     /// Creates a new PatientBuilderState with the specified configuration.
     /// </summary>
-    /// <param name="configure">Configuration action for the PatientBuilder.</param>
-    /// <param name="builderFactory">Factory function to create the PatientBuilder instance.</param>
+    /// <param name="configure">Configuration for the PatientBuilder; it must configure the given builder in place and
+    /// return it.</param>
+    /// <param name="builderFactory">Factory function to create the PatientBuilder instance. Builders it constructs
+    /// without a seed are seeded from the scenario, so they are reproducible.</param>
     public PatientBuilderState(
         Func<PatientBuilder, PatientBuilder> configure,
         Func<IFhirSchemaProvider, PatientBuilder> builderFactory)
@@ -46,14 +48,21 @@ public sealed class PatientBuilderState : ScenarioState
     /// <summary>
     /// Creates the Patient resource using PatientBuilder and initializes the scenario context.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The configure function returned a different builder than it was given.</exception>
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
-        // Create and configure the PatientBuilder. An unseeded builder is seeded from this state's keyed stream
-        // (before configuration, which may already draw demographics) so the patient is reproducible.
-        var builder = _builderFactory(faker.SchemaProvider);
+        // Create and configure the PatientBuilder. Builders the factory constructs are seeded from this state's keyed
+        // stream at construction, so demographics the factory already samples (for example FromSeattle) are
+        // reproducible; a builder created outside the factory call is seeded here, before configuration draws.
+        PatientBuilder builder;
+        using (PendingPatientSeed.Use(() => context.Entropy.NextSeed("patient")))
+        {
+            builder = _builderFactory(faker.SchemaProvider);
+        }
+
         if (!builder.IsSeeded)
         {
             builder.WithSeed(context.Entropy.NextSeed("patient"));
@@ -68,7 +77,13 @@ public sealed class PatientBuilderState : ScenarioState
         {
             builder.WithId(patientId);
         }
-        builder = _configure(builder);
+
+        if (!ReferenceEquals(_configure(builder), builder))
+        {
+            throw new InvalidOperationException(
+                "The PatientBuilderState configure function returned a different PatientBuilder than the one it was given. " +
+                "Configure the given builder in place and return it: a new builder would lose the scenario's seed, clock and patient id.");
+        }
 
         // Apply the scenario's tag to the patient if set
         if (faker.Tag != null)
