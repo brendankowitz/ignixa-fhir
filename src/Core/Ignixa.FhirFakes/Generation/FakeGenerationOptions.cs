@@ -6,7 +6,8 @@
 namespace Ignixa.FhirFakes.Generation;
 
 /// <summary>
-/// Inputs that fully determine a generation run: the same options and the same Ignixa.FhirFakes and Bogus versions
+/// The run-level inputs of a generation run. With a fixed <see cref="Clock"/> (the default), the same options, the same
+/// generator configuration (scenarios, generators and their settings) and the same Ignixa.FhirFakes and Bogus versions
 /// produce byte-identical output, including ids and timestamps.
 /// </summary>
 public sealed record FakeGenerationOptions
