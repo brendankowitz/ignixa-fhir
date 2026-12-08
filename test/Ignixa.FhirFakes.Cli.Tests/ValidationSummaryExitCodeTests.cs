@@ -57,67 +57,29 @@ public class ValidationSummaryExitCodeTests
     public async Task GivenValidScenario_WhenRunningScenarioCommandWithValidate_ThenExitsSuccessfully()
     {
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory();
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = ScenarioCommand.Create(schemaProvider, "r4");
+        var args = new[] { "DiabeticPatient", "--out", tempDir.Path, "--validate" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = ScenarioCommand.Create(schemaProvider, "r4");
-            var args = new[] { "DiabeticPatient", "--out", tempDir, "--validate" };
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            Environment.ExitCode.ShouldBe(0);
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        Environment.ExitCode.ShouldBe(0);
     }
 
     [Fact]
     public async Task GivenValidWorkflowScenario_WhenRunningWorkflowCommandWithValidate_ThenExitsSuccessfully()
     {
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory();
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = WorkflowCommand.Create(schemaProvider, "r4");
+        var args = new[] { "DailyAppointmentSchedule", "--out", tempDir.Path, "--validate" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = WorkflowCommand.Create(schemaProvider, "r4");
-            var args = new[] { "DailyAppointmentSchedule", "--out", tempDir, "--validate" };
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            Environment.ExitCode.ShouldBe(0);
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
-    }
-
-    private static string CreateTempDirectory()
-    {
-        var tempDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        return tempDir;
-    }
-
-    private static void CleanupTempDirectory(string path)
-    {
-        try
-        {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
-        }
-        catch
-        {
-            // Ignore cleanup errors
-        }
+        Environment.ExitCode.ShouldBe(0);
     }
 }

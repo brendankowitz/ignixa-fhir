@@ -133,8 +133,8 @@ public class ReproducibleGenerationCommandTests
         // Assert
         AssertSucceeded(heartRate);
         AssertSucceeded(bodyHeight);
-        var heartRateId = JsonNode.Parse(heartRate.Files.Values.Single())!["id"]!.GetValue<string>();
-        var bodyHeightId = JsonNode.Parse(bodyHeight.Files.Values.Single())!["id"]!.GetValue<string>();
+        var heartRateId = ParseJson(heartRate.Files.Values.Single())["id"]!.GetValue<string>();
+        var bodyHeightId = ParseJson(bodyHeight.Files.Values.Single())["id"]!.GetValue<string>();
         heartRateId.ShouldNotBe(bodyHeightId);
     }
 
@@ -143,51 +143,37 @@ public class ReproducibleGenerationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
-        Directory.CreateDirectory(outDir);
-        try
-        {
-            // Act
-            int withEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
-                .Parse(["Patient", "--seed", "7", "--edge-cases", "--out", outDir]).InvokeAsync();
-            int manifestsBefore = Directory.GetFiles(outDir, "*.manifest.json").Length;
-            int withoutEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
-                .Parse(["Patient", "--seed", "7", "--out", outDir]).InvokeAsync();
+        using var outDir = new TempDirectory();
 
-            // Assert
-            withEdgeCases.ShouldBe(0);
-            withoutEdgeCases.ShouldBe(0);
-            Environment.ExitCode.ShouldBe(0);
-            manifestsBefore.ShouldBe(1);
-            Directory.GetFiles(outDir, "*.manifest.json").ShouldBeEmpty();
-            Directory.GetFiles(outDir, "*.json").Length.ShouldBe(1);
-        }
-        finally
-        {
-            Directory.Delete(outDir, recursive: true);
-        }
+        // Act
+        int withEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
+            .Parse(["Patient", "--seed", "7", "--edge-cases", "--out", outDir.Path]).InvokeAsync();
+        int manifestsBefore = Directory.GetFiles(outDir.Path, "*.manifest.json").Length;
+        int withoutEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
+            .Parse(["Patient", "--seed", "7", "--out", outDir.Path]).InvokeAsync();
+
+        // Assert
+        withEdgeCases.ShouldBe(0);
+        withoutEdgeCases.ShouldBe(0);
+        Environment.ExitCode.ShouldBe(0);
+        manifestsBefore.ShouldBe(1);
+        Directory.GetFiles(outDir.Path, "*.manifest.json").ShouldBeEmpty();
+        Directory.GetFiles(outDir.Path, "*.json").Length.ShouldBe(1);
     }
 
     [Fact]
     public async Task GivenOnlyAnEarlierManifest_WhenWritingUnseededOutput_ThenFailsAndKeepsTheManifest()
     {
         // Arrange
-        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
-        Directory.CreateDirectory(outDir);
-        var resourcePath = Path.Combine(outDir, "r4-patient-x.json");
-        var manifestPath = Path.Combine(outDir, "r4-patient-x.manifest.json");
+        using var outDir = new TempDirectory();
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
         await File.WriteAllTextAsync(manifestPath, "earlier");
-        try
-        {
-            // Act and Assert
-            await Should.ThrowAsync<IOException>(() => ResourceCommand.WriteOutputAsync(resourcePath, "{}", replaceExisting: false, CancellationToken.None));
-            File.Exists(resourcePath).ShouldBeFalse();
-            (await File.ReadAllTextAsync(manifestPath)).ShouldBe("earlier");
-        }
-        finally
-        {
-            Directory.Delete(outDir, recursive: true);
-        }
+
+        // Act and Assert
+        await Should.ThrowAsync<IOException>(() => ResourceCommand.WriteOutputAsync(resourcePath, "{}", replaceExisting: false, CancellationToken.None));
+        File.Exists(resourcePath).ShouldBeFalse();
+        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("earlier");
     }
 
     [Fact]
@@ -244,7 +230,7 @@ public class ReproducibleGenerationCommandTests
 
         // Assert
         result.ExitCode.ShouldBe(0);
-        var bundle = JsonNode.Parse(result.Files.Values.Single())!;
+        var bundle = ParseJson(result.Files.Values.Single());
         var lastUpdated = bundle["entry"]!.AsArray()
             .Select(entry => entry!["resource"]!["meta"]!["lastUpdated"]!.GetValue<string>())
             .Distinct()
@@ -298,21 +284,15 @@ public class ReproducibleGenerationCommandTests
     private static async Task<RunResult> RunAsync(System.CommandLine.Command command, params string[] args)
     {
         Environment.ExitCode = 0;
-        var outDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
-        Directory.CreateDirectory(outDir);
-        try
-        {
-            int returned = await command.Parse([.. args, "--out", outDir]).InvokeAsync();
-            var files = new SortedDictionary<string, string>(
-                Directory.GetFiles(outDir).ToDictionary(file => Path.GetFileName(file), File.ReadAllText),
-                StringComparer.Ordinal);
-            return new RunResult(returned != 0 ? returned : Environment.ExitCode, files);
-        }
-        finally
-        {
-            Directory.Delete(outDir, recursive: true);
-        }
+        using var outDir = new TempDirectory();
+        int returned = await command.Parse([.. args, "--out", outDir.Path]).InvokeAsync();
+        var files = new SortedDictionary<string, string>(
+            Directory.GetFiles(outDir.Path).ToDictionary(file => Path.GetFileName(file), file => Convert.ToHexString(File.ReadAllBytes(file))),
+            StringComparer.Ordinal);
+        return new RunResult(returned != 0 ? returned : Environment.ExitCode, files);
     }
+
+    private static JsonNode ParseJson(string fileBytesHex) => JsonNode.Parse(Convert.FromHexString(fileBytesHex))!;
 
     private static void AssertSucceeded(RunResult result)
     {
@@ -320,5 +300,9 @@ public class ReproducibleGenerationCommandTests
         result.Files.ShouldNotBeEmpty();
     }
 
+    /// <summary>
+    /// The outcome of one command run. <see cref="Files"/> maps each output file name to the hex of its raw bytes, so
+    /// comparing two runs compares bytes, including any BOM or line-ending difference.
+    /// </summary>
     private sealed record RunResult(int ExitCode, SortedDictionary<string, string> Files);
 }
