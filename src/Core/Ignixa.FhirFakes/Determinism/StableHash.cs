@@ -89,7 +89,8 @@ public static class StableHash
 
     /// <summary>
     /// Hashes the UTF-8 encoding of <paramref name="utf16"/> to 128 bits without allocating: short
-    /// strings encode on the stack, longer ones into a pooled buffer.
+    /// strings encode on the stack, longer ones into a pooled buffer. Lone surrogates encode as
+    /// U+FFFD, as <see cref="Encoding.UTF8"/> does.
     /// </summary>
     public static UInt128 Hash128(string utf16, ulong seed)
     {

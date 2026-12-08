@@ -18,8 +18,10 @@ namespace Ignixa.FhirFakes.EdgeCases;
 public sealed record MutationRecord(string Category, string Path, string? Before, string? After, string Description)
 {
     /// <summary>
-    /// The data-quality fault this mutation injected, when <see cref="DataQualityPipeline"/> produced it; null for
-    /// edge-case strategies. Not part of <see cref="MutationManifest.ToJson"/>, whose <see cref="Category"/> already names it.
+    /// The data-quality fault this mutation injected. Only <see cref="DataQualityPipeline"/> and the cohort engine
+    /// (<c>Ignixa.FhirFakes.Cohort</c>) set it, and when they do <see cref="Category"/> is <c>data-quality.&lt;fault&gt;</c>
+    /// (such as <c>data-quality.unitVariant</c>); null for edge-case strategies. Not part of
+    /// <see cref="MutationManifest.ToJson"/>, whose <see cref="Category"/> already names it.
     /// </summary>
     public FaultKind? Fault { get; init; }
 }

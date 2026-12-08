@@ -35,7 +35,8 @@ public static class KeyedRandom
     }
 
     /// <summary>
-    /// Returns a uniform double in [0, 1) from the top 53 bits of <see cref="NextUInt64"/>.
+    /// Returns a uniform double in [0, 1) from the top 53 bits of <see cref="NextUInt64"/>. It can be exactly 0, which
+    /// <see cref="DeterministicMath.NormalQuantile"/> rejects, so callers feeding it there clamp the draw first.
     /// </summary>
     public static double Uniform(in DrawKey key) => (NextUInt64(key) >> 11) * TwoToMinus53;
 }
