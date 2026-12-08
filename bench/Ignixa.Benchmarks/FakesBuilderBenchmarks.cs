@@ -4,10 +4,12 @@ using BenchmarkDotNet.Attributes;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Scenarios.Codes;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
+using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
 
 namespace Ignixa.Benchmarks;
 
@@ -28,13 +30,13 @@ public class FakesBuilderBenchmarks
     private const int PatientCount = 100;
     private const int ScenarioCount = 10;
 
-    private static readonly (string Code, string Display, string Unit, double Low)[] Items =
+    private static readonly (FhirCode Code, string Unit, double Low)[] Items =
     [
-        ("8867-4", "Heart rate", "/min", 55),
-        ("9279-1", "Respiratory rate", "/min", 10),
-        ("8310-5", "Body temperature", "Cel", 36.1),
-        ("2708-6", "Oxygen saturation in Arterial blood", "%", 90),
-        ("8480-6", "Systolic blood pressure", "mm[Hg]", 95),
+        (VitalSigns.HeartRate, "/min", 55),
+        (VitalSigns.RespiratoryRate, "/min", 10),
+        (VitalSigns.BodyTemperature, "Cel", 36.1),
+        (VitalSigns.OxygenSaturation, "%", 90),
+        (VitalSigns.BloodPressureSystolic, "mm[Hg]", 95),
     ];
 
     private readonly IFhirSchemaProvider _schema = new R4CoreSchemaProvider();
@@ -59,7 +61,7 @@ public class FakesBuilderBenchmarks
                 .WithId($"chart-{i}")
                 .WithStatus("final")
                 .WithCategory("vital-signs", "http://terminology.hl7.org/CodeSystem/observation-category", "Vital Signs")
-                .WithCode(item.Code, "http://loinc.org", item.Display)
+                .WithCode(item.Code.Code, item.Code.System, item.Code.Display)
                 .WithSubject("patient-1")
                 .WithEffectiveDateTime(new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMinutes(i * 15).ToString("o", CultureInfo.InvariantCulture))
                 .WithQuantityValue((decimal)(item.Low + (i % 37 * 0.7)), item.Unit, "http://unitsofmeasure.org")
