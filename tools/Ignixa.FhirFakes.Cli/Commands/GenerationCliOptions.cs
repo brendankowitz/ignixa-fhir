@@ -11,8 +11,9 @@ using Ignixa.FhirFakes.Generation;
 namespace Ignixa.FhirFakes.Cli.Commands;
 
 /// <summary>
-/// The <c>--seed</c> and <c>--reference-time</c> options shared by the generating commands. Output is a pure function
-/// of the seed, the reference time and the command's other arguments.
+/// The <c>--seed</c> and <c>--reference-time</c> options shared by the generating commands. For <c>scenario</c>,
+/// <c>population</c> and <c>workflow</c>, output is a pure function of the seed, the reference time and the command's
+/// other arguments; <c>resource</c> draws a fresh seed when <c>--seed</c> is omitted.
 /// </summary>
 internal static partial class GenerationCliOptions
 {

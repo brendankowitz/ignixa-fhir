@@ -163,6 +163,7 @@ internal static class ResourceCommand
         return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Lowercase used for filename normalization, matching existing CLI conventions")]
     private static async Task HandleResourceCommand(
         IFhirSchemaProvider schemaProvider,
         string fhirVersion,
@@ -190,8 +191,13 @@ internal static class ResourceCommand
 
             if (density != GenerationDensity.Minimal)
             {
-                await HandleGenericDensity(schemaProvider, fhirVersion, resourceType, outFolder, validate,
-                    edgeCasesEnabled, selectors, seed, replaceExisting, includeInvalid, density, theme, clock, cancellationToken);
+                var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Density = density, Theme = theme };
+                var resource = faker.Generate(resourceType);
+                await WriteResourceAsync(
+                    resource,
+                    resourceType,
+                    $"{resourceType} ({density})",
+                    $"{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}");
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
@@ -212,21 +218,7 @@ internal static class ResourceCommand
                         builder.WithCity(from);
                 }
 
-                var patient = builder.Build();
-                var manifest = ApplyEdgeCases(schemaProvider, patient, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-                var id = string.IsNullOrEmpty(patient.Id) ? "unknown" : patient.Id;
-                var filename = $"{fhirVersion}-patient-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
-                var outputPath = Path.Combine(outFolder, filename);
-
-                await WriteOutputAsync(outputPath, patient.SerializeToString(pretty: true), replaceExisting, cancellationToken);
-
-                Console.WriteLine($"✓ Generated Patient: {outputPath}");
-
-                await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-                if (validate)
-                    RunValidation(patient, schemaProvider, "Patient", fhirVersion, includeInvalid);
+                await WriteResourceAsync(builder.Build(), "Patient", "Patient", "patient");
             }
             else if (resourceType.Equals("Observation", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(stateName))
             {
@@ -249,21 +241,7 @@ internal static class ResourceCommand
                     .AddState(observationState)
                     .Build();
 
-                var observation = context.Observations[^1];
-                var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-                var id = string.IsNullOrEmpty(observation.Id) ? "unknown" : observation.Id;
-                var filename = $"{fhirVersion}-observation-{stateName}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
-                var outputPath = Path.Combine(outFolder, filename);
-
-                await WriteOutputAsync(outputPath, observation.SerializeToString(pretty: true), replaceExisting, cancellationToken);
-
-                Console.WriteLine($"✓ Generated Observation ({stateName}): {outputPath}");
-
-                await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-                if (validate)
-                    RunValidation(observation, schemaProvider, "Observation", fhirVersion, includeInvalid);
+                await WriteResourceAsync(context.Observations[^1], "Observation", $"Observation ({stateName})", $"observation-{stateName}");
             }
             else
             {
@@ -285,42 +263,25 @@ internal static class ResourceCommand
                 : $"✗ Error: {ex.Message}");
             Environment.ExitCode = 1;
         }
-    }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Lowercase used for filename normalization, matching existing CLI conventions")]
-    private static async Task HandleGenericDensity(
-        IFhirSchemaProvider schemaProvider,
-        string fhirVersion,
-        string resourceType,
-        string outFolder,
-        bool validate,
-        bool edgeCasesEnabled,
-        string[] selectors,
-        int seed,
-        bool replaceExisting,
-        bool includeInvalid,
-        GenerationDensity density,
-        ClinicalDomain? theme,
-        TimeProvider clock,
-        CancellationToken cancellationToken)
-    {
-        var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Density = density, Theme = theme };
+        // Applies any edge cases to a generated resource, writes it to {fhirVersion}-{fileStem}-{id}{clock suffix}.json,
+        // then writes or clears its manifest and validates it when asked.
+        async Task WriteResourceAsync(ResourceJsonNode resource, string validationType, string label, string fileStem)
+        {
+            var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
 
-        var resource = faker.Generate(resourceType);
-        var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
+            var id = string.IsNullOrEmpty(resource.Id) ? "unknown" : resource.Id;
+            var outputPath = Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json");
 
-        var id = string.IsNullOrEmpty(resource.Id) ? "unknown" : resource.Id;
-        var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
-        var outputPath = Path.Combine(outFolder, filename);
+            await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
-        await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
+            Console.WriteLine($"✓ Generated {label}: {outputPath}");
 
-        Console.WriteLine($"✓ Generated {resourceType} ({density}): {outputPath}");
+            await ReportManifestAsync(outputPath, manifest, cancellationToken);
 
-        await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-        if (validate)
-            RunValidation(resource, schemaProvider, resourceType, fhirVersion, includeInvalid);
+            if (validate)
+                RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
+        }
     }
 
     private static MutationManifest? ApplyEdgeCases(IFhirSchemaProvider schemaProvider, ResourceJsonNode resource, bool enabled, string[] selectors, int seed, bool includeInvalid)
@@ -342,8 +303,8 @@ internal static class ResourceCommand
         return pipeline.Apply(resource, strategies, includeInvalid);
     }
 
-    // A seeded run replaces its earlier output. An unseeded run draws a 31-bit seed, so a repeated draw must fail rather than
-    // silently replace another run's resource or manifest.
+    // A seeded run overwrites any file at its path. An unseeded run draws a 31-bit seed, so it refuses to replace an existing
+    // resource or manifest.
     internal static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
     {
         if (replaceExisting)
@@ -354,7 +315,7 @@ internal static class ResourceCommand
 
         if (File.Exists(path) || File.Exists(ManifestPath(path)))
         {
-            throw new IOException($"{path} or its manifest already exists from another run; rerun, or pass --seed to replace it.");
+            throw new IOException($"{path} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
         }
 
         await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
