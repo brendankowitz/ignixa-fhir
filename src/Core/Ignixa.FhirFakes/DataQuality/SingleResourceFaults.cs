@@ -8,7 +8,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.EdgeCases;
-using Ignixa.Serialization.SourceNodes;
 
 namespace Ignixa.FhirFakes.DataQuality;
 
@@ -164,14 +163,14 @@ internal static class SingleResourceFaults
     private static (string?, string?, string) ReplaceString(IElement leaf, string after, string description)
     {
         string? before = StringValue(leaf);
-        Replace(ValueNode(leaf)!, JsonValue.Create(after));
+        JsonLeaf.Replace(ValueNode(leaf)!, JsonValue.Create(after), leaf.Location);
         return (before, after, description);
     }
 
     private static (string?, string?, string) ReplaceNumber(IElement leaf, string literal, string description)
     {
         string? before = NumberLiteral(leaf);
-        Replace(ValueNode(leaf)!, JsonNode.Parse(literal)!);
+        JsonLeaf.Replace(ValueNode(leaf)!, JsonNode.Parse(literal)!, leaf.Location);
         return (before, literal, description);
     }
 
@@ -182,7 +181,7 @@ internal static class SingleResourceFaults
     private static bool CanCarryNoise(string literal) =>
         double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value != 0;
 
-    private static JsonValue? ValueNode(IElement? leaf) => leaf?.Meta<JsonPrimitiveValueNode>()?.Value;
+    private static JsonValue? ValueNode(IElement? leaf) => leaf is null ? null : JsonLeaf.ResolveValueNode(leaf);
 
     private static string? StringValue(IElement? leaf) =>
         ValueNode(leaf) is { } value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
@@ -193,19 +192,4 @@ internal static class SingleResourceFaults
     private static JsonObject ObjectNode(IElement element) =>
         element.Meta<JsonNode>() as JsonObject
         ?? throw new InvalidOperationException($"Element '{element.Location}' has no backing JSON object.");
-
-    private static void Replace(JsonNode node, JsonNode replacement)
-    {
-        switch (node.Parent)
-        {
-            case JsonArray array:
-                array[array.IndexOf(node)] = replacement;
-                break;
-            case JsonObject parent:
-                parent[parent.First(property => ReferenceEquals(property.Value, node)).Key] = replacement;
-                break;
-            default:
-                throw new InvalidOperationException("A primitive value has no mutable parent container.");
-        }
-    }
 }
