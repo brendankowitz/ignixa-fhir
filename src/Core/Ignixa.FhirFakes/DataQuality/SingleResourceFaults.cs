@@ -6,6 +6,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.EdgeCases;
 
@@ -15,7 +16,7 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// The faults <see cref="DataQualityPipeline"/> can inject into one resource tree: which schema-typed elements each may
 /// target, and how it changes the chosen one.
 /// </summary>
-internal static class SingleResourceFaults
+internal static partial class SingleResourceFaults
 {
     /// <summary>The supported faults, in ascending order.</summary>
     public static readonly IReadOnlyList<FaultKind> Supported =
@@ -66,19 +67,21 @@ internal static class SingleResourceFaults
     }
 
     /// <summary>
-    /// Injects <paramref name="fault"/> into <paramref name="target"/>, one of its <see cref="Candidates"/>, in place.
-    /// <paramref name="choose"/> picks one of <c>count</c> forms where the fault has several (a unit's variants).
+    /// Prepares <paramref name="fault"/> on <paramref name="target"/>, one of its <see cref="Candidates"/>: reads and checks
+    /// everything the change needs and returns its record and the write that makes it, so a failure leaves the resource
+    /// untouched. <paramref name="choose"/> picks one of <c>count</c> forms where the fault has several (a unit's variants).
     /// </summary>
-    public static MutationRecord Apply(FaultKind fault, IElement target, Func<int, int> choose, string? localCodeSystem)
+    /// <exception cref="InvalidOperationException">The target does not hold what the fault changes; the message names its location.</exception>
+    public static (MutationRecord Record, Action Write) Prepare(FaultKind fault, IElement target, Func<int, int> choose, string? localCodeSystem)
     {
-        (string? before, string? after, string description) = fault switch
+        (string? before, string? after, string description, Action write) = fault switch
         {
             FaultKind.UnitVariant => ReplaceUnit(target, choose),
             FaultKind.MissingUnit => DropUnit(target),
             FaultKind.SentinelValue => ReplaceNumber(target, SentinelLiteral, "Measurement replaced by a placeholder number."),
-            FaultKind.FloatNoise => ReplaceNumber(target, WithFloatNoise(NumberLiteral(target)!), "Decimal written with binary floating-point noise."),
-            FaultKind.ReducedDatePrecision => ReplaceString(target, StringValue(target)![..10], "dateTime written as a date only."),
-            FaultKind.TrailingWhitespace => ReplaceString(target, StringValue(target) + FaultValues.TrailingWhitespace, "Trailing whitespace appended."),
+            FaultKind.FloatNoise => ReplaceNumber(target, WithFloatNoise(target), "Decimal written with binary floating-point noise."),
+            FaultKind.ReducedDatePrecision => ReplaceString(target, DatePart(target), "dateTime written as a date only."),
+            FaultKind.TrailingWhitespace => ReplaceString(target, RequiredString(target) + FaultValues.TrailingWhitespace, "Trailing whitespace appended."),
             FaultKind.PlaceholderText => ReplaceString(target, FaultValues.Placeholder, "Text replaced by a run of underscores."),
             FaultKind.FreeTextCode => DropCodings(target),
             FaultKind.CodeSystemFallback => ReplaceString(target, localCodeSystem!, "Code system replaced by a local code system."),
@@ -86,7 +89,7 @@ internal static class SingleResourceFaults
             _ => throw Unsupported(fault),
         };
 
-        return new MutationRecord(Category(fault), target.Location, before, after, description) { Fault = fault };
+        return (new MutationRecord(Category(fault), target.Location, before, after, description) { Fault = fault }, write);
     }
 
     private static ArgumentException Unsupported(FaultKind fault) =>
@@ -110,47 +113,55 @@ internal static class SingleResourceFaults
     private static bool IsCandidate(FaultKind fault, IElement element, IElement parent, string? localCodeSystem) => fault switch
     {
         FaultKind.UnitVariant => element.Name == "unit" && IsQuantity(parent) && StringValue(element) is { } unit && UnitVariants.Of(unit).Count > 0,
-        FaultKind.MissingUnit => IsQuantity(element) && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
+        FaultKind.MissingUnit => IsQuantity(element) && NumberLiteral(Child(element, "value")) is not null && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
         FaultKind.SentinelValue => element.Name == "value" && IsQuantity(parent) && NumberLiteral(element) is { } value && value != SentinelLiteral,
         FaultKind.FloatNoise => element.InstanceType == "decimal" && NumberLiteral(element) is { } literal && CanCarryNoise(literal),
-        FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && dateTime.Contains('T', StringComparison.Ordinal),
+        FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && DateTimeWithTime().IsMatch(dateTime),
         FaultKind.TrailingWhitespace => element.InstanceType == "string" && element.Name is "display" or "text" && StringValue(element) is { Length: > 0 } text && !char.IsWhiteSpace(text[^1]),
         FaultKind.PlaceholderText => element.InstanceType == "string" && element.Name == "text" && StringValue(element) is { } text && text != FaultValues.Placeholder,
         FaultKind.FreeTextCode => element.InstanceType == "CodeableConcept" && element.Children("coding").Count > 0 && FreeText(element) is not null,
-        FaultKind.CodeSystemFallback => element.Name == "system" && parent.InstanceType == "Coding" && StringValue(element) is { } system && system != localCodeSystem,
+        FaultKind.CodeSystemFallback => element.Name == "system" && parent.InstanceType == "Coding" && StringValue(element) is { } system && system != localCodeSystem && StringValue(Child(parent, "code")) is { Length: > 0 },
         FaultKind.CorrectedStatus => element.Name == "status" && parent.InstanceType is "Observation" or "DiagnosticReport" && StringValue(element) == "final",
         _ => throw Unsupported(fault),
     };
 
     private static bool IsQuantity(IElement element) => QuantityTypes.Contains(element.InstanceType);
 
-    private static (string?, string?, string) ReplaceUnit(IElement unit, Func<int, int> choose)
+    private static (string?, string?, string, Action) ReplaceUnit(IElement unit, Func<int, int> choose)
     {
-        IReadOnlyList<string> variants = UnitVariants.Of(StringValue(unit)!);
+        IReadOnlyList<string> variants = UnitVariants.Of(RequiredString(unit));
+        if (variants.Count == 0)
+        {
+            throw Malformed(unit, "a unit with a variant spelling");
+        }
+
         return ReplaceString(unit, variants[choose(variants.Count)], "Unit written as a variant spelling.");
     }
 
-    private static (string?, string?, string) DropUnit(IElement quantity)
+    private static (string?, string?, string, Action) DropUnit(IElement quantity)
     {
         JsonObject node = ObjectNode(quantity);
         string? before = StringValue(Child(quantity, "unit")) ?? StringValue(Child(quantity, "code"));
-        foreach (string name in (string[])["unit", "_unit", "system", "_system", "code", "_code"])
+        return (before, null, "Quantity unit, system and code removed.", () =>
         {
-            node.Remove(name);
-        }
-
-        return (before, null, "Quantity unit, system and code removed.");
+            foreach (string name in (string[])["unit", "_unit", "system", "_system", "code", "_code"])
+            {
+                node.Remove(name);
+            }
+        });
     }
 
-    private static (string?, string?, string) DropCodings(IElement concept)
+    private static (string?, string?, string, Action) DropCodings(IElement concept)
     {
         JsonObject node = ObjectNode(concept);
-        string text = FreeText(concept)!;
-        string before = node["coding"]!.ToJsonString();
-        node.Remove("coding");
-        node.Remove("_coding");
-        node["text"] = text;
-        return (before, text, "Codings removed, leaving free text only.");
+        string text = FreeText(concept) ?? throw Malformed(concept, "a text or coding display");
+        string before = node["coding"]?.ToJsonString() ?? throw Malformed(concept, "codings");
+        return (before, text, "Codings removed, leaving free text only.", () =>
+        {
+            node.Remove("coding");
+            node.Remove("_coding");
+            node["text"] = text;
+        });
     }
 
     // The concept's text, else its first coding's display: what a free-text concept keeps.
@@ -160,36 +171,60 @@ internal static class SingleResourceFaults
 
     private static IElement? Child(IElement element, string name) => element.Children(name) is { Count: > 0 } children ? children[0] : null;
 
-    private static (string?, string?, string) ReplaceString(IElement leaf, string after, string description)
+    private static (string?, string?, string, Action) ReplaceString(IElement leaf, string after, string description)
     {
-        string? before = StringValue(leaf);
-        JsonLeaf.Replace(ValueNode(leaf)!, JsonValue.Create(after), leaf.Location);
-        return (before, after, description);
+        JsonValue node = RequiredValueNode(leaf);
+        string location = leaf.Location;
+        return (StringValue(leaf), after, description, () => JsonLeaf.Replace(node, JsonValue.Create(after), location));
     }
 
-    private static (string?, string?, string) ReplaceNumber(IElement leaf, string literal, string description)
+    private static (string?, string?, string, Action) ReplaceNumber(IElement leaf, string literal, string description)
     {
-        string? before = NumberLiteral(leaf);
-        JsonLeaf.Replace(ValueNode(leaf)!, JsonNode.Parse(literal)!, leaf.Location);
-        return (before, literal, description);
+        JsonValue node = RequiredValueNode(leaf);
+        string location = leaf.Location;
+        JsonNode replacement = JsonNode.Parse(literal)!;
+        return (NumberLiteral(leaf), literal, description, () => JsonLeaf.Replace(node, replacement, location));
+    }
+
+    // The date of a dateTime that has a time, which is what reducing its precision keeps.
+    private static string DatePart(IElement leaf)
+    {
+        string dateTime = RequiredString(leaf);
+        return DateTimeWithTime().IsMatch(dateTime) ? dateTime[..10] : throw Malformed(leaf, "a FHIR dateTime with a time");
     }
 
     // The noisy double, written in shortest round-trip form: the noise of a binary floating-point export.
-    private static string WithFloatNoise(string literal) =>
-        FaultValues.WithFloatNoise(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture);
+    private static string WithFloatNoise(IElement leaf)
+    {
+        string literal = NumberLiteral(leaf) is { } number && CanCarryNoise(number) ? number : throw Malformed(leaf, "a finite non-zero number");
+        return FaultValues.WithFloatNoise(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture);
+    }
 
     private static bool CanCarryNoise(string literal) =>
         double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value != 0;
 
     private static JsonValue? ValueNode(IElement? leaf) => leaf is null ? null : JsonLeaf.ResolveValueNode(leaf);
 
+    private static JsonValue RequiredValueNode(IElement leaf) => ValueNode(leaf) ?? throw Malformed(leaf, "a JSON value");
+
     private static string? StringValue(IElement? leaf) =>
         ValueNode(leaf) is { } value && value.GetValueKind() == JsonValueKind.String ? value.GetValue<string>() : null;
 
-    private static string? NumberLiteral(IElement leaf) =>
+    private static string RequiredString(IElement leaf) => StringValue(leaf) ?? throw Malformed(leaf, "a string value");
+
+    private static string? NumberLiteral(IElement? leaf) =>
         ValueNode(leaf) is { } value && value.GetValueKind() == JsonValueKind.Number ? value.ToJsonString() : null;
 
     private static JsonObject ObjectNode(IElement element) =>
         element.Meta<JsonNode>() as JsonObject
         ?? throw new InvalidOperationException($"Element '{element.Location}' has no backing JSON object.");
+
+    private static InvalidOperationException Malformed(IElement element, string expected) =>
+        new($"Element '{element.Location}' does not hold {expected}.");
+
+    // The R4 dateTime grammar, restricted to values with a time (which then carry seconds and a time zone).
+    [GeneratedRegex(
+        @"^([0-9]([0-9]([0-9][1-9]|[1-9]0)|[1-9]00)|[1-9]000)-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:([0-5][0-9]|60)(\.[0-9]+)?(Z|[+-]((0[0-9]|1[0-3]):[0-5][0-9]|14:00))\z",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex DateTimeWithTime();
 }

@@ -390,6 +390,69 @@ public class DataQualityPipelineTests
         pipeline.Apply(resource).Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.CorrectedStatus);
     }
 
+    [Theory]
+    [InlineData("2025-01-02Totally-invalid")]
+    [InlineData("2025-01-02T10:00")]
+    [InlineData("T")]
+    public void GivenDateTimeNotInFhirLexicalForm_WhenReducedDatePrecisionForcedWithAnEarlierFault_ThenDateTimeUntouchedAndEarlierFaultRecorded(string dateTime)
+    {
+        // Arrange
+        string json = Observation.Replace("2024-03-05T08:30:00Z", dateTime, StringComparison.Ordinal);
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.MissingUnit] = 1, [FaultKind.ReducedDatePrecision] = 1 });
+        ResourceJsonNode resource = ResourceJsonNode.Parse(json);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.MissingUnit);
+        resource.MutableNode()["effectiveDateTime"]!.GetValue<string>().ShouldBe(dateTime);
+        resource.MutableNode()["valueQuantity"]!.ToJsonString().ShouldBe("""{"value":7.1}""");
+    }
+
+    [Theory]
+    [InlineData("2024-03-05T08:30:00+14:00")]
+    [InlineData("2024-03-05T23:59:60.123-05:30")]
+    public void GivenDateTimeWithOffsetOrFraction_WhenReducedDatePrecisionForced_ThenReducedToItsDate(string dateTime)
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.ReducedDatePrecision, Observation.Replace("2024-03-05T08:30:00Z", dateTime, StringComparison.Ordinal));
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().After.ShouldBe("2024-03-05");
+        resource["effectiveDateTime"]!.GetValue<string>().ShouldBe("2024-03-05");
+    }
+
+    [Fact]
+    public void GivenQuantityWithoutNumericValue_WhenMissingUnitForced_ThenNothingChanges()
+    {
+        // Arrange
+        string json = Observation.Replace("\"value\": 7.1, ", string.Empty, StringComparison.Ordinal);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.MissingUnit, json);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource["valueQuantity"]!["unit"]!.GetValue<string>().ShouldBe("mmol/L");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("\"code\": \"\", ")]
+    public void GivenCodingWithoutCode_WhenCodeSystemFallbackForced_ThenNothingChanges(string code)
+    {
+        // Arrange
+        string json = Observation.Replace("\"code\": \"2345-7\", ", code, StringComparison.Ordinal);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.CodeSystemFallback, json);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource["code"]!["coding"]![0]!["system"]!.GetValue<string>().ShouldBe("http://loinc.org");
+    }
+
     [Fact]
     public void GivenNonStringResourceType_WhenApplied_ThenThrowsArgumentException()
     {

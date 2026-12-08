@@ -29,7 +29,8 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// chosen, with <see cref="FaultDecisions.Choose"/>, among its candidates in the resource as given, in schema-typed
 /// depth-first order; <c>meta</c>, of the resource or of any contained one, is never a candidate. Faults apply in
 /// ascending <see cref="FaultKind"/> order; a fault whose element is, contains or lies within one an earlier fault
-/// changed is skipped (as a unit cannot be both missing and misspelled) and not recorded.
+/// changed is skipped (as a unit cannot be both missing and misspelled) and not recorded. Every change is prepared
+/// before the first is written, so a chosen element that cannot take its fault fails the call before anything changes.
 /// Immutable; <see cref="Apply"/> may run concurrently on distinct resources.
 /// </para>
 /// </remarks>
@@ -120,6 +121,9 @@ public sealed class DataQualityPipeline
     /// <paramref name="resource"/> has no id, which keys its decisions; its <c>resourceType</c> is not a string naming a
     /// type of the schema provider; or it is tagged with a FHIR version other than the schema provider's.
     /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// A chosen element does not hold what its fault changes; the message names the element, and the resource is unchanged.
+    /// </exception>
     public MutationManifest Apply(ResourceJsonNode resource)
     {
         ArgumentNullException.ThrowIfNull(resource);
@@ -156,7 +160,7 @@ public sealed class DataQualityPipeline
         ulong resourceKey = FaultDecisions.ResourceKey(ResourceDiscriminator, 0, identity);
         IElement root = resource.ToElement(_schemaProvider);
 
-        // Every target is chosen before any changes, in the resource as given; the faults then apply one after another.
+        // Every target is chosen before any changes, in the resource as given.
         var targets = new List<(FaultKind Fault, IElement Target)>();
         foreach ((FaultKind fault, double probability) in _faults)
         {
@@ -167,20 +171,33 @@ public sealed class DataQualityPipeline
             }
         }
 
-        var records = new List<MutationRecord>();
+        // Every change is then prepared, and only then written, so a target that cannot take its fault fails the call
+        // before the resource is touched.
+        var changes = new List<(MutationRecord Record, Action Write)>();
         foreach ((FaultKind fault, IElement target) in targets)
         {
-            if (records.Any(record => Overlaps(record.Path, target.Location)))
+            if (changes.Any(change => Overlaps(change.Record.Path, target.Location)))
             {
                 continue;
             }
 
             ulong elementKey = FaultDecisions.ResourceKey(ElementDiscriminator, 0, $"{identity}|{target.Location}");
-            records.Add(SingleResourceFaults.Apply(fault, target, count => _decisions.Choose(elementKey, fault, count), _localCodeSystem));
+            changes.Add(SingleResourceFaults.Prepare(fault, target, count => _decisions.Choose(elementKey, fault, count), _localCodeSystem));
         }
 
-        resource.InvalidateCaches();
-        return new MutationManifest(id, _seed, records);
+        try
+        {
+            foreach ((_, Action write) in changes)
+            {
+                write();
+            }
+        }
+        finally
+        {
+            resource.InvalidateCaches();
+        }
+
+        return new MutationManifest(id, _seed, [.. changes.Select(change => change.Record)]);
     }
 
     // Whether one location is, contains or lies within the other.
