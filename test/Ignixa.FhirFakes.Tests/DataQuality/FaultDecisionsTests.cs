@@ -50,6 +50,35 @@ public class FaultDecisionsTests
     public void GivenProbabilityOutsideUnitInterval_WhenDecided_ThenThrows(double probability) =>
         Should.Throw<ArgumentOutOfRangeException>(() => new FaultDecisions(Seed).Decide(1, FaultKind.MissingUnit, probability));
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(15)]
+    [InlineData(99)]
+    public void GivenUndefinedFaultKind_WhenDecidedChosenOrDrawn_ThenThrows(int value)
+    {
+        // Arrange
+        var decisions = new FaultDecisions(Seed);
+        var fault = (FaultKind)value;
+
+        // Act / Assert
+        Should.Throw<ArgumentOutOfRangeException>(() => decisions.Decide(1, fault, 0)).ParamName.ShouldBe("fault");
+        Should.Throw<ArgumentOutOfRangeException>(() => decisions.Choose(1, fault, 3)).ParamName.ShouldBe("fault");
+        Should.Throw<ArgumentOutOfRangeException>(() => decisions.Draw(1, fault)).ParamName.ShouldBe("fault");
+    }
+
+    [Fact]
+    public void GivenEveryDefinedFaultKind_WhenDecidedChosenAndDrawn_ThenAccepted()
+    {
+        // Arrange
+        var decisions = new FaultDecisions(Seed);
+
+        // Act / Assert
+        foreach (FaultKind fault in Enum.GetValues<FaultKind>())
+        {
+            Should.NotThrow(() => (decisions.Decide(1, fault, 0.5), decisions.Choose(1, fault, 3), decisions.Draw(1, fault)));
+        }
+    }
+
     [Fact]
     public void GivenProbability0_05_WhenDecidedOver100k_ThenWithinBinomialBounds()
     {
