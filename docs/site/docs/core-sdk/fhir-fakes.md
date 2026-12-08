@@ -524,8 +524,9 @@ if (found is not null)
 }
 ```
 
-**Determinism:** `WorkflowScenarioOptions.Seed` (default 0) and `.Clock` (default `FakeClock.Reference`) fully
-determine a pack's output: the same options produce byte-identical resources, ids and timestamps.
+**Determinism:** `WorkflowScenarioOptions.Seed` (default 0) and `.Clock` (default `FakeClock.Reference`), together with
+`Tag` and the pack's parameters, fully determine a pack's output: the same options produce byte-identical resources, ids
+and timestamps.
 
 `WorkflowScenarioCatalog.Invoke` throws `ScenarioInvocationException` (wrapping the original exception)
 if the pack's factory method itself throws.
@@ -691,7 +692,7 @@ ignixa-fakes r4 population --from California --count 1000 --out ./output --ndjso
 The `-at{instant}` suffix (`-at{yyyyMMddTHHmmssZ}`, or `-at{yyyyMMddTHHmmssfffffffZ}` when the instant has fractional
 seconds) is appended after `seed{seed}` only when `--reference-time` differs from the default.
 
-The `--ndjson` format creates separate files for each resource type (Patient.ndjson, Observation.ndjson, Condition.ndjson, etc.), suitable for bulk import.
+The `--ndjson` format creates one file per resource type (Patient, Observation, Condition, and so on), with `\n` line endings on every platform, suitable for bulk import.
 
 ### Resource Command
 
@@ -751,9 +752,11 @@ Seed: 1234567890  (pass --seed 1234567890 to replay)
 
 **Output files:**
 
-For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`.
+For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`. With `--seed`, each observation state gets its own id, so seeded runs for different states write different files.
 
 When edge cases are applied, a sidecar `.manifest.json` file is written alongside the resource file (see [Edge-Case Manifest](#edge-case-manifest)).
+
+A run with `--seed` overwrites the file at its path and removes a stale `.manifest.json`; a run without `--seed` refuses (exit code `1`) if the resource file or its manifest already exists.
 
 ### Workflow Command
 
@@ -796,7 +799,7 @@ byte-identical JSON, including resource ids and `meta.lastUpdated`.
 | Surface | Default | Reproducible from |
 |---|---|---|
 | `ScenarioBuilder`, predefined scenarios, `ScenarioCatalog.Invoke` | seed `0` | `FakeGenerationOptions` (seed and clock) |
-| `PopulationGenerator` | seed `0`; patient *i* depends only on `(state, seed, i)` | `Generate(state, count, seed)` or `Generate(state, count, options)` |
+| `PopulationGenerator` | seed `0`; patient *i* depends on `(state, seed, clock, i)`, its ids and seeds on `(state, seed, i)` | `Generate(state, count, seed)` (clock of an enclosing `ScenarioCatalog.Invoke`, else the reference clock) or `Generate(state, count, options)` |
 | `PatientLifecycleGenerator` | seed `0` | `WithSeed(int)`, `WithClock(TimeProvider)` |
 | Workflow packs (`WorkflowScenarioCatalog`) | seed `0`, reference clock | `WorkflowScenarioOptions.Seed`, `.Clock` |
 | Standalone builders (`PatientBuilder`, `ObservationBuilder`, ...) and `SchemaBasedFhirResourceFaker` | new ids and values on every build | `PatientBuilder.WithSeed(int)`; `SchemaBasedFhirResourceFaker(schemaProvider, seed[, clock])`; other builders: `WithId(...)` (timestamps follow `WithClock`/`WithLastUpdated`) |
@@ -827,19 +830,22 @@ var patient = PatientBuilderFactory.Create(schemaProvider, seed: 42)
     .Build();
 ```
 
-**Isolation.** Inside a scenario each state draws from its own stream, keyed by the seed, the scenario's name, the
+**Isolation.** Inside a scenario each state draws from its own stream, keyed by the seed, the scenario's scope, the
 state's key (its `StateId`, or its type, name and code plus an occurrence index) and the purpose of the draw, and its
-ids are derived the same way. Adding or changing one state does not change the values other states generate (apart from
-references to the new resource). Lifecycles key their ids by their configuration (gender, birth year, names, postal
-code) and populations by state and patient index, so different configurations or states under one seed get different
-ids.
+ids are derived the same way. A `ScenarioBuilder`'s scope is its name, so unnamed builders share one scope and, under
+one seed, generate the same ids; `ScenarioCatalog.Invoke` keys each scenario by its catalog id, so distinct catalog
+scenarios get distinct ids. Adding or changing one state does not change other states' random draws or ids (apart from
+references to the new resource), but values derived from shared context, such as `CurrentTime` after a `DelayState`,
+can change. Lifecycles key their ids by their configuration (gender, birth year, names, postal code, area code) and
+populations by state and patient index, so different configurations or states under one seed get different ids.
 
 :::warning Breaking change
-Earlier versions generated new values, ids and wall-clock timestamps on every unseeded scenario, population, lifecycle
-and workflow run. Now two unseeded runs produce the same patients and ids. To generate distinct data, for example
-several scenarios written into one FHIR server, pass a distinct seed per run. To keep "now"-relative timestamps, pass
-`TimeProvider.System` as the clock. Seeded `PatientBuilder` output keeps its random draws, but ages, birth years and
-`meta.lastUpdated` now follow the clock, and US Core patients gain OMB codings, birth sex, marital status (adults) and a
+Versions before this change generated new values, ids and wall-clock timestamps on every unseeded scenario, population,
+lifecycle and workflow run. Now two unseeded runs produce the same patients and ids. To generate distinct data, for
+example several scenarios written into one FHIR server, pass a distinct seed per run. To keep "now"-relative timestamps,
+pass `TimeProvider.System` as the clock. Seeded `PatientBuilder` output keeps its random draws, but ages, birth years and
+`meta.lastUpdated` now follow the clock (`PatientBuilder.Age` is computed from it when the age was set through
+`WithBirthDate` or `WithBirthYear`), and US Core patients gain OMB codings, birth sex, marital status (adults) and a
 preferred language.
 :::
 
@@ -902,12 +908,14 @@ code systems, corrected statuses, dropped links, duplicates, implausible values 
 [edge-case pipeline](#edge-case--fuzz-data-generation), which stresses parsers with hostile values, these reproduce the mess
 of real clinical records, each at a rate.
 
-`DataQualityPipeline` applies the single-resource faults to a generated resource. Each fault is decided per resource
-from `(seed, resource type and id, fault)` alone, so changing one fault's rate never changes which resources another
-fault hits, and every applied fault is recorded in a `MutationManifest`.
+`DataQualityPipeline` applies the single-resource faults to a generated resource. Whether a resource carries a fault is
+decided from `(seed, resource type and id, fault, rate)` alone, so changing one fault's rate never changes which
+resources another fault is decided for. Faults apply in `FaultKind` order; a fault whose element overlaps one an
+earlier fault changed is skipped and not recorded. Every applied fault is recorded in a `MutationManifest`.
 
 ```csharp
 using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.EdgeCases;
 
 var pipeline = new DataQualityPipeline(
     seed: 42,

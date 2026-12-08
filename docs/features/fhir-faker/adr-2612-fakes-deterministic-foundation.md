@@ -19,8 +19,9 @@ and workarounds in our own codebase:
   `PatientBuilder.WithSeed` and `EdgeCasePipeline` most paths ignored the seed: `Random.Shared` in the vital-sign
   correlation engine, probabilistic branches, population and lifecycle generation; unseeded `new Faker()` and
   `new Random()` in scenario states; `Guid.NewGuid()` ids in 14 builders, 15 scenario states, both bundle composers
-    (`ResourceBundleComposer`, `SchemaBasedFhirResourceFakerExtensions`) and the appointment enricher; and wall-clock reads (`DateTime.UtcNow`) for `meta.lastUpdated`, scenario start times, ages and
-  birth years. A seeded `ScenarioBuilder` or workflow did not give identical output twice.
+  (`ResourceBundleComposer`, `SchemaBasedFhirResourceFakerExtensions`) and the appointment enricher; and wall-clock
+  reads (`DateTime.UtcNow`) for `meta.lastUpdated`, scenario start times, ages and birth years. A seeded
+  `ScenarioBuilder` or workflow did not give identical output twice.
 - **Determinism primitives existed only in the cohort library**: a stable hash, a counter-based random generator, UUID
   v8 id derivation and platform-independent math kernels.
 - **Reference data was authored twice.** US Core race and ethnicity URLs, OMB categories, marital status, BCP 47
@@ -69,9 +70,9 @@ determinism option 2 (breaking, scoped), fault option 1, plus the US Core and AP
 
 `StableHash`, `KeyedRandom` with `DrawKey(Seed, Entity, Stream, Scope, Slot)`, `DeterministicIds` (UUID v8 from seed,
 domain, discriminator, scope and local key), `DeterministicMath` (`Exp`, `Log`, `Erf`, normal CDF and quantile) and
-`WeightedChoice<T>`, moved from the cohort library, renamed and generalised, with bit-identical outputs. Values are frozen: a change to any output is a breaking
-change, pinned by known-answer vectors and a bit-pattern golden of the math kernels. The cohort keeps only its two id
-domains (`ResourceIds`).
+`WeightedChoice<T>`, moved from the cohort library, renamed and generalised, with bit-identical outputs. Values are
+frozen: a change to any output is a breaking change, pinned by known-answer vectors and a bit-pattern golden of the math
+kernels. The cohort keeps only its two id domains (`ResourceIds`).
 
 ### Shared terminology (`Ignixa.FhirFakes.Terminology`)
 
@@ -86,22 +87,27 @@ where `learn` can fit it.
 - `FakeClock.Reference` (fixed at 2025-01-01T00:00:00Z) is the default `TimeProvider` behind every timestamp, including
   `meta.lastUpdated`, ages, birth years and scenario start dates; `FakeClock.At(instant)` anchors elsewhere and
   `TimeProvider.System` restores wall-clock time.
-- `FakeGenerationOptions(Seed = 0, Clock)` drives `ScenarioBuilder`, `ScenarioCatalog.Invoke`, `PopulationGenerator`
-  (patient *i* depends only on `(seed, i)`), `PatientLifecycleGenerator` and workflow packs; the CLI exposes `--seed` and
-  `--reference-time`.
+- `FakeGenerationOptions(Seed = 0, Clock)` drives `ScenarioBuilder`, `ScenarioCatalog.Invoke`, `PopulationGenerator`,
+  `PatientLifecycleGenerator` and workflow packs; the CLI exposes `--seed` and `--reference-time`. Population patient
+  *i* depends on `(state, seed, clock, i)`, and its ids and seeds on `(state, seed, i)`. `Generate(state, size, seed)`
+  takes the clock of an enclosing `ScenarioCatalog.Invoke`, or else `FakeClock.Reference`.
 - Inside a scenario each state draws Bogus `Randomizer`s and ids from streams keyed by `(seed, scope path, purpose,
-  counter)`. The path starts with the scenario's name (a population patient's index for population lifecycles), then
-  the state key: its `StateId`, or its type, name and code plus an occurrence index; sub-scenarios, chosen branches and
-  lifecycle events nest further. Ids are hashed from the whole key, so distinct scenarios and patients under one seed
-  get distinct ids, and adding or changing one state changes no other state's values.
-- Lifecycles key ids by their configuration and populations by state and patient index; unseeded standalone builders
-  take random GUID ids.
+  counter)`. The path starts with the scenario's scope (for a population patient, its state and index), then the state
+  key: its `StateId`, or its type, name and code plus an occurrence index; sub-scenarios, chosen branches and lifecycle
+  events nest further. A `ScenarioBuilder`'s scope is its name, so unnamed builders share `scenario:Unnamed Scenario`;
+  `ScenarioCatalog.Invoke` keys each scenario by its catalog id. Ids are hashed from the whole key, so under one seed
+  differently named scenarios, distinct catalog scenarios and distinct population patients get distinct ids.
+- A state's random draws and ids are isolated: adding or changing one state leaves every other state's draws and ids
+  unchanged. Values derived from shared context, such as `CurrentTime` after a `DelayState`, can still change.
+- Lifecycles key ids by their configuration (gender, birth year, names, postal code and area code) and population
+  patients by state and index.
 - Standalone builders and the unseeded schema faker keep unique ids and values unless seeded
   (`PatientBuilder.WithSeed`) or given an id (`WithId`), with timestamps from their clock; one internal
   `UnseededEntropy` holds every unseeded source.
-- `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(`, `Guid.NewGuid`, wall-clock reads
-  (including `TimeProvider.System` and `DateTime.Today`), unseeded `new Faker()`/`new Randomizer()` outside `UnseededEntropy`; the cohort's banned-API guard also scans
-  `Determinism`, `Terminology` and `DataQuality`.
+- `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(` and `Guid.NewGuid` outside
+  `UnseededEntropy`, and on wall-clock reads (including `TimeProvider.System` and `DateTime.Today`) and unseeded
+  `new Faker()`/`new Randomizer()` anywhere; the cohort's banned-API guard also scans `Determinism`, `Terminology` and
+  `DataQuality`.
 
 ### One fault vocabulary, two appliers (`Ignixa.FhirFakes.DataQuality`)
 
@@ -134,12 +140,13 @@ Fakes stays stable and references no pre-release package; the alpha cohort libra
 | US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |
 | Seeded scenarios | Patient seeded with the scenario seed | Patient seeded from the state's own stream | None; the same seed still reproduces |
 | CLI output names | Random GUID suffix | Seed or content-derived bundle id | None |
+| CLI `resource` onto an existing file | Overwritten; a stale `.manifest.json` kept | With `--seed`: overwritten and a stale `.manifest.json` removed; without: exit code 1 if the resource or its manifest exists | Pass `--seed` |
 | CLI `--reference-time` | (new) | ISO 8601 date or date-time; a time without a date is rejected | — |
 
-Every package ships at one version; whether this break takes a major version is a release decision. In-repo callers that relied on
-distinct unseeded output were migrated: the end-to-end fixtures (`E2ETestBase`, `ChainingScenario`,
-`PatientCompartmentScenario`) now take a unique seed per scenario from `ScenarioSeeds`, because they write by id into a shared
-server.
+Every package ships at one version; whether this break takes a major version is a release decision. In-repo callers that
+relied on distinct unseeded output were migrated: the end-to-end fixtures (`E2ETestBase`, `ChainingScenario`,
+`PatientCompartmentScenario`) now take a unique seed per scenario from `ScenarioSeeds`, because they write by id into a
+shared server.
 
 ## Evidence
 
@@ -180,7 +187,8 @@ consumes.
 
 Tests generate each entry point twice and compare serialized output, ids and `meta.lastUpdated` included; different
 seeds differ; adding a state leaves other states' resources unchanged; two catalog scenarios run with one seed get
-different patient ids; `NondeterminismGuardTests` keeps unseeded sources confined to `UnseededEntropy`.
+different patient ids; `NondeterminismGuardTests` keeps unseeded random and GUID sources confined to `UnseededEntropy`
+and bans wall-clock reads.
 
 ## Consequences
 

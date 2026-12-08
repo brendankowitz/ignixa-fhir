@@ -158,14 +158,14 @@ var procedure = faker.Generate("Procedure");
 
 ### Reproducible by Default
 
-Scenarios, populations, lifecycles and workflow packs default to seed 0 and a fixed reference clock
-(`FakeClock.Reference`, 2025-01-01T00:00:00Z), so the same inputs give byte-identical JSON, ids and
-`meta.lastUpdated` included. Pass `FakeGenerationOptions` (seed and clock) for different data, or
-`TimeProvider.System` for wall-clock timestamps. Standalone builders stay unique unless seeded (`PatientBuilder.WithSeed`) or given an id (`WithId`).
+Scenarios, populations, lifecycles and workflow packs default to seed 0 and the fixed `FakeClock.Reference` clock; see [Deterministic / Reproducible Generation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation) for the full contract.
 
 ```csharp
+using Ignixa.FhirFakes.Generation;
+using Ignixa.FhirFakes.Scenarios;
+
 var options = new FakeGenerationOptions { Seed = 7 };
-var context = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.WithAge(52)).Build();
+ScenarioContext context = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.WithAge(52)).Build();
 ```
 
 ## Architecture
