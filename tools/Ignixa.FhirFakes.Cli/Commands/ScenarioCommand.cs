@@ -2,7 +2,6 @@ using Ignixa.Abstractions;
 using System.CommandLine;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
-using Ignixa.Serialization;
 using Ignixa.Specification;
 
 namespace Ignixa.FhirFakes.Cli.Commands;
@@ -135,11 +134,7 @@ internal static class ScenarioCommand
             // Use ToBatchBundle if resolved references is requested
             var bundle = resolvedReferences ? context.ToBatchBundle() : context.ToBundle();
 
-            // The bundle id hashes its contents, so a rerun overwrites its own file and any other run writes a new one
-            var filename = $"{fhirVersion}-bundle-{scenario.Id}-{bundle.Id}.json";
-            var outputPath = Path.Combine(outFolder, filename);
-            var json = bundle.SerializeToString(pretty: true);
-            await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+            var outputPath = await BundleFiles.WriteAsync(bundle, outFolder, fhirVersion, "bundle", scenario.Id, cancellationToken);
 
             var bundleType = resolvedReferences ? "batch" : "transaction";
             Console.WriteLine($"Generated scenario bundle ({bundleType}): {outputPath}");

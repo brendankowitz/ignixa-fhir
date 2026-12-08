@@ -7,7 +7,6 @@ using Ignixa.Abstractions;
 using System.CommandLine;
 using System.Text.Json;
 using Ignixa.FhirFakes.Workflow;
-using Ignixa.Serialization;
 using Ignixa.Specification;
 
 namespace Ignixa.FhirFakes.Cli.Commands;
@@ -146,18 +145,13 @@ internal static class WorkflowCommand
                 ? ResourceBundleComposer.ToBatchBundle(result.Graph.AllResources)
                 : ResourceBundleComposer.ToTransactionBundle(result.Graph.AllResources);
 
-            // The bundle id hashes its contents, so a rerun overwrites its own files and any other run writes new ones
-            var runId = bundle.Id;
-            var bundleFilename = $"{fhirVersion}-workflow-{scenario.Id}-{runId}.json";
-            var bundlePath = Path.Combine(outFolder, bundleFilename);
-            var bundleJson = bundle.SerializeToString(pretty: true);
-            await File.WriteAllTextAsync(bundlePath, bundleJson, cancellationToken);
+            var bundlePath = await BundleFiles.WriteAsync(bundle, outFolder, fhirVersion, "workflow", scenario.Id, cancellationToken);
 
             var bundleType = resolvedReferences ? "batch" : "transaction";
             Console.WriteLine($"Generated workflow bundle ({bundleType}): {bundlePath}");
             Console.WriteLine($"  Resources: {result.Graph.AllResources.Count}");
 
-            var manifestPath = Path.Combine(outFolder, $"{fhirVersion}-workflow-{scenario.Id}-{runId}-manifest.json");
+            var manifestPath = Path.ChangeExtension(bundlePath, null) + "-manifest.json";
             var manifestJson = JsonSerializer.Serialize(new
             {
                 result.Manifest.ScenarioId,
