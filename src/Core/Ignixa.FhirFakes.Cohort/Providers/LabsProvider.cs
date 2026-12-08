@@ -271,7 +271,7 @@ internal sealed class LabsProvider : ICohortProvider
             SpecimenId: result.SpecimenId,
             EffectiveEpoch: result.Collected,
             Value: value,
-            ValueString: placeholder ? LeafFaults.Placeholder : null,
+            ValueString: placeholder ? FaultValues.Placeholder : null,
             Unit: unit,
             ReferenceLow: item.ReferenceLow,
             ReferenceHigh: item.ReferenceHigh,

@@ -45,7 +45,7 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <see cref="MaxDuplicateShare"/> of its identified records are copies and no group exceeds
 /// <see cref="MaxDuplicateGroup"/> records; otherwise (an identifier shared by many records) its copies are unclassified
 /// and no duplicate rate is learned.</item>
-/// <item><b>SentinelValue</b>: <c>valueQuantity.value</c> equal to <see cref="LeafFaults.Sentinel"/>; trials are records
+/// <item><b>SentinelValue</b>: <c>valueQuantity.value</c> equal to <see cref="FaultValues.SentinelValue"/>; trials are records
 /// with a value. The value and unit faults read the quantities of the kinds they apply to (lab and charting results) only:
 /// elsewhere, such as a susceptibility's minimum inhibitory concentration, a quantity is no measurement and is not read.</item>
 /// <item><b>ImplausibleValue</b>: per item (kind and first code), the values above the deepest gap of
@@ -60,7 +60,7 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// code is acceptable) or, without one, of the item's most common unit. Trials are records with a quantity, and for a
 /// variant those with a unit.</item>
 /// <item><b>PlaceholderText</b>: <c>valueString</c> or the code's display or text equal to
-/// <see cref="LeafFaults.Placeholder"/>; trials are every record.</item>
+/// <see cref="FaultValues.Placeholder"/>; trials are every record.</item>
 /// <item><b>TrailingWhitespace</b>: the code's display (or text, without a coding) ending in whitespace; trials are
 /// records with one that is not a placeholder.</item>
 /// <item><b>FreeTextCode</b>: a code (<c>code</c> or <c>medicationCodeableConcept</c>) with text and no coding; trials
@@ -348,7 +348,7 @@ internal sealed class FaultCensus
         ObserveStatusAndNarrative(kind, in fields, patient);
         bool placeholder = ObserveCode(kind, fields.Code, CodeElement, code, patient);
         placeholder |= ObserveCode(kind, fields.MedicationCode, MedicationCodeElement, firstCode: null, patient);
-        bool placeholderValue = fields.ValueString.ValueKind == JsonValueKind.String && fields.ValueString.ValueEquals(LeafFaults.Placeholder);
+        bool placeholderValue = fields.ValueString.ValueKind == JsonValueKind.String && fields.ValueString.ValueEquals(FaultValues.Placeholder);
         if (!Trial(FaultKind.PlaceholderText, kind, patient, placeholder || placeholderValue) && placeholderValue)
         {
             Unclassify(kind, "valueString");
@@ -517,7 +517,7 @@ internal sealed class FaultCensus
 
     private void ObserveStatusAndNarrative(ResourceKind kind, in Fields fields, ulong? patient)
     {
-        bool corrected = fields.Status.ValueKind == JsonValueKind.String && fields.Status.ValueEquals("corrected");
+        bool corrected = fields.Status.ValueKind == JsonValueKind.String && fields.Status.ValueEquals(FaultValues.CorrectedStatus);
         if (!Trial(FaultKind.CorrectedStatus, kind, patient, corrected) && corrected)
         {
             Unclassify(kind, "status");
@@ -564,7 +564,7 @@ internal sealed class FaultCensus
             return false;
         }
 
-        if (shown.ValueEquals(LeafFaults.Placeholder))
+        if (shown.ValueEquals(FaultValues.Placeholder))
         {
             if (_cells[(int)FaultKind.PlaceholderText][(int)kind] is null)
             {

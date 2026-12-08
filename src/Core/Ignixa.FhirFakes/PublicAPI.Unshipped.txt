@@ -1,6 +1,10 @@
 #nullable enable
 ~override Ignixa.FhirFakes.Determinism.DrawKey.Equals(object obj) -> bool
 ~override Ignixa.FhirFakes.Determinism.DrawKey.ToString() -> string
+const Ignixa.FhirFakes.DataQuality.FaultValues.CorrectedStatus = "corrected" -> string!
+const Ignixa.FhirFakes.DataQuality.FaultValues.Placeholder = "___" -> string!
+const Ignixa.FhirFakes.DataQuality.FaultValues.SentinelValue = 999999 -> int
+const Ignixa.FhirFakes.DataQuality.FaultValues.TrailingWhitespace = " " -> string!
 const Ignixa.FhirFakes.Terminology.CodeSystems.Bcp47 = "urn:ietf:bcp:47" -> string!
 const Ignixa.FhirFakes.Terminology.CodeSystems.CdcRaceAndEthnicity = "urn:oid:2.16.840.1.113883.6.238" -> string!
 const Ignixa.FhirFakes.Terminology.CodeSystems.Cvx = "http://hl7.org/fhir/sid/cvx" -> string!
@@ -51,6 +55,7 @@ Ignixa.FhirFakes.DataQuality.FaultKind.ReducedDatePrecision = 5 -> Ignixa.FhirFa
 Ignixa.FhirFakes.DataQuality.FaultKind.SentinelValue = 2 -> Ignixa.FhirFakes.DataQuality.FaultKind
 Ignixa.FhirFakes.DataQuality.FaultKind.TrailingWhitespace = 6 -> Ignixa.FhirFakes.DataQuality.FaultKind
 Ignixa.FhirFakes.DataQuality.FaultKind.UnitVariant = 0 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultValues
 Ignixa.FhirFakes.DataQuality.UnitVariants
 Ignixa.FhirFakes.Determinism.DeterministicIds
 Ignixa.FhirFakes.Determinism.DeterministicMath
@@ -125,6 +130,7 @@ override Ignixa.FhirFakes.Terminology.WeightedCode.GetHashCode() -> int
 override Ignixa.FhirFakes.Terminology.WeightedCode.ToString() -> string!
 static Ignixa.FhirFakes.DataQuality.DataQualityPipeline.SupportedFaults.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.DataQuality.FaultKind>!
 static Ignixa.FhirFakes.DataQuality.FaultDecisions.ResourceKey(uint discriminator, long scope, string! localKey) -> ulong
+static Ignixa.FhirFakes.DataQuality.FaultValues.WithFloatNoise(double value) -> double
 static Ignixa.FhirFakes.DataQuality.UnitVariants.IsVariantOf(string! text, string! unit) -> bool
 static Ignixa.FhirFakes.DataQuality.UnitVariants.Of(string! unit) -> System.Collections.Generic.IReadOnlyList<string!>!
 static Ignixa.FhirFakes.Determinism.DeterministicIds.Derive(ulong seed, ulong domain, uint discriminator, long scope, string! localKey) -> string!

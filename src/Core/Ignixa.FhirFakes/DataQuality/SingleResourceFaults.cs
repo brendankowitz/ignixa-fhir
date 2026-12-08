@@ -18,12 +18,6 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// </summary>
 internal static class SingleResourceFaults
 {
-    /// <summary>The run of underscores <see cref="FaultKind.PlaceholderText"/> writes.</summary>
-    public const string Placeholder = "___";
-
-    /// <summary>The placeholder number <see cref="FaultKind.SentinelValue"/> writes.</summary>
-    public const string Sentinel = "999999";
-
     /// <summary>The supported faults, in ascending order.</summary>
     public static readonly IReadOnlyList<FaultKind> Supported =
     [
@@ -42,6 +36,9 @@ internal static class SingleResourceFaults
     // Quantity and the R4 data types and profiles derived from it.
     private static readonly HashSet<string> QuantityTypes =
         new(["Quantity", "SimpleQuantity", "Age", "Count", "Distance", "Duration", "MoneyQuantity"], StringComparer.Ordinal);
+
+    // The JSON number FaultKind.SentinelValue writes.
+    private static readonly string SentinelLiteral = FaultValues.SentinelValue.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The manifest category of a supported fault.</summary>
     public static string Category(FaultKind fault) => fault switch
@@ -79,14 +76,14 @@ internal static class SingleResourceFaults
         {
             FaultKind.UnitVariant => ReplaceUnit(target, choose),
             FaultKind.MissingUnit => DropUnit(target),
-            FaultKind.SentinelValue => ReplaceNumber(target, Sentinel, "Measurement replaced by a placeholder number."),
+            FaultKind.SentinelValue => ReplaceNumber(target, SentinelLiteral, "Measurement replaced by a placeholder number."),
             FaultKind.FloatNoise => ReplaceNumber(target, WithFloatNoise(NumberLiteral(target)!), "Decimal written with binary floating-point noise."),
             FaultKind.ReducedDatePrecision => ReplaceString(target, StringValue(target)![..10], "dateTime written as a date only."),
-            FaultKind.TrailingWhitespace => ReplaceString(target, StringValue(target) + " ", "Trailing whitespace appended."),
-            FaultKind.PlaceholderText => ReplaceString(target, Placeholder, "Text replaced by a run of underscores."),
+            FaultKind.TrailingWhitespace => ReplaceString(target, StringValue(target) + FaultValues.TrailingWhitespace, "Trailing whitespace appended."),
+            FaultKind.PlaceholderText => ReplaceString(target, FaultValues.Placeholder, "Text replaced by a run of underscores."),
             FaultKind.FreeTextCode => DropCodings(target),
             FaultKind.CodeSystemFallback => ReplaceString(target, localCodeSystem!, "Code system replaced by a local code system."),
-            FaultKind.CorrectedStatus => ReplaceString(target, "corrected", "Final status written as corrected."),
+            FaultKind.CorrectedStatus => ReplaceString(target, FaultValues.CorrectedStatus, "Final status written as corrected."),
             _ => throw Unsupported(fault),
         };
 
@@ -115,11 +112,11 @@ internal static class SingleResourceFaults
     {
         FaultKind.UnitVariant => element.Name == "unit" && IsQuantity(parent) && StringValue(element) is { } unit && UnitVariants.Of(unit).Count > 0,
         FaultKind.MissingUnit => IsQuantity(element) && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
-        FaultKind.SentinelValue => element.Name == "value" && IsQuantity(parent) && NumberLiteral(element) is { } value && value != Sentinel,
+        FaultKind.SentinelValue => element.Name == "value" && IsQuantity(parent) && NumberLiteral(element) is { } value && value != SentinelLiteral,
         FaultKind.FloatNoise => element.InstanceType == "decimal" && NumberLiteral(element) is { } literal && CanCarryNoise(literal),
         FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && dateTime.Contains('T', StringComparison.Ordinal),
         FaultKind.TrailingWhitespace => element.InstanceType == "string" && element.Name is "display" or "text" && StringValue(element) is { Length: > 0 } text && !char.IsWhiteSpace(text[^1]),
-        FaultKind.PlaceholderText => element.InstanceType == "string" && element.Name == "text" && StringValue(element) is { } text && text != Placeholder,
+        FaultKind.PlaceholderText => element.InstanceType == "string" && element.Name == "text" && StringValue(element) is { } text && text != FaultValues.Placeholder,
         FaultKind.FreeTextCode => element.InstanceType == "CodeableConcept" && element.Children("coding").Count > 0 && FreeText(element) is not null,
         FaultKind.CodeSystemFallback => element.Name == "system" && parent.InstanceType == "Coding" && StringValue(element) is { } system && system != localCodeSystem,
         FaultKind.CorrectedStatus => element.Name == "status" && parent.InstanceType is "Observation" or "DiagnosticReport" && StringValue(element) == "final",
@@ -178,9 +175,9 @@ internal static class SingleResourceFaults
         return (before, literal, description);
     }
 
-    // The next double above the value, written in shortest round-trip form: the noise of a binary floating-point export.
+    // The noisy double, written in shortest round-trip form: the noise of a binary floating-point export.
     private static string WithFloatNoise(string literal) =>
-        Math.BitIncrement(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture);
+        FaultValues.WithFloatNoise(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture);
 
     private static bool CanCarryNoise(string literal) =>
         double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value != 0;

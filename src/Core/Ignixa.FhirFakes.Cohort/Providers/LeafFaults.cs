@@ -18,14 +18,8 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// </summary>
 internal static class LeafFaults
 {
-    /// <summary>The run of underscores a redacted or unfilled text field holds.</summary>
-    public const string Placeholder = "___";
-
-    /// <summary>What trailing whitespace appends: one space.</summary>
-    public const string TrailingSpace = " ";
-
     /// <summary>The placeholder number recorded instead of a measurement, written without decimals.</summary>
-    public static readonly ScaledDecimal Sentinel = new(999_999, 0);
+    public static readonly ScaledDecimal Sentinel = new(FaultValues.SentinelValue, 0);
 
     /// <summary>The value of a measured result: <paramref name="value"/>, or a sentinel, implausible or noisy form of it.</summary>
     public static DecimalLiteral Value(in ResourceFaults faults, MeasuredItem item, ScaledDecimal value)
@@ -62,7 +56,7 @@ internal static class LeafFaults
 
     /// <summary>A display or text value, with trailing whitespace.</summary>
     public static string Text(in ResourceFaults faults, string text) =>
-        faults.Inject(FaultKind.TrailingWhitespace) ? text + TrailingSpace : text;
+        faults.Inject(FaultKind.TrailingWhitespace) ? text + FaultValues.TrailingWhitespace : text;
 
     /// <summary>
     /// How a code is written: as free text when <paramref name="freeText"/> (the kind can carry the fault), else in the
