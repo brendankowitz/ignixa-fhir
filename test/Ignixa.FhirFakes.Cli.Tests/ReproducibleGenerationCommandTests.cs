@@ -124,6 +124,21 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
+    public async Task GivenSameSeedAndDifferentObservationStates_WhenRunningResource_ThenObservationIdsDiffer()
+    {
+        // Act
+        var heartRate = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "HeartRate", "--seed", "0");
+        var bodyHeight = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "BodyHeight", "--seed", "0");
+
+        // Assert
+        AssertSucceeded(heartRate);
+        AssertSucceeded(bodyHeight);
+        var heartRateId = JsonNode.Parse(heartRate.Files.Values.Single())!["id"]!.GetValue<string>();
+        var bodyHeightId = JsonNode.Parse(bodyHeight.Files.Values.Single())!["id"]!.GetValue<string>();
+        heartRateId.ShouldNotBe(bodyHeightId);
+    }
+
+    [Fact]
     public async Task GivenSeededRunWithEdgeCasesThenWithout_WhenRunningResourceIntoOneFolder_ThenNoStaleManifestRemains()
     {
         // Arrange

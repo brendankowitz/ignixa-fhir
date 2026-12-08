@@ -5,6 +5,7 @@ using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.EdgeCases;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
+using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -239,32 +240,30 @@ internal static class ResourceCommand
                     return;
                 }
 
-                var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Theme = theme };
-                var context = new Ignixa.FhirFakes.Scenarios.ScenarioContext(new FakeGenerationOptions { Seed = seed, Clock = clock });
-                var patient = PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock).Build();
-                context.Patient = patient;
+                // The builder runs each state under its own keyed scope, so every state draws its own Observation id
+                // rather than all states sharing the first id of the run. Resolved references keep the subject as
+                // Patient/{id} in a standalone file.
+                var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
+                    .WithResolvedReferences()
+                    .WithPatient(static _ => { })
+                    .AddState(observationState)
+                    .Build();
 
-                observationState.Execute(context, faker);
+                var observation = context.Observations[^1];
+                var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
 
-                var allResources = context.AllResources;
-                if (allResources.Count > 0)
-                {
-                    var observation = allResources[allResources.Count - 1];
-                    var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
+                var id = string.IsNullOrEmpty(observation.Id) ? "unknown" : observation.Id;
+                var filename = $"{fhirVersion}-observation-{stateName}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
+                var outputPath = Path.Combine(outFolder, filename);
 
-                    var id = string.IsNullOrEmpty(observation.Id) ? "unknown" : observation.Id;
-                    var filename = $"{fhirVersion}-observation-{stateName}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json";
-                    var outputPath = Path.Combine(outFolder, filename);
+                await WriteOutputAsync(outputPath, observation.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
-                    await WriteOutputAsync(outputPath, observation.SerializeToString(pretty: true), replaceExisting, cancellationToken);
+                Console.WriteLine($"✓ Generated Observation ({stateName}): {outputPath}");
 
-                    Console.WriteLine($"✓ Generated Observation ({stateName}): {outputPath}");
+                await ReportManifestAsync(outputPath, manifest, cancellationToken);
 
-                    await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-                    if (validate)
-                        RunValidation(observation, schemaProvider, "Observation", fhirVersion, includeInvalid);
-                }
+                if (validate)
+                    RunValidation(observation, schemaProvider, "Observation", fhirVersion, includeInvalid);
             }
             else
             {
