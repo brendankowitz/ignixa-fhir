@@ -5,6 +5,7 @@
 
 using System.Buffers;
 using System.Text;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -44,8 +45,8 @@ internal sealed class MedicationEmitter
 
     private static ReadOnlySpan<byte> Head => "{\"resourceType\":\"Medication\",\"id\":\""u8;
 
-    private static ReadOnlySpan<byte> CodingOpen =>
-        ",\"code\":{\"coding\":[{\"system\":\"http://www.nlm.nih.gov/research/umls/rxnorm\",\"code\":\""u8;
+    private static readonly byte[] CodingOpen = Encoding.UTF8.GetBytes(
+        $",\"code\":{{\"coding\":[{{\"system\":\"{CodeSystems.RxNorm}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> SystemCodingOpen => ",\"code\":{\"coding\":[{\"system\":\""u8;
 

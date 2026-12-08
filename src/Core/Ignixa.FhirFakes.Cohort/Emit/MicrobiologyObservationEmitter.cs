@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Text;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
@@ -54,7 +55,8 @@ internal sealed class MicrobiologyObservationEmitter
 
     private static ReadOnlySpan<byte> AfterEncounter => "\"},\"effectiveDateTime\":\""u8;
 
-    private static ReadOnlySpan<byte> ValueOpen => "\",\"valueCodeableConcept\":{\"coding\":[{\"system\":\"http://snomed.info/sct\",\"code\":\""u8;
+    private static readonly byte[] ValueOpen = Encoding.UTF8.GetBytes(
+        $"\",\"valueCodeableConcept\":{{\"coding\":[{{\"system\":\"{CodeSystems.SnomedCt}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> ValueSystemOpen => "\",\"valueCodeableConcept\":{\"coding\":[{\"system\":\""u8;
 

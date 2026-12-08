@@ -56,11 +56,9 @@ internal sealed class PatientEmitter
     private static ReadOnlySpan<byte> ExtensionClose => "]"u8;
 
     // Segments naming shared terminology are encoded once from Ignixa.FhirFakes' constants.
-    private static readonly byte[] RaceOpen = Encoding.UTF8.GetBytes(
-        $"{{\"url\":\"{UsCoreUrls.RaceExtension}\",\"extension\":[{{\"url\":\"ombCategory\",\"valueCoding\":{{\"system\":\"{CodeSystems.CdcRaceAndEthnicity}\",\"code\":\"");
+    private static readonly byte[] RaceOpen = EncodeOmbCategoryOpen(UsCoreUrls.RaceExtension);
 
-    private static readonly byte[] EthnicityOpen = Encoding.UTF8.GetBytes(
-        $"{{\"url\":\"{UsCoreUrls.EthnicityExtension}\",\"extension\":[{{\"url\":\"ombCategory\",\"valueCoding\":{{\"system\":\"{CodeSystems.CdcRaceAndEthnicity}\",\"code\":\"");
+    private static readonly byte[] EthnicityOpen = EncodeOmbCategoryOpen(UsCoreUrls.EthnicityExtension);
 
     private static ReadOnlySpan<byte> CodingAfterCode => "\",\"display\":\""u8;
 
@@ -291,4 +289,8 @@ internal sealed class PatientEmitter
         AppendString(display, destination, ref position);
         Append(OmbClose, destination, ref position);
     }
+
+    // The opening of a US Core race or ethnicity extension through its ombCategory code slot.
+    private static byte[] EncodeOmbCategoryOpen(string url) => Encoding.UTF8.GetBytes(
+        $"{{\"url\":\"{url}\",\"extension\":[{{\"url\":\"ombCategory\",\"valueCoding\":{{\"system\":\"{CodeSystems.CdcRaceAndEthnicity}\",\"code\":\"");
 }
