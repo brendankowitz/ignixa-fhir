@@ -27,5 +27,10 @@
     <ProjectReference Include="..\Ignixa.Serialization.TestSupport\Ignixa.Serialization.TestSupport.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The banned-API scanner and repo-root lookup shared by the source guards. -->
+    <Compile Include="..\Shared\SourceGuard.cs" Link="Shared\SourceGuard.cs" />
+  </ItemGroup>
+
 </Project>
 
