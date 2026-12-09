@@ -106,8 +106,9 @@ where `learn` can fit it.
   `UnseededEntropy` holds every unseeded source.
 - `NondeterminismGuardTests` fails the build's tests on `Random.Shared`, `new Random(` and `Guid.NewGuid` outside
   `UnseededEntropy`, and on wall-clock reads (including `TimeProvider.System` and `DateTime.Today`) and unseeded
-  `new Faker()`/`new Randomizer()` anywhere; the cohort's banned-API guard also scans `Determinism`, `Terminology` and
-  `DataQuality`.
+  `new Faker()`/`new Randomizer()` anywhere. `PortableDeterminismGuardTests`, in the Fakes tests, also bans
+  platform-dependent APIs (transcendental math, hash codes, time zones, any `Random`, timers) in `Determinism`,
+  `Terminology` and `DataQuality`; the cohort's banned-API guard scans only the cohort library.
 
 ### One fault vocabulary, two appliers (`Ignixa.FhirFakes.DataQuality`)
 
@@ -180,8 +181,8 @@ ADR 2611's 988 MB/s within run-to-run noise, so building on Fakes cost the hot p
 ### Cohort output unchanged
 
 Every cohort engine golden is byte-identical after each step (no golden was regenerated; `CohortInfo.EngineVersion`
-stays 5), the cohort suite passes on both target frameworks, and the banned-API guard scans the Fakes folders the cohort
-consumes.
+stays 5), the cohort suite passes on both target frameworks, and `PortableDeterminismGuardTests` in the Fakes tests
+holds the Fakes folders the cohort consumes to the cohort's portability rules.
 
 ### Fakes reproducibility
 
