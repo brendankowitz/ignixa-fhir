@@ -30,7 +30,8 @@
   <ItemGroup>
     <!-- The banned-API scanner and repo-root lookup shared by the source guards. -->
     <Compile Include="..\Shared\SourceGuard.cs" Link="Shared\SourceGuard.cs" />
-  </ItemGroup>
+    <Compile Include="..\Shared\BannedApi.cs" Link="Shared\BannedApi.cs" />
+    <Compile Include="..\Shared\RepoRoot.cs" Link="Shared\RepoRoot.cs" />  </ItemGroup>
 
 </Project>
 

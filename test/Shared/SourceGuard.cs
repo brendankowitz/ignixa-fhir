@@ -3,33 +3,15 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Text.RegularExpressions;
-
 namespace Ignixa.Tests.Shared;
 
 /// <summary>
 /// Scans C# sources for banned APIs. Linked into each test project that guards a source tree, so each project keeps
-/// its own rules as data and shares only the mechanism. All paths are relative to the repository root (the directory
-/// holding <c>All.sln</c>) with <c>/</c> separators.
+/// its own rules as data and shares only the mechanism. All paths are relative to the repository root (see
+/// <see cref="RepoRoot"/>) with <c>/</c> separators.
 /// </summary>
 internal static class SourceGuard
 {
-    private const string SolutionFileName = "All.sln";
-
-    /// <exception cref="InvalidOperationException">No ancestor of the test output directory holds <c>All.sln</c>.</exception>
-    public static string FindRepoRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, SolutionFileName)))
-        {
-            directory = directory.Parent;
-        }
-
-        return directory?.FullName
-            ?? throw new InvalidOperationException(
-                $"Could not find repo root: no {SolutionFileName} in any ancestor of {AppContext.BaseDirectory}.");
-    }
-
     /// <summary>
     /// Returns one <c>path:line: name</c> entry per banned match in the <c>*.cs</c> files under
     /// <paramref name="directories"/>, outside <c>bin</c> and <c>obj</c>. Lines that are wholly comments are skipped, so
@@ -38,7 +20,7 @@ internal static class SourceGuard
     /// </summary>
     public static IReadOnlyList<string> FindOffenders(IReadOnlyCollection<BannedApi> banned, params string[] directories)
     {
-        string root = FindRepoRoot();
+        string root = RepoRoot.Find();
         List<string> offenders = [];
         HashSet<string> scanned = new(StringComparer.Ordinal);
         foreach (string directory in directories)
@@ -85,20 +67,3 @@ internal static class SourceGuard
             .Any(segment => segment is "bin" or "obj");
 }
 
-/// <summary>
-/// An API a source guard bans, matched per line; <see cref="ExemptFile"/> is the one repo-relative file allowed to use it.
-/// </summary>
-internal sealed record BannedApi(string Name, Regex Pattern, string? ExemptFile = null)
-{
-    /// <summary>
-    /// Bans <paramref name="literal"/> verbatim. A <c>Math</c> member is matched only when <c>Math</c> is not the tail of
-    /// a longer identifier, so the deterministic <c>DeterministicMath.Log</c> is allowed while <c>Math.Log</c> and
-    /// <c>System.Math.Log</c> are not.
-    /// </summary>
-    public static BannedApi Literal(string literal, string? exemptFile = null) =>
-        Matching(literal, literal.StartsWith("Math", StringComparison.Ordinal) ? @"(?<!\w)" + Regex.Escape(literal) : Regex.Escape(literal), exemptFile);
-
-    /// <summary>Bans lines matching <paramref name="pattern"/>, a culture-invariant regular expression.</summary>
-    public static BannedApi Matching(string name, string pattern, string? exemptFile = null) =>
-        new(name, new Regex(pattern, RegexOptions.CultureInvariant), exemptFile);
-}

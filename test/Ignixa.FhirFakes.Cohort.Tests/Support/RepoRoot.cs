@@ -3,15 +3,14 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using Ignixa.Tests.Shared;
-
 namespace Ignixa.FhirFakes.Cohort.Tests.Support;
 
 /// <summary>
-/// Locates the repository root (the directory holding <c>All.sln</c>) so tests can read source-tree files such as
-/// goldens and engine docs. The walk itself is <see cref="SourceGuard.FindRepoRoot"/>, shared with the Fakes tests.
+/// The repository root for this project's tests, which reach it through the <c>Support</c> namespace; the walk itself
+/// is the shared <see cref="Ignixa.Tests.Shared.RepoRoot"/>.
 /// </summary>
 internal static class RepoRoot
 {
-    public static string Find() => SourceGuard.FindRepoRoot();
+    /// <exception cref="InvalidOperationException">No ancestor of the test output directory holds <c>.git</c>.</exception>
+    public static string Find() => Ignixa.Tests.Shared.RepoRoot.Find();
 }
