@@ -137,35 +137,16 @@ public sealed class CarePlanState : ScenarioState
         {
             foreach (var category in Categories)
             {
-                categoryArray.Add(new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = category.System,
-                            ["code"] = category.Code,
-                            ["display"] = category.Display
-                        }
-                    }
-                });
+                categoryArray.Add(FhirJson.CodeableConcept(category));
             }
         }
         else
         {
             // Default to assess-plan category (US Core)
-            categoryArray.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://hl7.org/fhir/us/core/CodeSystem/careplan-category",
-                        ["code"] = "assess-plan",
-                        ["display"] = "Assessment and Plan of Treatment"
-                    }
-                }
-            });
+            categoryArray.Add(FhirJson.CodeableConcept(
+                "http://hl7.org/fhir/us/core/CodeSystem/careplan-category",
+                "assess-plan",
+                "Assessment and Plan of Treatment"));
         }
         node["category"] = categoryArray;
 
@@ -259,19 +240,7 @@ public sealed class CarePlanState : ScenarioState
                     ["detail"] = new JsonObject
                     {
                         ["status"] = activity.Status,
-                        ["code"] = new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = activity.Detail.System,
-                                    ["code"] = activity.Detail.Code,
-                                    ["display"] = activity.Detail.Display
-                                }
-                            },
-                            ["text"] = activity.Description ?? activity.Detail.Display
-                        }
+                        ["code"] = FhirJson.CodeableConcept(activity.Detail, activity.Description ?? activity.Detail.Display)
                     }
                 };
 

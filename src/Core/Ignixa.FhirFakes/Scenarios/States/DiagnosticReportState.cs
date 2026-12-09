@@ -138,18 +138,7 @@ public sealed class DiagnosticReportState : ScenarioState, ICodedScenarioState
 
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/v2-0074",
-                        ["code"] = categoryCode,
-                        ["display"] = categoryDisplay
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v2-0074", categoryCode, categoryDisplay)
         };
 
         // Set encounter reference if available (STU3 uses "context" instead of "encounter")
@@ -256,34 +245,11 @@ public sealed class DiagnosticReportState : ScenarioState, ICodedScenarioState
         // Set category as laboratory
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/observation-category",
-                        ["code"] = "laboratory",
-                        ["display"] = "Laboratory"
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/observation-category", "laboratory", "Laboratory")
         };
 
         // Set code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = code.System,
-                    ["code"] = code.Code,
-                    ["display"] = code.Display
-                }
-            },
-            ["text"] = code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(code, code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject

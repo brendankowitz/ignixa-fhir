@@ -122,18 +122,7 @@ public sealed class CoverageState : ScenarioState
         // Set type
         if (!string.IsNullOrEmpty(TypeCode))
         {
-            node["type"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-                        ["code"] = TypeCode,
-                        ["display"] = TypeDisplay ?? TypeCode
-                    }
-                }
-            };
+            node["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v3-ActCode", TypeCode, TypeDisplay ?? TypeCode);
         }
 
         // Set policyHolder (patient reference - who owns the policy)
@@ -164,18 +153,10 @@ public sealed class CoverageState : ScenarioState
         };
 
         // Set relationship
-        node["relationship"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/subscriber-relationship",
-                    ["code"] = Relationship,
-                    ["display"] = MapRelationshipToDisplay(Relationship)
-                }
-            }
-        };
+        node["relationship"] = FhirJson.CodeableConcept(
+            "http://terminology.hl7.org/CodeSystem/subscriber-relationship",
+            Relationship,
+            MapRelationshipToDisplay(Relationship));
 
         // Set period (start/end dates)
         node["period"] = FhirDates.Period(StartDate ?? context.BirthDate, EndDate);
@@ -209,17 +190,7 @@ public sealed class CoverageState : ScenarioState
         {
             classArray.Add(new JsonObject
             {
-                ["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://terminology.hl7.org/CodeSystem/coverage-class",
-                            ["code"] = "group"
-                        }
-                    }
-                },
+                ["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/coverage-class", "group"),
                 ["value"] = GroupId,
                 ["name"] = "Insurance Group"
             });
@@ -229,17 +200,7 @@ public sealed class CoverageState : ScenarioState
         {
             classArray.Add(new JsonObject
             {
-                ["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://terminology.hl7.org/CodeSystem/coverage-class",
-                            ["code"] = "subgroup"
-                        }
-                    }
-                },
+                ["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/coverage-class", "subgroup"),
                 ["value"] = Dependent.Value.ToString(),
                 ["name"] = "Dependent"
             });

@@ -268,10 +268,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
                 coding["display"] = display;
             }
 
-            array.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray { coding }
-            });
+            array.Add(FhirJson.CodeableConcept(coding));
         }
 
         return array;

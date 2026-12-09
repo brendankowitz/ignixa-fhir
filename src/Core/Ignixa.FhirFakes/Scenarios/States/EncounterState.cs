@@ -68,32 +68,15 @@ public sealed class EncounterState : ScenarioState, ICodedScenarioState
 
         // Set class. R4/R4B/STU3: a single Coding (0..1). R5: 0..* CodeableConcept, so it
         // must be a JSON array of CodeableConcept.
-        var classCoding = new JsonObject
-        {
-            ["system"] = FhirCode.Systems.EncounterType,
-            ["code"] = EncounterClass,
-            ["display"] = EncounterType.Display
-        };
+        var classCoding = FhirJson.Coding(FhirCode.Systems.EncounterType, EncounterClass, EncounterType.Display);
         node["class"] = faker.SchemaProvider.IsR5OrLater()
-            ? new JsonArray { new JsonObject { ["coding"] = new JsonArray { classCoding } } }
+            ? new JsonArray { FhirJson.CodeableConcept(classCoding) }
             : classCoding;
 
         // Set type
         node["type"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = EncounterType.System,
-                        ["code"] = EncounterType.Code,
-                        ["display"] = EncounterType.Display
-                    }
-                },
-                ["text"] = EncounterType.Display
-            }
+            FhirJson.CodeableConcept(EncounterType, EncounterType.Display)
         };
 
         // Set patient reference
@@ -150,18 +133,7 @@ public sealed class EncounterState : ScenarioState, ICodedScenarioState
                 {
                     ["type"] = new JsonArray
                     {
-                        new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
-                                    ["code"] = "PPRF",
-                                    ["display"] = "Primary Performer"
-                                }
-                            }
-                        }
+                        FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v3-ParticipationType", "PPRF", "Primary Performer")
                     },
                     [actorField] = new JsonObject
                     {

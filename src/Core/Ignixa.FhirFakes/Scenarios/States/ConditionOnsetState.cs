@@ -72,17 +72,7 @@ public sealed class ConditionOnsetState : ScenarioState, ICodedScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["clinicalStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-clinical",
-                        ["code"] = ClinicalStatus
-                    }
-                }
-            };
+            node["clinicalStatus"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-clinical", ClinicalStatus);
         }
 
         // Set verification status (version-aware)
@@ -94,49 +84,17 @@ public sealed class ConditionOnsetState : ScenarioState, ICodedScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["verificationStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-ver-status",
-                        ["code"] = VerificationStatus
-                    }
-                }
-            };
+            node["verificationStatus"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-ver-status", VerificationStatus);
         }
 
         // Set category
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-category",
-                        ["code"] = Category
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-category", Category)
         };
 
         // Set condition code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject

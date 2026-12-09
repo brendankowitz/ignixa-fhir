@@ -80,18 +80,7 @@ public sealed class CareTeamState : ScenarioState
         var categoryCode = Category ?? new FhirCode("http://loinc.org", "LA27976-2", "Clinical research");
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = categoryCode.System,
-                        ["code"] = categoryCode.Code,
-                        ["display"] = categoryCode.Display
-                    }
-                }
-            }
+            FhirJson.CodeableConcept(categoryCode)
         };
 
         // Add participants by StateId
@@ -107,18 +96,7 @@ public sealed class CareTeamState : ScenarioState
                     {
                         ["role"] = new JsonArray
                         {
-                            new JsonObject
-                            {
-                                ["coding"] = new JsonArray
-                                {
-                                    new JsonObject
-                                    {
-                                        ["system"] = "http://snomed.info/sct",
-                                        ["code"] = "223366009",
-                                        ["display"] = "Healthcare professional"
-                                    }
-                                }
-                            }
+                            FhirJson.CodeableConcept("http://snomed.info/sct", "223366009", "Healthcare professional")
                         },
                         ["member"] = new JsonObject
                         {

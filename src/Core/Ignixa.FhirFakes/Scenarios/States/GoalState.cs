@@ -114,48 +114,17 @@ public sealed class GoalState : ScenarioState
         // Set achievement status if provided
         if (!string.IsNullOrEmpty(AchievementStatus))
         {
-            node["achievementStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/goal-achievement",
-                        ["code"] = AchievementStatus,
-                        ["display"] = FormatAchievementStatusDisplay(AchievementStatus)
-                    }
-                }
-            };
+            node["achievementStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/goal-achievement",
+                AchievementStatus,
+                FormatAchievementStatusDisplay(AchievementStatus));
         }
 
         // Set priority
-        node["priority"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/goal-priority",
-                    ["code"] = Priority,
-                    ["display"] = FormatPriorityDisplay(Priority)
-                }
-            }
-        };
+        node["priority"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/goal-priority", Priority, FormatPriorityDisplay(Priority));
 
         // Set description (required)
-        node["description"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Description.System,
-                    ["code"] = Description.Code,
-                    ["display"] = Description.Display
-                }
-            },
-            ["text"] = Description.Display
-        };
+        node["description"] = FhirJson.CodeableConcept(Description, Description.Display);
 
         // Set subject reference (patient)
         node["subject"] = new JsonObject
@@ -179,18 +148,7 @@ public sealed class GoalState : ScenarioState
                 {
                     var targetNode = new JsonObject
                     {
-                        ["measure"] = new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = target.Measure.System,
-                                    ["code"] = target.Measure.Code,
-                                    ["display"] = target.Measure.Display
-                                }
-                            }
-                        }
+                        ["measure"] = FhirJson.CodeableConcept(target.Measure)
                     };
 
                     if (target.TargetValue.HasValue)
@@ -228,18 +186,7 @@ public sealed class GoalState : ScenarioState
         // Set category (US Core requires at least one category)
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/goal-category",
-                        ["code"] = "physiotherapy",
-                        ["display"] = "Physiotherapy"
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/goal-category", "physiotherapy", "Physiotherapy")
         };
 
         // Set note if provided

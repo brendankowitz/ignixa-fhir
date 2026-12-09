@@ -319,12 +319,7 @@ public sealed class OrganizationAffiliationBuilder : FhirResourceBuilder<Organiz
                 coding["display"] = display;
             }
 
-            var concept = new JsonObject
-            {
-                ["coding"] = new JsonArray { coding }
-            };
-
-            array.Add(concept);
+            array.Add(FhirJson.CodeableConcept(coding));
         }
 
         return array;

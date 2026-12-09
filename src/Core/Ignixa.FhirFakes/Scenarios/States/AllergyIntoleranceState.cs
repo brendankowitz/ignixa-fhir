@@ -121,18 +121,10 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["clinicalStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
-                        ["code"] = ClinicalStatus,
-                        ["display"] = MapClinicalStatusToDisplay(ClinicalStatus)
-                    }
-                }
-            };
+            node["clinicalStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+                ClinicalStatus,
+                MapClinicalStatusToDisplay(ClinicalStatus));
         }
 
         // Set verification status (version-aware)
@@ -145,18 +137,10 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["verificationStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
-                        ["code"] = VerificationStatus,
-                        ["display"] = MapVerificationStatusToDisplay(VerificationStatus)
-                    }
-                }
-            };
+            node["verificationStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+                VerificationStatus,
+                MapVerificationStatusToDisplay(VerificationStatus));
         }
 
         // Set type
@@ -165,19 +149,11 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
         var isR5Plus = faker.SchemaProvider.IsR5OrLater();
         if (isR5Plus)
         {
-            node["type"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://hl7.org/fhir/allergy-intolerance-type",
-                        ["code"] = Type,
-                        ["display"] = MapTypeToDisplay(Type)
-                    }
-                },
-                ["text"] = MapTypeToDisplay(Type)
-            };
+            node["type"] = FhirJson.CodeableConcept(
+                "http://hl7.org/fhir/allergy-intolerance-type",
+                Type,
+                MapTypeToDisplay(Type),
+                MapTypeToDisplay(Type));
         }
         else
         {
@@ -193,19 +169,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
         node["criticality"] = criticalityValue;
 
         // Set allergen code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["patient"] = new JsonObject
@@ -268,18 +232,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
             {
                 new JsonObject
                 {
-                    ["function"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["system"] = "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
-                                ["code"] = "author",
-                                ["display"] = "Author"
-                            }
-                        }
-                    },
+                    ["function"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/provenance-participant-type", "author", "Author"),
                     ["actor"] = actorNode
                 }
             };
@@ -409,19 +362,11 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
         {
             var manifestationCode = MapReactionToCode(reaction);
 
-            var manifestationConcept = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = FhirCode.Systems.SnomedCt,
-                        ["code"] = manifestationCode.Code,
-                        ["display"] = manifestationCode.Display
-                    }
-                },
-                ["text"] = reaction
-            };
+            var manifestationConcept = FhirJson.CodeableConcept(
+                FhirCode.Systems.SnomedCt,
+                manifestationCode.Code,
+                manifestationCode.Display,
+                reaction);
 
             // STU3/R4/R4B: manifestation is CodeableConcept[].
             // R5+: manifestation is CodeableReference[], so the coded value moves under "concept".

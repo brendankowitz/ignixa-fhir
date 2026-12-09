@@ -165,34 +165,11 @@ public sealed class ObservationState : ScenarioState, ICodedScenarioState
         // Set category
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/observation-category",
-                        ["code"] = "vital-signs",
-                        ["display"] = "Vital Signs"
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/observation-category", "vital-signs", "Vital Signs")
         };
 
         // Set observation code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject
@@ -245,18 +222,7 @@ public sealed class ObservationState : ScenarioState, ICodedScenarioState
 
             var componentNode = new JsonObject
             {
-                ["code"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = component.Code.System,
-                            ["code"] = component.Code.Code,
-                            ["display"] = component.Code.Display
-                        }
-                    }
-                },
+                ["code"] = FhirJson.CodeableConcept(component.Code),
                 [componentValueField] = new JsonObject
                 {
                     ["value"] = compValue,

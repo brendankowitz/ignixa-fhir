@@ -1259,11 +1259,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             // Add type coding if this is a typed identifier
             if (config.HasTypeCoding)
             {
-                var typeCoding = new JsonObject
-                {
-                    ["system"] = config.TypeSystem,
-                    ["code"] = config.TypeCode
-                };
+                var typeCoding = FhirJson.Coding(config.TypeSystem, config.TypeCode);
 
                 // Add type display if provided
                 if (!string.IsNullOrEmpty(config.TypeDisplay))
@@ -1271,10 +1267,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
                     typeCoding["display"] = config.TypeDisplay;
                 }
 
-                identifier["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray { typeCoding }
-                };
+                identifier["type"] = FhirJson.CodeableConcept(typeCoding);
             }
 
             identifierArray.Add(identifier);
@@ -1299,6 +1292,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         /// <summary>
         /// Returns true if this is a typed identifier (has type coding).
         /// </summary>
+        [MemberNotNullWhen(true, nameof(TypeSystem), nameof(TypeCode))]
         public bool HasTypeCoding => !string.IsNullOrEmpty(TypeSystem) && !string.IsNullOrEmpty(TypeCode);
     }
 

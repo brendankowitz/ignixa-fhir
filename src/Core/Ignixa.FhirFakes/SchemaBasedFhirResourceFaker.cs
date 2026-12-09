@@ -847,11 +847,7 @@ public class SchemaBasedFhirResourceFaker
         }
 
         // Fall back to heuristic-based generation
-        return new JsonObject
-        {
-            ["coding"] = new JsonArray(GenerateCoding(context, element)),
-            ["text"] = _faker.Lorem.Sentence(3)
-        };
+        return FhirJson.CodeableConcept(GenerateCoding(context, element), _faker.Lorem.Sentence(3));
     }
 
     /// <summary>
@@ -898,11 +894,7 @@ public class SchemaBasedFhirResourceFaker
         // Generic fallback
         return new JsonObject
         {
-            ["concept"] = new JsonObject
-            {
-                ["coding"] = new JsonArray(GenerateCoding(context, element)),
-                ["text"] = _faker.Lorem.Sentence(3)
-            }
+            ["concept"] = FhirJson.CodeableConcept(GenerateCoding(context, element), _faker.Lorem.Sentence(3))
         };
     }
 
@@ -1019,12 +1011,7 @@ public class SchemaBasedFhirResourceFaker
     /// </summary>
     private JsonObject CreateGenericCoding()
     {
-        return new JsonObject
-        {
-            ["system"] = FhirCode.Systems.SnomedCt,
-            ["code"] = _faker.Random.Int(10000, 99999).ToString(),
-            ["display"] = _faker.Lorem.Word()
-        };
+        return FhirJson.Coding(FhirCode.Systems.SnomedCt, _faker.Random.Int(10000, 99999).ToString(), _faker.Lorem.Word());
     }
 
     /// <summary>

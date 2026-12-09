@@ -108,36 +108,16 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
         // Set category
         // R4/R4B/STU3: 0..1 CodeableConcept (single object). R5: 0..* CodeableConcept (JSON array).
         var categoryValue = Category ?? InferCategory();
-        var categoryCodeableConcept = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://snomed.info/sct",
-                    ["code"] = MapCategoryToCode(categoryValue),
-                    ["display"] = MapCategoryToDisplay(categoryValue)
-                }
-            }
-        };
+        var categoryCodeableConcept = FhirJson.CodeableConcept(
+            "http://snomed.info/sct",
+            MapCategoryToCode(categoryValue),
+            MapCategoryToDisplay(categoryValue));
         node["category"] = faker.SchemaProvider.IsR5OrLater()
             ? new JsonArray { categoryCodeableConcept }
             : categoryCodeableConcept;
 
         // Set procedure code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject
@@ -212,18 +192,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
             new JsonObject
             {
                 ["actor"] = performerActor,
-                [performerFunctionField] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://snomed.info/sct",
-                            ["code"] = "304292004",
-                            ["display"] = "Surgeon"
-                        }
-                    }
-                }
+                [performerFunctionField] = FhirJson.CodeableConcept("http://snomed.info/sct", "304292004", "Surgeon")
             }
         };
 
@@ -241,19 +210,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
         {
             node["bodySite"] = new JsonArray
             {
-                new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = FhirCode.Systems.SnomedCt,
-                            ["code"] = MapBodySiteToCode(BodySite),
-                            ["display"] = BodySite
-                        }
-                    },
-                    ["text"] = BodySite
-                }
+                FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, MapBodySiteToCode(BodySite), BodySite, BodySite)
             };
         }
 
@@ -436,18 +393,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
 
         if (ReasonCode is not null)
         {
-            var concept = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = ReasonCode.System,
-                        ["code"] = ReasonCode.Code,
-                        ["display"] = ReasonCode.Display
-                    }
-                }
-            };
+            var concept = FhirJson.CodeableConcept(ReasonCode);
             SetReasonConcept(node, concept, isR5Plus);
         }
         else if (!string.IsNullOrEmpty(ReasonConditionAttribute) &&

@@ -10,7 +10,8 @@ namespace Ignixa.FhirFakes;
 
 /// <summary>
 /// Writes single-coding FHIR <c>Coding</c> and <c>CodeableConcept</c> JSON. Properties appear in the order system, code,
-/// display (Coding) and coding, text (CodeableConcept); a null display or text is omitted.
+/// display (Coding) and coding, text (CodeableConcept); a null display or text is omitted. A concept can also wrap a
+/// coding its caller built, for codings whose properties are optional or ordered differently.
 /// </summary>
 internal static class FhirJson
 {
@@ -45,7 +46,7 @@ internal static class FhirJson
     public static JsonObject CodeableConcept(string system, string code, string? display = null, string? text = null) =>
         CodeableConcept(Coding(system, code, display), text);
 
-    private static JsonObject CodeableConcept(JsonObject coding, string? text)
+    public static JsonObject CodeableConcept(JsonObject coding, string? text = null)
     {
         var concept = new JsonObject
         {

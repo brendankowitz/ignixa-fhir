@@ -104,19 +104,7 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
         node["status"] = Status;
 
         // Set vaccine code
-        node["vaccineCode"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["vaccineCode"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["patient"] = new JsonObject
@@ -170,32 +158,16 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
 
         // Set administration site
         var administrationSite = Site ?? GenerateSite(bogus);
-        node["site"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ActSite",
-                    ["code"] = MapSiteToCode(administrationSite),
-                    ["display"] = administrationSite
-                }
-            }
-        };
+        node["site"] = FhirJson.CodeableConcept(
+            "http://terminology.hl7.org/CodeSystem/v3-ActSite",
+            MapSiteToCode(administrationSite),
+            administrationSite);
 
         // Set route of administration
-        node["route"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
-                    ["code"] = MapRouteToCode(Route),
-                    ["display"] = MapRouteToDisplay(Route)
-                }
-            }
-        };
+        node["route"] = FhirJson.CodeableConcept(
+            "http://terminology.hl7.org/CodeSystem/v3-RouteOfAdministration",
+            MapRouteToCode(Route),
+            MapRouteToDisplay(Route));
 
         // Set dose quantity
         node["doseQuantity"] = new JsonObject
@@ -229,18 +201,7 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
             {
                 new JsonObject
                 {
-                    ["role"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["system"] = "http://hl7.org/fhir/v2/0443",
-                                ["code"] = "AP",
-                                ["display"] = "Administering Provider"
-                            }
-                        }
-                    },
+                    ["role"] = FhirJson.CodeableConcept("http://hl7.org/fhir/v2/0443", "AP", "Administering Provider"),
                     ["actor"] = performerRef
                 }
             };
@@ -252,18 +213,7 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
             {
                 new JsonObject
                 {
-                    ["function"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["system"] = "http://terminology.hl7.org/CodeSystem/v2-0443",
-                                ["code"] = "AP",
-                                ["display"] = "Administering Provider"
-                            }
-                        }
-                    },
+                    ["function"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v2-0443", "AP", "Administering Provider"),
                     ["actor"] = performerRef
                 }
             };
@@ -317,36 +267,17 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
         if (isSTU3)
         {
             // targetDisease is required in STU3 - use a generic code based on vaccine
+            // (840539006: disease caused by SARS-CoV-2, used as a generic disease code)
             protocol["targetDisease"] = new JsonArray
             {
-                new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = FhirCode.Systems.SnomedCt,
-                            ["code"] = "840539006", // Disease caused by SARS-CoV-2 (generic disease code)
-                            ["display"] = "Infectious disease"
-                        }
-                    },
-                    ["text"] = "Target disease"
-                }
+                FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, "840539006", "Infectious disease", "Target disease"),
             };
 
             // doseStatus is required in STU3
-            protocol["doseStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/vaccination-protocol-dose-status",
-                        ["code"] = "count",
-                        ["display"] = "Counts"
-                    }
-                }
-            };
+            protocol["doseStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/vaccination-protocol-dose-status",
+                "count",
+                "Counts");
         }
 
         return protocol;

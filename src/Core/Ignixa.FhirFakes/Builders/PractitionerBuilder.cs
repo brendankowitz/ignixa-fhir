@@ -262,10 +262,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
 
             var qualification = new JsonObject
             {
-                ["code"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray { coding }
-                }
+                ["code"] = FhirJson.CodeableConcept(coding)
             };
 
             qualifications.Add(qualification);

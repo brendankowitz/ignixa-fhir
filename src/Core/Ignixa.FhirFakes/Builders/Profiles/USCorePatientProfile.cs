@@ -193,12 +193,7 @@ public sealed class USCorePatientProfile : IPatientProfile
             extensions.Add(new JsonObject
             {
                 ["url"] = "ombCategory",
-                ["valueCoding"] = new JsonObject
-                {
-                    ["system"] = category.System,
-                    ["code"] = category.Code,
-                    ["display"] = category.Display,
-                },
+                ["valueCoding"] = FhirJson.Coding(category),
             });
         }
 

@@ -15,10 +15,6 @@ internal static class FhirFakeTags
     {
         ArgumentNullException.ThrowIfNull(code);
 
-        return new JsonObject
-        {
-            ["system"] = TestIsolationCodeSystem,
-            ["code"] = code
-        };
+        return FhirJson.Coding(TestIsolationCodeSystem, code);
     }
 }

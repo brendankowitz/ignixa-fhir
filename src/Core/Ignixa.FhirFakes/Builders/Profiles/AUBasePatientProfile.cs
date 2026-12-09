@@ -97,12 +97,7 @@ public sealed class AUBasePatientProfile : IPatientProfile
             yield return new JsonObject
             {
                 ["url"] = "http://hl7.org.au/fhir/StructureDefinition/indigenous-status",
-                ["valueCoding"] = new JsonObject
-                {
-                    ["system"] = IndigenousStatusSystem,
-                    ["code"] = status,
-                    ["display"] = display
-                }
+                ["valueCoding"] = FhirJson.Coding(IndigenousStatusSystem, status, display)
             };
         }
 

@@ -146,18 +146,7 @@ public sealed class UKCorePatientProfile : IPatientProfile
             yield return new JsonObject
             {
                 ["url"] = "https://fhir.hl7.org.uk/StructureDefinition/Extension-UKCore-EthnicCategory",
-                ["valueCodeableConcept"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "https://fhir.hl7.org.uk/CodeSystem/UKCore-EthnicCategory",
-                            ["code"] = code,
-                            ["display"] = display
-                        }
-                    }
-                }
+                ["valueCodeableConcept"] = FhirJson.CodeableConcept("https://fhir.hl7.org.uk/CodeSystem/UKCore-EthnicCategory", code, display)
             };
         }
 
@@ -184,18 +173,10 @@ public sealed class UKCorePatientProfile : IPatientProfile
                 new JsonObject
                 {
                     ["url"] = "https://fhir.hl7.org.uk/StructureDefinition/Extension-UKCore-NHSNumberVerificationStatus",
-                    ["valueCodeableConcept"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["system"] = "https://fhir.hl7.org.uk/CodeSystem/UKCore-NHSNumberVerificationStatus",
-                                ["code"] = "01",
-                                ["display"] = "Number present and verified"
-                            }
-                        }
-                    }
+                    ["valueCodeableConcept"] = FhirJson.CodeableConcept(
+                        "https://fhir.hl7.org.uk/CodeSystem/UKCore-NHSNumberVerificationStatus",
+                        "01",
+                        "Number present and verified")
                 }
             }
         };
