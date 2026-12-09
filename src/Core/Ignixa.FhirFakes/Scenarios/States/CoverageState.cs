@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Terminology;
 using Ignixa.Serialization.SourceNodes;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
@@ -122,7 +123,7 @@ public sealed class CoverageState : ScenarioState
         // Set type
         if (!string.IsNullOrEmpty(TypeCode))
         {
-            node["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v3-ActCode", TypeCode, TypeDisplay ?? TypeCode);
+            node["type"] = FhirJson.CodeableConcept(CodeSystems.V3ActCode, TypeCode, TypeDisplay ?? TypeCode);
         }
 
         // Set policyHolder (patient reference - who owns the policy)

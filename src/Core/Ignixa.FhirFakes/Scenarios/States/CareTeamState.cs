@@ -77,7 +77,7 @@ public sealed class CareTeamState : ScenarioState
         };
 
         // Set category
-        var categoryCode = Category ?? new FhirCode("http://loinc.org", "LA27976-2", "Clinical research");
+        var categoryCode = Category ?? new FhirCode(FhirCode.Systems.Loinc, "LA27976-2", "Clinical research");
         node["category"] = new JsonArray
         {
             FhirJson.CodeableConcept(categoryCode)
@@ -96,7 +96,7 @@ public sealed class CareTeamState : ScenarioState
                     {
                         ["role"] = new JsonArray
                         {
-                            FhirJson.CodeableConcept("http://snomed.info/sct", "223366009", "Healthcare professional")
+                            FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, "223366009", "Healthcare professional")
                         },
                         ["member"] = new JsonObject
                         {

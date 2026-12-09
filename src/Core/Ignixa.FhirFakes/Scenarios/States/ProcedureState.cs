@@ -109,7 +109,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
         // R4/R4B/STU3: 0..1 CodeableConcept (single object). R5: 0..* CodeableConcept (JSON array).
         var categoryValue = Category ?? InferCategory();
         var categoryCodeableConcept = FhirJson.CodeableConcept(
-            "http://snomed.info/sct",
+            FhirCode.Systems.SnomedCt,
             MapCategoryToCode(categoryValue),
             MapCategoryToDisplay(categoryValue));
         node["category"] = faker.SchemaProvider.IsR5OrLater()
@@ -192,7 +192,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
             new JsonObject
             {
                 ["actor"] = performerActor,
-                [performerFunctionField] = FhirJson.CodeableConcept("http://snomed.info/sct", "304292004", "Surgeon")
+                [performerFunctionField] = FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, "304292004", "Surgeon")
             }
         };
 

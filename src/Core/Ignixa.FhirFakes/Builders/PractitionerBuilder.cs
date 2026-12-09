@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -158,7 +159,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
     public PractitionerBuilder WithSpecialty(string code, string? system = null, string? display = null)
     {
         ArgumentNullException.ThrowIfNull(code);
-        _specialties.Add((code, system ?? "http://snomed.info/sct", display));
+        _specialties.Add((code, system ?? CodeSystems.SnomedCt, display));
         return this;
     }
 

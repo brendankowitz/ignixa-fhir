@@ -176,7 +176,7 @@ public sealed class ServiceRequestState : ScenarioState, ICodedScenarioState
             node["category"] = new JsonArray
             {
                 FhirJson.CodeableConcept(
-                    "http://snomed.info/sct",
+                    FhirCode.Systems.SnomedCt,
                     MapCategoryToCode(categoryValue),
                     MapCategoryToDisplay(categoryValue),
                     MapCategoryToDisplay(categoryValue))

@@ -1064,7 +1064,7 @@ public class SchemaBasedFhirResourceFaker
         {
             ["value"] = _faker.Random.Decimal(0, 1000),
             ["unit"] = _faker.PickRandom("kg", "g", "mg", "L", "mL", "cm", "m"),
-            ["system"] = "http://unitsofmeasure.org"
+            ["system"] = FhirCode.Systems.Ucum
         };
     }
 
