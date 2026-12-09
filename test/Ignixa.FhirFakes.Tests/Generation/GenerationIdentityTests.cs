@@ -202,6 +202,29 @@ public class GenerationIdentityTests
     }
 
     [Fact]
+    public void GivenFactoryReturnsUnseededBuilderSampledOutsideIt_WhenScenarioBuilt_ThenThrowsInvalidOperation()
+    {
+        // Arrange
+        PatientBuilder sampledOutside = PatientBuilderFactory.Create(Schema).FromSeattle();
+        var builder = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(patient => patient, _ => sampledOutside));
+
+        // Act & Assert
+        Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("inside the factory");
+    }
+
+    [Fact]
+    public void GivenFactoryReturnsBuilderSeededOutsideIt_WhenScenarioBuiltTwice_ThenPatientsAreIdentical()
+    {
+        // Act
+        string first = BuildWithOutsideSeededBuilder();
+        string second = BuildWithOutsideSeededBuilder();
+
+        // Assert
+        second.ShouldBe(first);
+    }
+
+    [Fact]
     public void GivenConfigureReturnsAnotherBuilder_WhenScenarioBuilt_ThenThrowsInvalidOperation()
     {
         // Arrange
@@ -210,6 +233,15 @@ public class GenerationIdentityTests
 
         // Act & Assert
         Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("configure");
+    }
+
+    private static string BuildWithOutsideSeededBuilder()
+    {
+        PatientBuilder seededOutside = PatientBuilderFactory.Create(Schema).WithSeed(7).FromSeattle();
+        ScenarioContext context = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(patient => patient, _ => seededOutside))
+            .Build();
+        return context.Patient!.SerializeToString();
     }
 
     private static string InvokeUnder(CultureInfo culture, string scenario)

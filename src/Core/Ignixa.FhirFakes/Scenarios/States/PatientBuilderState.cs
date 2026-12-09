@@ -32,7 +32,8 @@ public sealed class PatientBuilderState : ScenarioState
     /// <param name="configure">Configuration for the PatientBuilder; it must configure the given builder in place and
     /// return it.</param>
     /// <param name="builderFactory">Factory function to create the PatientBuilder instance. Builders it constructs
-    /// without a seed are seeded from the scenario, so they are reproducible.</param>
+    /// without a seed are seeded from the scenario, so they are reproducible; it must construct the builder it returns
+    /// (or return one already seeded with <see cref="PatientBuilder.WithSeed"/>).</param>
     public PatientBuilderState(
         Func<PatientBuilder, PatientBuilder> configure,
         Func<IFhirSchemaProvider, PatientBuilder> builderFactory)
@@ -48,15 +49,16 @@ public sealed class PatientBuilderState : ScenarioState
     /// <summary>
     /// Creates the Patient resource using PatientBuilder and initializes the scenario context.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The configure function returned a different builder than it was given.</exception>
+    /// <exception cref="InvalidOperationException">The builder factory returned an unseeded builder constructed outside it,
+    /// or the configure function returned a different builder than it was given.</exception>
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
-        // Create and configure the PatientBuilder. Builders the factory constructs are seeded from this state's keyed
-        // stream at construction, so demographics the factory already samples (for example FromSeattle) are
-        // reproducible; a builder created outside the factory call is seeded here, before configuration draws.
+        // Builders the factory constructs are seeded from this state's keyed stream at construction, so demographics the
+        // factory already samples (for example FromSeattle) are reproducible. An unseeded builder was constructed outside
+        // the factory call and may already hold unseeded draws, which seeding now could not undo.
         PatientBuilder builder;
         using (PendingPatientSeed.Use(() => context.Entropy.NextSeed("patient")))
         {
@@ -65,7 +67,10 @@ public sealed class PatientBuilderState : ScenarioState
 
         if (!builder.IsSeeded)
         {
-            builder.WithSeed(context.Entropy.NextSeed("patient"));
+            throw new InvalidOperationException(
+                "The PatientBuilderState builder factory returned an unseeded PatientBuilder, so it was constructed outside the " +
+                "factory and anything it sampled is not reproducible. Construct the builder inside the factory, or call WithSeed " +
+                "on it before sampling anything.");
         }
 
         // The id comes from the scenario's keyed id stream unless the factory set one (configuration may also set its own):
