@@ -5,6 +5,7 @@
 
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cli.Commands;
+using Ignixa.FhirFakes.EdgeCases;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
@@ -158,6 +159,42 @@ public class ReproducibleGenerationCommandTests
 
         // Assert
         exception.Message.ShouldContain("Observation");
+    }
+
+    [Fact]
+    public async Task GivenAnotherRunsManifest_WhenUnseededRunHasNoEdgeCases_ThenTheManifestIsKept()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
+        await File.WriteAllTextAsync(manifestPath, "other run");
+
+        // Act
+        await ResourceCommand.ReportManifestAsync(resourcePath, manifest: null, replaceExisting: false, CancellationToken.None);
+
+        // Assert
+        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("other run");
+    }
+
+    [Fact]
+    public async Task GivenAnotherRunsManifest_WhenUnseededRunWritesItsManifest_ThenTheManifestIsKeptAndTheRunFails()
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
+        await File.WriteAllTextAsync(manifestPath, "other run");
+
+        // Act
+        await ResourceCommand.ReportManifestAsync(resourcePath, new MutationManifest("x", 1, []), replaceExisting: false, CancellationToken.None);
+
+        // Assert
+        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("other run");
+        Environment.ExitCode.ShouldBe(1);
     }
 
     [Fact]

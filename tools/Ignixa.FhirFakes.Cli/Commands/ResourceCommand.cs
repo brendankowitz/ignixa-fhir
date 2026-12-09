@@ -279,7 +279,7 @@ internal static class ResourceCommand
 
             Console.WriteLine($"✓ Generated {label}: {outputPath}");
 
-            await ReportManifestAsync(outputPath, manifest, cancellationToken);
+            await ReportManifestAsync(outputPath, manifest, replaceExisting, cancellationToken);
 
             if (validate)
                 RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
@@ -339,30 +339,46 @@ internal static class ResourceCommand
             throw new IOException($"{path} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
         }
 
-        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(json.AsMemory(), cancellationToken);
+        await WriteNewFileAsync(path, json, cancellationToken);
     }
 
-    private static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, CancellationToken cancellationToken)
+    // Writes UTF-8 text (no BOM, as File.WriteAllTextAsync) to a file that must not exist yet.
+    private static async Task WriteNewFileAsync(string path, string text, CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text.AsMemory(), cancellationToken);
+    }
+
+    // Reports a resource's edge cases and writes their manifest beside it. A seeded run replaces the resource, so it also
+    // replaces or deletes any earlier sidecar. An unseeded run created a new resource path, so it only ever creates its
+    // manifest: a sidecar that appeared since its check belongs to another run and is left alone.
+    internal static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         if (manifest is null)
         {
             // A replaced resource must not keep the sidecar of an earlier run that applied edge cases.
-            File.Delete(ManifestPath(resourcePath));
+            if (replaceExisting)
+                File.Delete(ManifestPath(resourcePath));
             return;
         }
 
         PrintEdgeCaseSummary(manifest);
-        await WriteManifestSafeAsync(resourcePath, manifest, cancellationToken);
+        await WriteManifestSafeAsync(resourcePath, manifest, replaceExisting, cancellationToken);
     }
 
-    private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, CancellationToken cancellationToken = default)
+    private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         var manifestPath = ManifestPath(resourcePath);
         try
         {
-            await File.WriteAllTextAsync(manifestPath, manifest.ToJson(), cancellationToken);
+            if (replaceExisting)
+            {
+                await File.WriteAllTextAsync(manifestPath, manifest.ToJson(), cancellationToken);
+                return;
+            }
+
+            await WriteNewFileAsync(manifestPath, manifest.ToJson(), cancellationToken);
         }
         catch (Exception ex)
         {
