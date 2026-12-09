@@ -5,6 +5,7 @@
 
 using Ignixa.FhirFakes.Cli.Commands;
 using Ignixa.Specification.Generated;
+using Ignixa.Tests.Shared;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cli.Tests;
@@ -57,7 +58,7 @@ public class ValidationSummaryExitCodeTests
     public async Task GivenValidScenario_WhenRunningScenarioCommandWithValidate_ThenExitsSuccessfully()
     {
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = ScenarioCommand.Create(schemaProvider, "r4");
         var args = new[] { "DiabeticPatient", "--out", tempDir.Path, "--validate" };
@@ -72,7 +73,7 @@ public class ValidationSummaryExitCodeTests
     public async Task GivenValidWorkflowScenario_WhenRunningWorkflowCommandWithValidate_ThenExitsSuccessfully()
     {
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = WorkflowCommand.Create(schemaProvider, "r4");
         var args = new[] { "DailyAppointmentSchedule", "--out", tempDir.Path, "--validate" };

@@ -5,6 +5,7 @@
 
 using Ignixa.FhirFakes.Cli.Commands;
 using Ignixa.Specification.Generated;
+using Ignixa.Tests.Shared;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cli.Tests;
@@ -17,7 +18,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX" };
@@ -35,7 +36,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--resolved-references" };
@@ -53,7 +54,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--ndjson" };
@@ -71,7 +72,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX" };
@@ -90,7 +91,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--resolved-references" };
@@ -109,7 +110,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
         var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--ndjson" };
@@ -128,7 +129,7 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var tempDir = new TempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
         var command = PopulationCommand.Create(new R4CoreSchemaProvider(), "r4");
 
         // Act

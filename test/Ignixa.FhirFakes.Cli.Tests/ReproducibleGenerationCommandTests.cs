@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cli.Commands;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.Specification.Generated;
+using Ignixa.Tests.Shared;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cli.Tests;
@@ -143,7 +144,7 @@ public class ReproducibleGenerationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        using var outDir = new TempDirectory();
+        using var outDir = new TempDirectory("fhir-fakes-tests");
 
         // Act
         int withEdgeCases = await ResourceCommand.Create(new R4CoreSchemaProvider(), "r4")
@@ -165,7 +166,8 @@ public class ReproducibleGenerationCommandTests
     public async Task GivenOnlyAnEarlierManifest_WhenWritingUnseededOutput_ThenFailsAndKeepsTheManifest()
     {
         // Arrange
-        using var outDir = new TempDirectory();
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
         var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
         var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
         await File.WriteAllTextAsync(manifestPath, "earlier");
@@ -284,7 +286,10 @@ public class ReproducibleGenerationCommandTests
     private static async Task<RunResult> RunAsync(System.CommandLine.Command command, params string[] args)
     {
         Environment.ExitCode = 0;
-        using var outDir = new TempDirectory();
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+
+        // Created up front so a run that fails before writing still lists an empty folder.
+        Directory.CreateDirectory(outDir.Path);
         int returned = await command.Parse([.. args, "--out", outDir.Path]).InvokeAsync();
         var files = new SortedDictionary<string, string>(
             Directory.GetFiles(outDir.Path).ToDictionary(file => Path.GetFileName(file), file => Convert.ToHexString(File.ReadAllBytes(file))),
