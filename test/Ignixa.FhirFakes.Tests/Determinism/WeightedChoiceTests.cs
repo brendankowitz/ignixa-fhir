@@ -20,6 +20,24 @@ public class WeightedChoiceTests
     [InlineData(1.0, "c")]
     public void GivenDraw_WhenPicked_ThenWeightsLaidOutInTableOrder(double u, string expected) => Table.Pick(u).ShouldBe(expected);
 
+    [Theory]
+    [InlineData(0.0, 0, 0.0, 0.25)]
+    [InlineData(0.1, 0, 0.0, 0.25)]
+    [InlineData(0.25, 2, 0.25, 1.0)]
+    [InlineData(0.5, 2, 0.25, 1.0)]
+    [InlineData(1.0, 2, 0.25, 1.0)]
+    public void GivenDraw_WhenPickingIndex_ThenReturnsThePickedEntryAndTheIntervalItOwns(double u, int expectedIndex, double expectedLower, double expectedUpper)
+    {
+        // Act
+        int index = Table.PickIndex(u, out double lower, out double upper);
+
+        // Assert
+        index.ShouldBe(expectedIndex);
+        lower.ShouldBe(expectedLower);
+        upper.ShouldBe(expectedUpper);
+        Table.Values[index].ShouldBe(Table.Pick(u));
+    }
+
     [Fact]
     public void GivenDrawAboveShare_WhenTryPickPresent_ThenFalse() => Table.TryPickPresent(0.9, 0.5, out _).ShouldBeFalse();
 

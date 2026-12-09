@@ -78,6 +78,7 @@ Ignixa.FhirFakes.Determinism.KeyedRandom
 Ignixa.FhirFakes.Determinism.StableHash
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.Pick(double u) -> T
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.PickIndex(double u, out double lower, out double upper) -> int
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.TryPickPresent(double u, double share, out T value) -> bool
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.Values.get -> System.Collections.Generic.IReadOnlyList<T>!
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.WeightedChoice(System.Collections.Generic.IReadOnlyList<(T Value, double Weight)>! entries) -> void

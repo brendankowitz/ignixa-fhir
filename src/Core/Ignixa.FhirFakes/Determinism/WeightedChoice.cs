@@ -80,7 +80,16 @@ public sealed class WeightedChoice<T>
 
     /// <summary>The value the uniform draw <paramref name="u"/> in [0, 1] picks.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="u"/> is not in [0, 1] (NaN included).</exception>
-    public T Pick(double u)
+    public T Pick(double u) => _values[PickIndex(u, out _, out _)];
+
+    /// <summary>
+    /// The index of the entry the uniform draw <paramref name="u"/> in [0, 1] picks (the entry <see cref="Pick"/> returns),
+    /// with the interval of [0, 1] that entry owns: <paramref name="u"/> lies in [<paramref name="lower"/>,
+    /// <paramref name="upper"/>), except that <c>u = 1</c> picks the last positively weighted entry, whose upper bound is 1.
+    /// Callers that sample within the chosen entry rescale the draw by these bounds.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="u"/> is not in [0, 1] (NaN included).</exception>
+    public int PickIndex(double u, out double lower, out double upper)
     {
         if (!(u >= 0 && u <= 1))
         {
@@ -103,7 +112,9 @@ public sealed class WeightedChoice<T>
             }
         }
 
-        return _values[low];
+        lower = low == 0 ? 0.0 : _upper[low - 1];
+        upper = _upper[low];
+        return low;
     }
 
     /// <summary>

@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 using System.Globalization;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Model;
 
@@ -15,34 +16,20 @@ internal sealed class MixtureDistribution : IDistribution
 {
     private static readonly double LargestBelowOne = Math.BitDecrement(1.0);
 
-    private readonly IDistribution[] _components;
+    // The components laid over [0, 1) by normalized weight; a trailing zero-weight component owns no draw.
+    private readonly WeightedChoice<IDistribution> _components;
 
-    // Cumulative normalized weights: component i owns [_upper[i - 1], _upper[i]). From the last positively
-    // weighted component onward the bound is exactly 1, so rounding never hands a draw to a trailing zero weight.
-    private readonly double[] _upper;
-
-    // Index of the last positively weighted component: every draw, including u = 1, resolves at or before it.
-    private readonly int _lastPositive;
-
-    private MixtureDistribution(IDistribution[] components, double[] upper, int lastPositive)
+    private MixtureDistribution(WeightedChoice<IDistribution> components)
     {
         _components = components;
-        _upper = upper;
-        _lastPositive = lastPositive;
     }
 
     public double Sample(double u)
     {
-        int index = 0;
-        while (index < _lastPositive && !(u < _upper[index]))
-        {
-            index++;
-        }
-
-        double lower = index == 0 ? 0.0 : _upper[index - 1];
-        double width = _upper[index] - lower;
+        int index = _components.PickIndex(u, out double lower, out double upper);
+        double width = upper - lower;
         double rescaled = width > 0 ? (u - lower) / width : 0.0;
-        return _components[index].Sample(Math.Clamp(rescaled, 0.0, LargestBelowOne));
+        return _components.Values[index].Sample(Math.Clamp(rescaled, 0.0, LargestBelowOne));
     }
 
     /// <summary>
@@ -100,23 +87,12 @@ internal sealed class MixtureDistribution : IDistribution
             return null;
         }
 
-        int lastPositive = 0;
-        for (int i = 0; i < components.Count; i++)
+        var entries = new (IDistribution Value, double Weight)[components.Count];
+        for (int i = 0; i < entries.Length; i++)
         {
-            if (components[i].Weight > 0)
-            {
-                lastPositive = i;
-            }
+            entries[i] = (distributions[i], components[i].Weight);
         }
 
-        var upper = new double[components.Count];
-        double cumulative = 0;
-        for (int i = 0; i < upper.Length; i++)
-        {
-            cumulative += components[i].Weight;
-            upper[i] = i >= lastPositive ? 1.0 : cumulative / total;
-        }
-
-        return new MixtureDistribution(distributions, upper, lastPositive);
+        return new MixtureDistribution(new WeightedChoice<IDistribution>(entries));
     }
 }
