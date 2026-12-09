@@ -187,6 +187,52 @@ public class GenerationIdentityTests
     }
 
     [Fact]
+    public void GivenSegmentContainingKeySeparator_WhenDerivingSeeds_ThenItDoesNotAliasAPurposeContainingTheSeparator()
+    {
+        // Arrange
+        var options = new Ignixa.FhirFakes.Generation.FakeGenerationOptions { Seed = 4 };
+        var segmentHolder = new Ignixa.FhirFakes.Generation.GenerationEntropy(options);
+        var purposeHolder = new Ignixa.FhirFakes.Generation.GenerationEntropy(options);
+
+        // Act
+        int segmentSeed;
+        using (segmentHolder.Enter("a\u001Fseed\u001Fp"))
+        {
+            segmentSeed = segmentHolder.NextSeed("q");
+        }
+
+        int purposeSeed;
+        using (purposeHolder.Enter("a"))
+        {
+            purposeSeed = purposeHolder.NextSeed("p\u001Fseed\u001Fq");
+        }
+
+        // Assert
+        segmentSeed.ShouldNotBe(purposeSeed);
+    }
+
+    [Fact]
+    public void GivenSegmentsWithoutKeySeparator_WhenDerivingIdsAndSeeds_ThenKeysAreUnchanged()
+    {
+        // Arrange
+        var entropy = new Ignixa.FhirFakes.Generation.GenerationEntropy(new Ignixa.FhirFakes.Generation.FakeGenerationOptions { Seed = 4 });
+
+        // Act
+        string id;
+        int seed;
+        using (entropy.Enter("scenario:a/b\\c"))
+        using (entropy.Enter("state#0"))
+        {
+            id = entropy.NextId("Patient");
+            seed = entropy.NextSeed("faker");
+        }
+
+        // Assert
+        id.ShouldBe("8c86e742-6135-88c3-a3e2-dd03e972f1b1");
+        seed.ShouldBe(1539179153);
+    }
+
+    [Fact]
     public void GivenTwoCatalogScenariosWithUnnamedBuilders_WhenInvokedWithOneSeed_ThenIdsDiffer()
     {
         // Arrange

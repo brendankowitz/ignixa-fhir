@@ -18,7 +18,7 @@ namespace Ignixa.FhirFakes.Generation;
 /// <remarks>
 /// Not thread-safe; a run is generated on one thread. Scopes nest (for example a sub-scenario inside a state) and
 /// must be disposed in reverse order of entry. Segments are escaped before they join the path, so a segment
-/// containing <c>/</c> never aliases a nested scope.
+/// containing <c>/</c> never aliases a nested scope and one containing the key separator never aliases a purpose.
 /// </remarks>
 internal sealed class GenerationEntropy
 {
@@ -93,11 +93,17 @@ internal sealed class GenerationEntropy
         return faker;
     }
 
-    // '\' and '/' are escaped so the joined path is unambiguous: "a/b" as one segment differs from "a" then "b".
+    // A key is path, kind, purpose and counter joined by Separator. '\', '/' and Separator are escaped in segments, so
+    // the joined path is unambiguous ("a/b" as one segment differs from "a" then "b") and holds no raw Separator. With
+    // the path, the kind and the counter all free of Separator, the purpose is everything between the second and the
+    // last one, so a purpose containing Separator cannot alias another key and needs no escaping.
     private static string Escape(string segment) =>
-        segment.Contains('\\', StringComparison.Ordinal) || segment.Contains('/', StringComparison.Ordinal)
-            ? segment.Replace("\\", "\\\\", StringComparison.Ordinal).Replace("/", "\\/", StringComparison.Ordinal)
-            : segment;
+        segment.AsSpan().IndexOfAny('\\', '/', Separator) < 0
+            ? segment
+            : segment
+                .Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("/", "\\/", StringComparison.Ordinal)
+                .Replace("\u001F", "\\u001F", StringComparison.Ordinal);
 
     private string NextKey(string kind, string purpose)
     {
