@@ -6,6 +6,7 @@
 using System.Globalization;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Lifecycle;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
@@ -248,44 +249,54 @@ public class GenerationIdentityTests
     }
 
     [Fact]
-    public void GivenFactoryReturnsUnseededBuilderSampledOutsideIt_WhenScenarioBuilt_ThenThrowsInvalidOperation()
-    {
-        // Arrange
-        PatientBuilder sampledOutside = PatientBuilderFactory.Create(Schema).FromSeattle();
-        var builder = new ScenarioBuilder(Schema, 11)
-            .AddState(new PatientBuilderState(patient => patient, _ => sampledOutside));
-
-        // Act & Assert
-        Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("inside the factory");
-    }
-
-    [Fact]
-    public void GivenFactoryReturnsBuilderSeededOutsideIt_WhenScenarioBuiltTwice_ThenPatientsAreIdentical()
+    public void GivenFactoryReturnsUnseededBuilderConstructedOutsideIt_WhenScenarioBuiltTwice_ThenPatientsAreIdentical()
     {
         // Act
-        string first = BuildWithOutsideSeededBuilder();
-        string second = BuildWithOutsideSeededBuilder();
+        string first = BuildWithFactory(PatientBuilderFactory.Create(Schema));
+        string second = BuildWithFactory(PatientBuilderFactory.Create(Schema));
 
         // Assert
         second.ShouldBe(first);
     }
 
     [Fact]
-    public void GivenConfigureReturnsAnotherBuilder_WhenScenarioBuilt_ThenThrowsInvalidOperation()
+    public void GivenFactoryReturnsBuilderSeededOutsideIt_WhenScenarioBuiltTwice_ThenPatientsAreIdentical()
     {
-        // Arrange
-        var builder = new ScenarioBuilder(Schema, 11)
-            .AddState(new PatientBuilderState(_ => PatientBuilderFactory.Create(Schema), schema => PatientBuilderFactory.Create(schema)));
+        // Act
+        string first = BuildWithFactory(PatientBuilderFactory.Create(Schema).WithSeed(7).FromSeattle());
+        string second = BuildWithFactory(PatientBuilderFactory.Create(Schema).WithSeed(7).FromSeattle());
 
-        // Act & Assert
-        Should.Throw<InvalidOperationException>(() => builder.Build()).Message.ShouldContain("configure");
+        // Assert
+        second.ShouldBe(first);
     }
 
-    private static string BuildWithOutsideSeededBuilder()
+    [Fact]
+    public void GivenConfigureReturnsAnotherBuilder_WhenScenarioBuiltTwice_ThenPatientsAreIdenticalAndUseTheScenarioClock()
     {
-        PatientBuilder seededOutside = PatientBuilderFactory.Create(Schema).WithSeed(7).FromSeattle();
+        // Arrange
+        var clock = new DateTimeOffset(2031, 5, 6, 0, 0, 0, TimeSpan.Zero);
+
+        // Act
+        string first = BuildWithReplacingConfigure(clock);
+        string second = BuildWithReplacingConfigure(clock);
+
+        // Assert
+        second.ShouldBe(first);
+        first.ShouldContain("2031-05-06");
+    }
+
+    private static string BuildWithFactory(PatientBuilder outside)
+    {
         ScenarioContext context = new ScenarioBuilder(Schema, 11)
-            .AddState(new PatientBuilderState(patient => patient, _ => seededOutside))
+            .AddState(new PatientBuilderState(patient => patient, _ => outside))
+            .Build();
+        return context.Patient!.SerializeToString();
+    }
+
+    private static string BuildWithReplacingConfigure(DateTimeOffset clock)
+    {
+        ScenarioContext context = new ScenarioBuilder(Schema, new FakeGenerationOptions { Seed = 11, Clock = FakeClock.At(clock) })
+            .AddState(new PatientBuilderState(_ => PatientBuilderFactory.Create(Schema), schema => PatientBuilderFactory.Create(schema)))
             .Build();
         return context.Patient!.SerializeToString();
     }

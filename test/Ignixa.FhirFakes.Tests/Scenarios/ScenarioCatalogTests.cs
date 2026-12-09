@@ -351,17 +351,16 @@ public class ScenarioCatalogTests
     }
 
     [Fact]
-    public void GivenTwoFactoriesWhoseIdsDifferOnlyInCase_WhenDiscovered_ThenThrowsNamingBoth()
+    public void GivenTwoFactoriesWhoseIdsDifferOnlyInCase_WhenDiscovered_ThenBothAreDiscoveredInOrder()
     {
         // Arrange
         Assembly assembly = EmitScenarioAssembly(("First", "GetSharedScenario"), ("Second", "sharedscenario"));
 
         // Act
-        var exception = Should.Throw<InvalidOperationException>(() => ScenarioCatalog.Discover([assembly]));
+        var discovered = ScenarioCatalog.Discover([assembly]);
 
         // Assert
-        exception.Message.ShouldContain("Duplicates.Scenarios.Predefined.First.GetSharedScenario");
-        exception.Message.ShouldContain("Duplicates.Scenarios.Predefined.Second.sharedscenario");
+        discovered.Select(s => s.Id).ShouldBe(["SharedScenario", "sharedscenario"]);
     }
 
     [Fact]

@@ -56,9 +56,9 @@ public static class ScenarioCatalog
 
     /// <summary>
     /// Finds a scenario by id (case-insensitive). Returns <see langword="null"/> if no scenario matches —
-    /// this is expected control flow for an unknown id, not an error.
+    /// this is expected control flow for an unknown id, not an error. When several scenarios share an id, the first
+    /// discovered wins: this library's own scenarios are discovered before registered assemblies.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Two discovered scenarios share an id (case-insensitively).</exception>
     public static DiscoveredScenario? Find(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -87,8 +87,8 @@ public static class ScenarioCatalog
     /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
     /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
     /// explicit options uses this seed and clock, and every builder it creates keys its ids under
-    /// <see cref="DiscoveredScenario.Id"/>, so two scenarios never share ids under one seed even when their builders
-    /// are unnamed.
+    /// <see cref="DiscoveredScenario.Id"/>, so differently identified scenarios never share ids under one seed even when
+    /// their builders are unnamed.
     /// </summary>
     /// <exception cref="ScenarioInvocationException">
     /// The scenario's factory method itself threw during invocation. The original exception is available
@@ -130,15 +130,11 @@ public static class ScenarioCatalog
     private static IReadOnlyList<DiscoveredScenario> Discover() => Discover(Registry.Snapshot());
 
     /// <summary>
-    /// Discovers the scenarios in <paramref name="assemblies"/>.
+    /// Discovers the scenarios in <paramref name="assemblies"/>, in assembly order.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Two scenarios share an id (compared like <see cref="Find"/>); an id
-    /// must name one scenario, since <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, FakeGenerationOptions, IReadOnlyDictionary{string, object?}?)"/>
-    /// keys the generated ids by it. The message names both factory methods.</exception>
     internal static IReadOnlyList<DiscoveredScenario> Discover(IEnumerable<Assembly> assemblies)
     {
         var scenarios = new List<DiscoveredScenario>();
-        var byId = new Dictionary<string, MethodInfo>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var assembly in assemblies)
         {
@@ -162,14 +158,6 @@ public static class ScenarioCatalog
                     var id = attribute?.Id
                         ?? (method.Name.StartsWith("Get", StringComparison.Ordinal) ? method.Name["Get".Length..] : method.Name);
 
-                    if (!byId.TryAdd(id, method))
-                    {
-                        throw new InvalidOperationException(
-                            $"Scenario id '{id}' is declared by both {FactoryName(byId[id])} and {FactoryName(method)}; " +
-                            "scenario ids are compared case-insensitively and must be unique across the catalog. " +
-                            "Rename one factory or give it a distinct [Scenario(Id = ...)].");
-                    }
-
                     scenarios.Add(new DiscoveredScenario
                     {
                         Id = id,
@@ -187,6 +175,4 @@ public static class ScenarioCatalog
         return scenarios;
     }
 
-    private static string FactoryName(MethodInfo method) =>
-        $"{method.DeclaringType?.FullName}.{method.Name} ({method.Module.Assembly.GetName().Name})";
 }

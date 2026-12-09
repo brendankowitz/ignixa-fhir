@@ -19,9 +19,13 @@ internal sealed class TempDirectory(string prefix) : IDisposable
 
     public void Dispose()
     {
-        if (Directory.Exists(Path))
+        try
         {
             Directory.Delete(Path, recursive: true);
+        }
+        catch (DirectoryNotFoundException)
+        {
+            // The test never created it.
         }
     }
 }

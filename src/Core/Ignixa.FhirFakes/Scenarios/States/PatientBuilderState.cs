@@ -49,46 +49,35 @@ public sealed class PatientBuilderState : ScenarioState
     /// <summary>
     /// Creates the Patient resource using PatientBuilder and initializes the scenario context.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The builder factory returned an unseeded builder constructed outside it,
-    /// or the configure function returned a different builder than it was given.</exception>
+    /// <remarks>
+    /// Builders the factory or the configure function construct are seeded from this state's keyed stream at construction,
+    /// so everything they sample is reproducible. A builder constructed elsewhere and returned unseeded is seeded here,
+    /// so only draws it made before it was returned are not reproducible.
+    /// </remarks>
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
-        // Builders the factory constructs are seeded from this state's keyed stream at construction, so demographics the
-        // factory already samples (for example FromSeattle) are reproducible. An unseeded builder was constructed outside
-        // the factory call and may already hold unseeded draws, which seeding now could not undo.
+        // The id comes from the scenario's keyed id stream unless a builder already has one: deriving it from the builder's
+        // 32-bit seed would let two different scenarios under one run seed share a patient id. Seed and id are always drawn,
+        // so the streams stay in step either way.
+        int? drawnSeed = null;
+        int DrawSeed() => drawnSeed ??= context.Entropy.NextSeed("patient");
+
         PatientBuilder builder;
-        using (PendingPatientSeed.Use(() => context.Entropy.NextSeed("patient")))
+        using (PendingPatientSeed.Use(DrawSeed))
         {
             builder = _builderFactory(faker.SchemaProvider);
         }
 
-        if (!builder.IsSeeded)
-        {
-            throw new InvalidOperationException(
-                "The PatientBuilderState builder factory returned an unseeded PatientBuilder, so it was constructed outside the " +
-                "factory and anything it sampled is not reproducible. Construct the builder inside the factory, or call WithSeed " +
-                "on it before sampling anything.");
-        }
-
-        // The id comes from the scenario's keyed id stream unless the factory set one (configuration may also set its own):
-        // deriving it from the builder's 32-bit seed would let two different scenarios under one run seed share a patient
-        // id. It is always drawn, so the id stream stays in step either way.
+        int seed = DrawSeed();
         string patientId = context.NewId("Patient");
-        builder.WithClock(context.Clock);
-        if (!builder.HasId)
-        {
-            builder.WithId(patientId);
-        }
+        builder = Prepare(builder, seed, patientId, context);
 
-        if (!ReferenceEquals(_configure(builder), builder))
-        {
-            throw new InvalidOperationException(
-                "The PatientBuilderState configure function returned a different PatientBuilder than the one it was given. " +
-                "Configure the given builder in place and return it: a new builder would lose the scenario's seed, clock and patient id.");
-        }
+        // A configure function that returns another builder gets the same seed, clock and id.
+        PatientBuilder configured = _configure(builder);
+        builder = ReferenceEquals(configured, builder) ? builder : Prepare(configured, seed, patientId, context);
 
         // Apply the scenario's tag to the patient if set
         if (faker.Tag != null)
@@ -136,5 +125,21 @@ public sealed class PatientBuilderState : ScenarioState
         {
             context.SetAttribute("bmi", builder.BMI.Value);
         }
+    }
+
+    private static PatientBuilder Prepare(PatientBuilder builder, int seed, string patientId, ScenarioContext context)
+    {
+        if (!builder.IsSeeded)
+        {
+            builder.WithSeed(seed);
+        }
+
+        builder.WithClock(context.Clock);
+        if (!builder.HasId)
+        {
+            builder.WithId(patientId);
+        }
+
+        return builder;
     }
 }

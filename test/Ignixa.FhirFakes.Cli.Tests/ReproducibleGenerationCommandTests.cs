@@ -127,13 +127,15 @@ public class ReproducibleGenerationCommandTests
     }
 
 
-    [Fact]
-    public async Task GivenSameSeed_WhenRunningPatientAndObservations_ThenEachObservationSubjectIsThatPatientAndIdsDiffer()
+    [Theory]
+    [InlineData]
+    [InlineData("--firstname", "Ada", "--surname", "Lovelace", "--from", "Boston")]
+    public async Task GivenSameSeedAndPatientOptions_WhenRunningPatientAndObservations_ThenEachObservationSubjectIsThatPatientAndIdsDiffer(params string[] patientOptions)
     {
         // Act
-        var patient = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--seed", "7");
-        var heartRate = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "HeartRate", "--seed", "7");
-        var bodyHeight = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "BodyHeight", "--seed", "7");
+        var patient = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), ["Patient", "--seed", "7", .. patientOptions]);
+        var heartRate = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), ["Observation", "HeartRate", "--seed", "7", .. patientOptions]);
+        var bodyHeight = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), ["Observation", "BodyHeight", "--seed", "7", .. patientOptions]);
 
         // Assert
         AssertSucceeded(patient);
@@ -162,9 +164,10 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
-    public async Task GivenAnotherRunsManifest_WhenUnseededRunHasNoEdgeCases_ThenTheManifestIsKept()
+    public async Task GivenAnotherRunsManifest_WhenUnseededRunHasNoEdgeCases_ThenTheManifestIsKeptAndTheRunFails()
     {
         // Arrange
+        Environment.ExitCode = 0;
         using var outDir = new TempDirectory("fhir-fakes-tests");
         Directory.CreateDirectory(outDir.Path);
         var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
@@ -176,6 +179,7 @@ public class ReproducibleGenerationCommandTests
 
         // Assert
         (await File.ReadAllTextAsync(manifestPath)).ShouldBe("other run");
+        Environment.ExitCode.ShouldBe(1);
     }
 
     [Fact]

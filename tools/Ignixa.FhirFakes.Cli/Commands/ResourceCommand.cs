@@ -201,24 +201,7 @@ internal static class ResourceCommand
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var builder = StandalonePatient(schemaProvider, seed, clock);
-
-                if (!string.IsNullOrEmpty(firstname))
-                    builder.WithGivenName(firstname);
-
-                if (!string.IsNullOrEmpty(surname))
-                    builder.WithFamilyName(surname);
-
-                if (!string.IsNullOrEmpty(from))
-                {
-                    var city = FindCity(from);
-                    if (city != null)
-                        builder.FromCity(city);
-                    else
-                        builder.WithCity(from);
-                }
-
-                await WriteResourceAsync(builder.Build(), "Patient", "Patient", "patient");
+                await WriteResourceAsync(StandalonePatient(schemaProvider).Build(), "Patient", "Patient", "patient");
             }
             else if (resourceType.Equals("Observation", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(stateName))
             {
@@ -232,15 +215,15 @@ internal static class ResourceCommand
                     return;
                 }
 
-                // The subject is the patient `resource Patient --seed N` writes: the same standalone builder and seed give
-                // the same id, which the scenario's patient state keeps because its factory sets it. The builder runs each
+                // The subject is the patient `resource Patient --seed N` writes with the same patient options: the same
+                // standalone builder gives the same id, which the scenario's patient state keeps because its factory sets it. The builder runs each
                 // state under its own keyed scope, so every state draws its own Observation id rather than all states
                 // sharing the first id of the run. Resolved references keep the subject as Patient/{id} in a standalone file.
-                string patientId = StandalonePatient(schemaProvider, seed, clock).Build().Id;
+                string patientId = StandalonePatient(schemaProvider).Build().Id;
                 var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
                     .WithResolvedReferences()
                     .WithTheme(theme)
-                    .AddState(new PatientBuilderState(static builder => builder, sp => StandalonePatient(sp, seed, clock).WithId(patientId)))
+                    .AddState(new PatientBuilderState(static builder => builder, sp => StandalonePatient(sp).WithId(patientId)))
                     .AddState(observationState)
                     .Build();
 
@@ -267,6 +250,29 @@ internal static class ResourceCommand
             Environment.ExitCode = 1;
         }
 
+        // The patient `resource Patient` writes; `resource Observation` takes its subject from the same builder.
+        PatientBuilder StandalonePatient(IFhirSchemaProvider provider)
+        {
+            var builder = PatientBuilderFactory.Create(provider, seed).WithClock(clock);
+
+            if (!string.IsNullOrEmpty(firstname))
+                builder.WithGivenName(firstname);
+
+            if (!string.IsNullOrEmpty(surname))
+                builder.WithFamilyName(surname);
+
+            if (!string.IsNullOrEmpty(from))
+            {
+                var city = FindCity(from);
+                if (city != null)
+                    builder.FromCity(city);
+                else
+                    builder.WithCity(from);
+            }
+
+            return builder;
+        }
+
         // Applies any edge cases to a generated resource, writes it to {fhirVersion}-{fileStem}-{id}{clock suffix}.json,
         // then writes or clears its manifest and validates it when asked.
         async Task WriteResourceAsync(ResourceJsonNode resource, string validationType, string label, string fileStem)
@@ -285,10 +291,6 @@ internal static class ResourceCommand
                 RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
         }
     }
-
-    // The patient `resource Patient` starts from; `resource Observation` takes its subject's id from the same builder.
-    private static PatientBuilder StandalonePatient(IFhirSchemaProvider schemaProvider, int seed, TimeProvider clock) =>
-        PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock);
 
     /// <summary>
     /// The path a generated resource is written to: <c>{fhirVersion}-{fileStem}-{id}{clock suffix}.json</c> under
@@ -352,14 +354,24 @@ internal static class ResourceCommand
 
     // Reports a resource's edge cases and writes their manifest beside it. A seeded run replaces the resource, so it also
     // replaces or deletes any earlier sidecar. An unseeded run created a new resource path, so it only ever creates its
-    // manifest: a sidecar that appeared since its check belongs to another run and is left alone.
+    // manifest: a sidecar that appeared since its check belongs to another run, so it is left alone and reported.
     internal static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         if (manifest is null)
         {
+            var manifestPath = ManifestPath(resourcePath);
+
             // A replaced resource must not keep the sidecar of an earlier run that applied edge cases.
             if (replaceExisting)
-                File.Delete(ManifestPath(resourcePath));
+            {
+                File.Delete(manifestPath);
+            }
+            else if (File.Exists(manifestPath))
+            {
+                await Console.Error.WriteLineAsync($"✗ {resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
+                Environment.ExitCode = 1;
+            }
+
             return;
         }
 
@@ -370,17 +382,15 @@ internal static class ResourceCommand
     private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         var manifestPath = ManifestPath(resourcePath);
+
+        // Written beside its final path, then moved into place, so a cancelled or failed write never leaves a partial manifest.
+        var stagingPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, Path.GetRandomFileName());
         try
         {
-            if (replaceExisting)
-            {
-                await File.WriteAllTextAsync(manifestPath, manifest.ToJson(), cancellationToken);
-                return;
-            }
-
-            await WriteNewFileAsync(manifestPath, manifest.ToJson(), cancellationToken);
+            await WriteNewFileAsync(stagingPath, manifest.ToJson(), cancellationToken);
+            File.Move(stagingPath, manifestPath, overwrite: replaceExisting);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await Console.Error.WriteLineAsync($"✗ Resource written but manifest failed ({manifestPath}): {ex.Message}");
             Environment.ExitCode = 1;
