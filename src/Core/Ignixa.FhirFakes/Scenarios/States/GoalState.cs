@@ -64,6 +64,12 @@ public sealed class GoalState : ScenarioState
     public DateTime? TargetDate { get; init; }
 
     /// <summary>
+    /// Months after the generation clock's current instant at which the goal is due when <see cref="TargetDate"/> is
+    /// not set. Used by the predefined goals so the due date follows the injected clock.
+    /// </summary>
+    internal int? TargetMonthsAfterNow { get; init; }
+
+    /// <summary>
     /// Gets or sets the measurable targets for this goal.
     /// Each target specifies a quantitative objective with measure, value, and comparator.
     /// </summary>
@@ -102,54 +108,23 @@ public sealed class GoalState : ScenarioState
         var node = goal.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Goal");
         node["lifecycleStatus"] = LifecycleStatus;
 
         // Set achievement status if provided
         if (!string.IsNullOrEmpty(AchievementStatus))
         {
-            node["achievementStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/goal-achievement",
-                        ["code"] = AchievementStatus,
-                        ["display"] = FormatAchievementStatusDisplay(AchievementStatus)
-                    }
-                }
-            };
+            node["achievementStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/goal-achievement",
+                AchievementStatus,
+                FormatAchievementStatusDisplay(AchievementStatus));
         }
 
         // Set priority
-        node["priority"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/goal-priority",
-                    ["code"] = Priority,
-                    ["display"] = FormatPriorityDisplay(Priority)
-                }
-            }
-        };
+        node["priority"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/goal-priority", Priority, FormatPriorityDisplay(Priority));
 
         // Set description (required)
-        node["description"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Description.System,
-                    ["code"] = Description.Code,
-                    ["display"] = Description.Display
-                }
-            },
-            ["text"] = Description.Display
-        };
+        node["description"] = FhirJson.CodeableConcept(Description, Description.Display);
 
         // Set subject reference (patient)
         node["subject"] = new JsonObject
@@ -159,10 +134,11 @@ public sealed class GoalState : ScenarioState
 
         // Set start date
         var startDateValue = StartDate ?? context.CurrentTime;
-        node["startDate"] = startDateValue.ToString("yyyy-MM-dd");
+        node["startDate"] = FhirDates.Date(startDateValue);
 
         // Set target
-        if (Targets is { Count: > 0 } || TargetDate.HasValue)
+        var targetDate = TargetDate ?? (TargetMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
+        if (Targets is { Count: > 0 } || targetDate.HasValue)
         {
             var targetArray = new JsonArray();
 
@@ -172,18 +148,7 @@ public sealed class GoalState : ScenarioState
                 {
                     var targetNode = new JsonObject
                     {
-                        ["measure"] = new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = target.Measure.System,
-                                    ["code"] = target.Measure.Code,
-                                    ["display"] = target.Measure.Display
-                                }
-                            }
-                        }
+                        ["measure"] = FhirJson.CodeableConcept(target.Measure)
                     };
 
                     if (target.TargetValue.HasValue)
@@ -198,20 +163,20 @@ public sealed class GoalState : ScenarioState
                         };
                     }
 
-                    if (TargetDate.HasValue)
+                    if (targetDate.HasValue)
                     {
-                        targetNode["dueDate"] = TargetDate.Value.ToString("yyyy-MM-dd");
+                        targetNode["dueDate"] = FhirDates.Date(targetDate.Value);
                     }
 
                     targetArray.Add(targetNode);
                 }
             }
-            else if (TargetDate.HasValue)
+            else if (targetDate.HasValue)
             {
                 // Target date only, no specific measure
                 targetArray.Add(new JsonObject
                 {
-                    ["dueDate"] = TargetDate.Value.ToString("yyyy-MM-dd")
+                    ["dueDate"] = FhirDates.Date(targetDate.Value)
                 });
             }
 
@@ -221,18 +186,7 @@ public sealed class GoalState : ScenarioState
         // Set category (US Core requires at least one category)
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/goal-category",
-                        ["code"] = "physiotherapy",
-                        ["display"] = "Physiotherapy"
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/goal-category", "physiotherapy", "Physiotherapy")
         };
 
         // Set note if provided
@@ -363,7 +317,7 @@ public sealed class GoalState : ScenarioState
                 "<",
                 "[lb_av]")
         ],
-        TargetDate = DateTime.UtcNow.AddMonths(6),
+        TargetMonthsAfterNow = 6,
         Note = $"Target: Lose {pounds} pounds through diet and exercise"
     };
 
@@ -385,7 +339,7 @@ public sealed class GoalState : ScenarioState
                 "<",
                 "mm[Hg]")
         ],
-        TargetDate = DateTime.UtcNow.AddMonths(3),
+        TargetMonthsAfterNow = 3,
         Note = $"Target: Maintain systolic BP < {systolic} mmHg"
     };
 
@@ -407,7 +361,7 @@ public sealed class GoalState : ScenarioState
                 "<",
                 "%")
         ],
-        TargetDate = DateTime.UtcNow.AddMonths(3),
+        TargetMonthsAfterNow = 3,
         Note = $"Target: Maintain HbA1c < {a1c}%"
     };
 
@@ -420,7 +374,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.SmokingCessation,
         Priority = "high-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(3),
+        TargetMonthsAfterNow = 3,
         Note = "Goal: Complete smoking cessation with support from cessation program"
     };
 
@@ -434,7 +388,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.IncreasedPhysicalActivity,
         Priority = "medium-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(2),
+        TargetMonthsAfterNow = 2,
         Note = $"Goal: Achieve {minutesPerWeek} minutes of moderate exercise per week"
     };
 
@@ -456,7 +410,7 @@ public sealed class GoalState : ScenarioState
                 "<=",
                 "{score}")
         ],
-        TargetDate = DateTime.UtcNow.AddMonths(1),
+        TargetMonthsAfterNow = 1,
         Note = $"Target: Reduce pain score to {targetScore} or below on 0-10 scale"
     };
 
@@ -469,7 +423,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.ImprovedMobility,
         Priority = "medium-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(3),
+        TargetMonthsAfterNow = 3,
         Note = "Goal: Improve mobility through physical therapy and home exercises"
     };
 
@@ -482,7 +436,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.MedicationAdherence,
         Priority = "high-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(1),
+        TargetMonthsAfterNow = 1,
         Note = "Goal: Take all prescribed medications as directed"
     };
 
@@ -508,7 +462,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.ImprovedNutrition,
         Priority = "medium-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(2),
+        TargetMonthsAfterNow = 2,
         Note = "Goal: Follow recommended dietary guidelines and reduce processed food intake"
     };
 
@@ -521,7 +475,7 @@ public sealed class GoalState : ScenarioState
         Description = GoalCodes.AnxietyReduction,
         Priority = "medium-priority",
         AchievementStatus = "in-progress",
-        TargetDate = DateTime.UtcNow.AddMonths(3),
+        TargetMonthsAfterNow = 3,
         Note = "Goal: Reduce anxiety symptoms through therapy and coping strategies"
     };
 

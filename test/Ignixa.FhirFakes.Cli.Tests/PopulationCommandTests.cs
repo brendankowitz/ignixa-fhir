@@ -5,6 +5,7 @@
 
 using Ignixa.FhirFakes.Cli.Commands;
 using Ignixa.Specification.Generated;
+using Ignixa.Tests.Shared;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cli.Tests;
@@ -17,25 +18,17 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "0", "--from", "TX" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(1);
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(1);
     }
 
     [Fact]
@@ -43,25 +36,17 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--resolved-references" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "0", "--from", "TX", "--resolved-references" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(1);
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(1);
     }
 
     [Fact]
@@ -69,25 +54,17 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--ndjson" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "0", "--from", "TX", "--ndjson" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(1);
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(1);
     }
 
     [Fact]
@@ -95,26 +72,18 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "1", "--from", "TX" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(0);
-            Directory.GetFiles(tempDir).ShouldNotBeEmpty();
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        Directory.GetFiles(tempDir.Path).ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -122,26 +91,18 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--resolved-references" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "1", "--from", "TX", "--resolved-references" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(0);
-            Directory.GetFiles(tempDir).ShouldNotBeEmpty();
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        Directory.GetFiles(tempDir.Path).ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -149,47 +110,40 @@ public class PopulationCommandTests
     {
         // Arrange
         Environment.ExitCode = 0;
-        var tempDir = CreateTempDirectory();
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var schemaProvider = new R4CoreSchemaProvider();
+        var command = PopulationCommand.Create(schemaProvider, "r4");
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--ndjson" };
 
-        try
-        {
-            var schemaProvider = new R4CoreSchemaProvider();
-            var command = PopulationCommand.Create(schemaProvider, "r4");
-            var args = new[] { "--out", tempDir, "--count", "1", "--from", "TX", "--ndjson" };
+        // Act
+        var parseResult = command.Parse(args);
+        await parseResult.InvokeAsync();
 
-            // Act
-            var parseResult = command.Parse(args);
-            await parseResult.InvokeAsync();
-
-            // Assert
-            Environment.ExitCode.ShouldBe(0);
-            Directory.GetFiles(tempDir).ShouldNotBeEmpty();
-        }
-        finally
-        {
-            CleanupTempDirectory(tempDir);
-        }
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        Directory.GetFiles(tempDir.Path).ShouldNotBeEmpty();
     }
 
-    private static string CreateTempDirectory()
+    [Fact]
+    public async Task GivenNdjsonOutput_WhenGeneratingPopulation_ThenRecordsAreSeparatedByLineFeedOnly()
     {
-        var tempDir = Path.Combine(Path.GetTempPath(), "fhir-fakes-tests", Guid.NewGuid().ToString());
-        Directory.CreateDirectory(tempDir);
-        return tempDir;
-    }
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        var command = PopulationCommand.Create(new R4CoreSchemaProvider(), "r4");
 
-    private static void CleanupTempDirectory(string path)
-    {
-        try
+        // Act
+        await command.Parse(["--out", tempDir.Path, "--count", "2", "--from", "TX", "--ndjson"]).InvokeAsync();
+
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        var files = Directory.GetFiles(tempDir.Path, "*.ndjson");
+        files.ShouldNotBeEmpty();
+        foreach (var file in files)
         {
-            if (Directory.Exists(path))
-            {
-                Directory.Delete(path, true);
-            }
-        }
-        catch
-        {
-            // Ignore cleanup errors
+            var bytes = await File.ReadAllBytesAsync(file);
+            bytes.AsSpan().IndexOf("\r\n"u8).ShouldBe(-1, file);
+            bytes[^1].ShouldBe((byte)'\n', file);
         }
     }
 }

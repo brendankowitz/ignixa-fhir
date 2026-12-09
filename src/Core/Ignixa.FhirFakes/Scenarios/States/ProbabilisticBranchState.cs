@@ -4,6 +4,8 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
 
@@ -50,6 +52,22 @@ public sealed class ProbabilisticBranchState : ScenarioState
             throw new InvalidOperationException("ProbabilisticBranchState requires at least one branch");
         }
 
+        // Branches may be initialized directly, bypassing the factories; NaN would otherwise fail every comparison silently.
+        foreach (var (probability, _) in Branches)
+        {
+            if (!IsProbability(probability))
+            {
+                throw new InvalidOperationException(
+                    $"Each branch probability must be between 0.0 and 1.0. Found: {probability.ToString(CultureInfo.InvariantCulture)}");
+            }
+        }
+
+        if (!(ProbabilityTolerance >= 0.0 && ProbabilityTolerance < 1.0))
+        {
+            throw new InvalidOperationException(
+                $"ProbabilityTolerance must be in [0, 1). Found: {ProbabilityTolerance.ToString(CultureInfo.InvariantCulture)}");
+        }
+
         // Validate that probabilities sum to approximately 1.0
         var totalProbability = Branches.Sum(b => b.Probability);
         if (Math.Abs(totalProbability - 1.0) > ProbabilityTolerance)
@@ -60,23 +78,11 @@ public sealed class ProbabilisticBranchState : ScenarioState
                 $"Branches: {string.Join(", ", Branches.Select((b, i) => $"[{i}]: {b.Probability:F3}"))}");
         }
 
-        // Generate random value [0.0, 1.0)
-        var random = Random.Shared.NextDouble();
-        var cumulative = 0.0;
-
-        // Cumulative probability selection
-        foreach (var (probability, state) in Branches)
-        {
-            cumulative += probability;
-            if (random <= cumulative)
-            {
-                state.Execute(context, faker);
-                return;
-            }
-        }
-
-        // Fallback: execute last branch if floating-point precision issues occur
-        Branches[^1].State.Execute(context, faker);
+        // Draw from this state's keyed stream so the choice is reproducible and independent of other states; the
+        // chosen branch runs in a scope nested under this state
+        var choice = new WeightedChoice<ScenarioState>([.. Branches.Select(branch => (branch.State, branch.Probability))]);
+        var chosen = choice.Pick(context.CreateRandomizer("branch").Double());
+        ScenarioStateRunner.Run([chosen], context, faker);
     }
 
     /// <summary>
@@ -94,7 +100,7 @@ public sealed class ProbabilisticBranchState : ScenarioState
         // Validate individual probabilities
         foreach (var (probability, _) in branches)
         {
-            if (probability < 0.0 || probability > 1.0)
+            if (!IsProbability(probability))
             {
                 throw new ArgumentException(
                     $"Each branch probability must be between 0.0 and 1.0. Found: {probability:F4}",
@@ -118,7 +124,7 @@ public sealed class ProbabilisticBranchState : ScenarioState
     /// <returns>A configured ProbabilisticBranchState with two branches.</returns>
     public static ProbabilisticBranchState Binary(double probabilityA, ScenarioState stateA, ScenarioState stateB)
     {
-        if (probabilityA < 0.0 || probabilityA > 1.0)
+        if (!IsProbability(probabilityA))
         {
             throw new ArgumentException(
                 $"Probability must be between 0.0 and 1.0. Found: {probabilityA:F4}",
@@ -132,7 +138,10 @@ public sealed class ProbabilisticBranchState : ScenarioState
                 (probabilityA, stateA),
                 (1.0 - probabilityA, stateB)
             ],
-            Name = $"BinaryBranch({probabilityA:P1})"
+            Name = string.Create(CultureInfo.InvariantCulture, $"BinaryBranch({probabilityA:P1})")
         };
     }
+
+    // False for NaN, so a NaN probability is rejected rather than failing every later comparison silently.
+    private static bool IsProbability(double value) => value >= 0.0 && value <= 1.0;
 }

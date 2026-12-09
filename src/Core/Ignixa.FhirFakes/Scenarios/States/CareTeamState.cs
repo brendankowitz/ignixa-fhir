@@ -66,7 +66,7 @@ public sealed class CareTeamState : ScenarioState
         var node = careTeam.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("CareTeam");
         node["status"] = Status;
         node["name"] = TeamName;
 
@@ -77,21 +77,10 @@ public sealed class CareTeamState : ScenarioState
         };
 
         // Set category
-        var categoryCode = Category ?? new FhirCode("http://loinc.org", "LA27976-2", "Clinical research");
+        var categoryCode = Category ?? new FhirCode(FhirCode.Systems.Loinc, "LA27976-2", "Clinical research");
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = categoryCode.System,
-                        ["code"] = categoryCode.Code,
-                        ["display"] = categoryCode.Display
-                    }
-                }
-            }
+            FhirJson.CodeableConcept(categoryCode)
         };
 
         // Add participants by StateId
@@ -107,18 +96,7 @@ public sealed class CareTeamState : ScenarioState
                     {
                         ["role"] = new JsonArray
                         {
-                            new JsonObject
-                            {
-                                ["coding"] = new JsonArray
-                                {
-                                    new JsonObject
-                                    {
-                                        ["system"] = "http://snomed.info/sct",
-                                        ["code"] = "223366009",
-                                        ["display"] = "Healthcare professional"
-                                    }
-                                }
-                            }
+                            FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, "223366009", "Healthcare professional")
                         },
                         ["member"] = new JsonObject
                         {

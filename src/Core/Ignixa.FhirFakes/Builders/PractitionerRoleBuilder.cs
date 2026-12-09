@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -156,7 +157,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
     public PractitionerRoleBuilder AddSpecialty(string code, string? system = null, string? display = null)
     {
         ArgumentNullException.ThrowIfNull(code);
-        _specialties.Add((code, system ?? "http://snomed.info/sct", display));
+        _specialties.Add((code, system ?? CodeSystems.SnomedCt, display));
         return this;
     }
 
@@ -209,7 +210,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         var practitionerRoleJson = new JsonObject
         {
             ["resourceType"] = "PractitionerRole",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = _active
         };
@@ -268,10 +269,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
                 coding["display"] = display;
             }
 
-            array.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray { coding }
-            });
+            array.Add(FhirJson.CodeableConcept(coding));
         }
 
         return array;

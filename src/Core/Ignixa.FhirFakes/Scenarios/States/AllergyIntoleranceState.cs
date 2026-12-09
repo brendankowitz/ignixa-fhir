@@ -15,10 +15,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates an AllergyIntolerance resource.
 /// AllergyIntolerance represents allergies and intolerances with reaction details.
 /// </summary>
-public sealed class AllergyIntoleranceState : ScenarioState
+public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the allergen code (from Allergens constants).
     /// </summary>
@@ -85,6 +83,8 @@ public sealed class AllergyIntoleranceState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create AllergyIntolerance without a Patient. Ensure InitialState runs first.");
@@ -109,7 +109,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         RemoveChoiceConflicts(node, "onset");
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("AllergyIntolerance");
 
         // Set clinical status (version-aware)
         // STU3: simple code string, R4+: CodeableConcept (required)
@@ -121,18 +121,10 @@ public sealed class AllergyIntoleranceState : ScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["clinicalStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
-                        ["code"] = ClinicalStatus,
-                        ["display"] = MapClinicalStatusToDisplay(ClinicalStatus)
-                    }
-                }
-            };
+            node["clinicalStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/allergyintolerance-clinical",
+                ClinicalStatus,
+                MapClinicalStatusToDisplay(ClinicalStatus));
         }
 
         // Set verification status (version-aware)
@@ -145,18 +137,10 @@ public sealed class AllergyIntoleranceState : ScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["verificationStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
-                        ["code"] = VerificationStatus,
-                        ["display"] = MapVerificationStatusToDisplay(VerificationStatus)
-                    }
-                }
-            };
+            node["verificationStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/allergyintolerance-verification",
+                VerificationStatus,
+                MapVerificationStatusToDisplay(VerificationStatus));
         }
 
         // Set type
@@ -165,19 +149,11 @@ public sealed class AllergyIntoleranceState : ScenarioState
         var isR5Plus = faker.SchemaProvider.IsR5OrLater();
         if (isR5Plus)
         {
-            node["type"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://hl7.org/fhir/allergy-intolerance-type",
-                        ["code"] = Type,
-                        ["display"] = MapTypeToDisplay(Type)
-                    }
-                },
-                ["text"] = MapTypeToDisplay(Type)
-            };
+            node["type"] = FhirJson.CodeableConcept(
+                "http://hl7.org/fhir/allergy-intolerance-type",
+                Type,
+                MapTypeToDisplay(Type),
+                MapTypeToDisplay(Type));
         }
         else
         {
@@ -193,19 +169,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         node["criticality"] = criticalityValue;
 
         // Set allergen code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["patient"] = new JsonObject
@@ -234,7 +198,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         }
 
         // Set onset date using version-appropriate field name (R4+ normative is "onsetDateTime")
-        var onsetDateTime = OnsetDate ?? context.CurrentTime.AddYears(-_faker.Random.Int(1, 20));
+        var onsetDateTime = OnsetDate ?? context.CurrentTime.AddYears(-bogus.Random.Int(1, 20));
         var onsetField = VersionFieldOverrides.GetFieldName(
             faker.SchemaProvider.Version,
             "AllergyIntolerance",
@@ -254,7 +218,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         // R6 reintroduced "recorder", so only R5 uses the participant shape.
         var actorNode = new JsonObject
         {
-            ["display"] = _faker.Name.FullName() + ", MD"
+            ["display"] = bogus.Name.FullName() + ", MD"
         };
 
         if (context.CurrentPractitioner is not null)
@@ -268,18 +232,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
             {
                 new JsonObject
                 {
-                    ["function"] = new JsonObject
-                    {
-                        ["coding"] = new JsonArray
-                        {
-                            new JsonObject
-                            {
-                                ["system"] = "http://terminology.hl7.org/CodeSystem/provenance-participant-type",
-                                ["code"] = "author",
-                                ["display"] = "Author"
-                            }
-                        }
-                    },
+                    ["function"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/provenance-participant-type", "author", "Author"),
                     ["actor"] = actorNode
                 }
             };
@@ -292,7 +245,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
         // Set reactions if provided
         if (Reactions is { Count: > 0 })
         {
-            node["reaction"] = CreateReactions(isR5Plus);
+            node["reaction"] = CreateReactions(isR5Plus, bogus);
         }
 
         // Set note if provided
@@ -401,7 +354,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
     };
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private JsonArray CreateReactions(bool isR5Plus)
+    private JsonArray CreateReactions(bool isR5Plus, Faker bogus)
     {
         var reactions = new JsonArray();
 
@@ -409,19 +362,11 @@ public sealed class AllergyIntoleranceState : ScenarioState
         {
             var manifestationCode = MapReactionToCode(reaction);
 
-            var manifestationConcept = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = FhirCode.Systems.SnomedCt,
-                        ["code"] = manifestationCode.Code,
-                        ["display"] = manifestationCode.Display
-                    }
-                },
-                ["text"] = reaction
-            };
+            var manifestationConcept = FhirJson.CodeableConcept(
+                FhirCode.Systems.SnomedCt,
+                manifestationCode.Code,
+                manifestationCode.Display,
+                reaction);
 
             // STU3/R4/R4B: manifestation is CodeableConcept[].
             // R5+: manifestation is CodeableReference[], so the coded value moves under "concept".
@@ -437,7 +382,7 @@ public sealed class AllergyIntoleranceState : ScenarioState
 
             // Note: AllergyIntolerance.reaction.onset[x] has onsetDateTime as the R4+ normative
             // For now we set as a simple string representation for cross-version compatibility
-            reactionNode["onset"] = _faker.Date.Recent(365).ToString("o");
+            reactionNode["onset"] = bogus.Date.Recent(365).ToString("o");
             reactions.Add(reactionNode);
         }
 

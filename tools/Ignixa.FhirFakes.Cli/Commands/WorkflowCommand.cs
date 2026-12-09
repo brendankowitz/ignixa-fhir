@@ -7,7 +7,6 @@ using Ignixa.Abstractions;
 using System.CommandLine;
 using System.Text.Json;
 using Ignixa.FhirFakes.Workflow;
-using Ignixa.Serialization;
 using Ignixa.Specification;
 
 namespace Ignixa.FhirFakes.Cli.Commands;
@@ -33,10 +32,9 @@ internal static class WorkflowCommand
             Required = true
         };
 
-        var seedOption = new Option<int?>("--seed")
-        {
-            Description = "Seed for reproducible generation"
-        };
+        var seedOption = GenerationCliOptions.CreateSeedOption();
+
+        var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
 
         var tagOption = new Option<string?>("--tag")
         {
@@ -66,6 +64,7 @@ internal static class WorkflowCommand
         workflowCommand.Options.Add(resolvedReferencesOption);
         workflowCommand.Options.Add(validateOption);
         workflowCommand.Options.Add(paramOption);
+        workflowCommand.Options.Add(referenceTimeOption);
 
         workflowCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -76,8 +75,15 @@ internal static class WorkflowCommand
             var resolvedReferences = parseResult.GetValue(resolvedReferencesOption);
             var validate = parseResult.GetValue(validateOption);
             var paramValues = parseResult.GetValue(paramOption) ?? [];
+            if (!GenerationCliOptions.TryParseClock(parseResult.GetValue(referenceTimeOption), out var clock, out var clockError))
+            {
+                Console.WriteLine($"X {clockError}");
+                Environment.ExitCode = 2;
+                return;
+            }
 
-            await HandleWorkflowCommand(schemaProvider, fhirVersion, scenarioName, outFolder, seed, tag, resolvedReferences, validate, paramValues, cancellationToken);
+            var options = new WorkflowScenarioOptions { Seed = seed, Tag = tag, Clock = clock };
+            await HandleWorkflowCommand(schemaProvider, fhirVersion, scenarioName, outFolder, options, resolvedReferences, validate, paramValues, cancellationToken);
         });
 
         return workflowCommand;
@@ -88,8 +94,7 @@ internal static class WorkflowCommand
         string fhirVersion,
         string scenarioName,
         string outFolder,
-        int? seed,
-        string? tag,
+        WorkflowScenarioOptions options,
         bool resolvedReferences,
         bool validate,
         string[] paramValues,
@@ -119,8 +124,6 @@ internal static class WorkflowCommand
                 return;
             }
 
-            var options = new WorkflowScenarioOptions { Seed = seed, Tag = tag };
-
             Ignixa.FhirFakes.Workflow.WorkflowScenarioResult result;
             try
             {
@@ -133,22 +136,19 @@ internal static class WorkflowCommand
                 return;
             }
 
-            var runId = Guid.NewGuid().ToString();
             var jsonOptions = new JsonSerializerOptions { WriteIndented = true };
 
             var bundle = resolvedReferences
                 ? ResourceBundleComposer.ToBatchBundle(result.Graph.AllResources)
                 : ResourceBundleComposer.ToTransactionBundle(result.Graph.AllResources);
-            var bundleFilename = $"{fhirVersion}-workflow-{scenario.Id}-{runId}.json";
-            var bundlePath = Path.Combine(outFolder, bundleFilename);
-            var bundleJson = bundle.SerializeToString(pretty: true);
-            await File.WriteAllTextAsync(bundlePath, bundleJson, cancellationToken);
+
+            var bundlePath = await BundleFiles.WriteAsync(bundle, outFolder, fhirVersion, "workflow", scenario.Id, cancellationToken);
 
             var bundleType = resolvedReferences ? "batch" : "transaction";
             Console.WriteLine($"Generated workflow bundle ({bundleType}): {bundlePath}");
             Console.WriteLine($"  Resources: {result.Graph.AllResources.Count}");
 
-            var manifestPath = Path.Combine(outFolder, $"{fhirVersion}-workflow-{scenario.Id}-{runId}-manifest.json");
+            var manifestPath = Path.ChangeExtension(bundlePath, null) + "-manifest.json";
             var manifestJson = JsonSerializer.Serialize(new
             {
                 result.Manifest.ScenarioId,

@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Builders.Profiles;
 using Ignixa.FhirFakes.Population;
 using Ignixa.Specification.Generated;
 using Ignixa.Serialization.TestSupport;
+using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Tests;
 
@@ -245,7 +246,7 @@ public class SchemaBasedFhirResourceFakerPatientBuilderTests
 
     private static int AgeFromBirthDate(DateTime birthDate)
     {
-        var today = DateTime.UtcNow;
+        var today = FakeClock.ReferenceTime.UtcDateTime;
         var age = today.Year - birthDate.Year;
         if (today < birthDate.AddYears(age))
         {

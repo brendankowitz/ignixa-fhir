@@ -5,6 +5,8 @@
 
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
 
@@ -87,20 +89,20 @@ internal sealed record CohortShapes(
     private const string EdObservationIdentifierSystemKey = "edObservationIdentifierSystem";
 
     /// <summary>
-    /// The canonical of the run's local code system, which <see cref="Messiness.FaultKind.CodeSystemFallback"/> writes codes
+    /// The canonical of the run's local code system, which <see cref="DataQuality.FaultKind.CodeSystemFallback"/> writes codes
     /// in. Optional: a model must define it only while it can inject that fault.
     /// </summary>
     public const string LocalCodeSystemKey = "localCodeSystem";
 
-    private const string Loinc = CatalogSystems.Loinc;
+    private const string Loinc = CodeSystems.Loinc;
     private const string SpecimenTypeSystem = "http://terminology.hl7.org/CodeSystem/v2-0487";
     private const string EncounterPrioritySystem = "http://terminology.hl7.org/CodeSystem/v3-ActPriority";
     private const string HospitalServiceSystem = "http://terminology.hl7.org/CodeSystem/v2-0069";
     private const string AdmitSourceSystem = EncounterTerminology.AdmitSourceSystem;
     private const string DischargeDispositionSystem = EncounterTerminology.DischargeDispositionSystem;
-    private const string Icd10Cm = CatalogSystems.Icd10Cm;
-    private const string Icd10Pcs = CatalogSystems.Icd10Pcs;
-    private const string SnomedCt = CatalogSystems.SnomedCt;
+    private const string Icd10Cm = CodeSystems.Icd10Cm;
+    private const string Icd10Pcs = CodeSystems.Icd10Pcs;
+    private const string SnomedCt = CodeSystems.SnomedCt;
 
     // Codes of http://terminology.hl7.org/CodeSystem/observation-category.
     private const string VitalSignsCategory = "vital-signs";

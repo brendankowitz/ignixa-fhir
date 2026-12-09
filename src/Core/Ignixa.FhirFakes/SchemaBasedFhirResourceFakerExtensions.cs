@@ -77,70 +77,25 @@ public static class SchemaBasedFhirResourceFakerExtensions
         ArgumentNullException.ThrowIfNull(faker);
 
         var patient = faker.CreatePatient();
-        var patientId = patient.Id;
-        var patientReference = $"Patient/{patientId}";
+        var subject = $"Patient/{patient.Id}";
+        var resources = new List<ResourceJsonNode> { patient };
+        AddSubjectResources(resources, encounterCount, faker.CreateEncounter, subject);
+        AddSubjectResources(resources, conditionCount, faker.CreateCondition, subject);
+        AddSubjectResources(resources, observationCount, faker.CreateObservation, subject);
 
-        var entries = new JsonArray();
-
-        // Add patient entry
-        entries.Add(CreateBundleEntry(patient, "POST", "Patient"));
-
-        // Add encounters
-        for (int i = 0; i < encounterCount; i++)
-        {
-            var encounter = faker.CreateEncounter();
-            encounter.MutableNode["subject"] = new JsonObject
-            {
-                ["reference"] = patientReference
-            };
-            entries.Add(CreateBundleEntry(encounter, "POST", "Encounter"));
-        }
-
-        // Add conditions
-        for (int i = 0; i < conditionCount; i++)
-        {
-            var condition = faker.CreateCondition();
-            condition.MutableNode["subject"] = new JsonObject
-            {
-                ["reference"] = patientReference
-            };
-            entries.Add(CreateBundleEntry(condition, "POST", "Condition"));
-        }
-
-        // Add observations
-        for (int i = 0; i < observationCount; i++)
-        {
-            var observation = faker.CreateObservation();
-            observation.MutableNode["subject"] = new JsonObject
-            {
-                ["reference"] = patientReference
-            };
-            entries.Add(CreateBundleEntry(observation, "POST", "Observation"));
-        }
-
-        // Create the bundle
-        var bundleNode = new JsonObject
-        {
-            ["resourceType"] = "Bundle",
-            ["id"] = Guid.NewGuid().ToString(),
-            ["type"] = "transaction",
-            ["entry"] = entries
-        };
-
-        return new Bundle(bundleNode);
+        return ResourceBundleComposer.ToTransactionBundle(resources);
     }
 
-    private static JsonObject CreateBundleEntry(ResourceJsonNode resource, string method, string resourceType)
+    private static void AddSubjectResources(List<ResourceJsonNode> resources, int count, Func<ResourceJsonNode> create, string subject)
     {
-        return new JsonObject
+        for (int i = 0; i < count; i++)
         {
-            ["fullUrl"] = $"urn:uuid:{resource.Id}",
-            ["resource"] = resource.MutableNode,
-            ["request"] = new JsonObject
+            var resource = create();
+            resource.MutableNode["subject"] = new JsonObject
             {
-                ["method"] = method,
-                ["url"] = resourceType
-            }
-        };
+                ["reference"] = subject
+            };
+            resources.Add(resource);
+        }
     }
 }

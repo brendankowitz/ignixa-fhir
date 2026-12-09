@@ -1,0 +1,186 @@
+#nullable enable
+~override Ignixa.FhirFakes.Determinism.DrawKey.Equals(object obj) -> bool
+~override Ignixa.FhirFakes.Determinism.DrawKey.ToString() -> string
+const Ignixa.FhirFakes.DataQuality.FaultValues.CorrectedStatus = "corrected" -> string!
+const Ignixa.FhirFakes.DataQuality.FaultValues.Placeholder = "___" -> string!
+const Ignixa.FhirFakes.DataQuality.FaultValues.SentinelValue = 999999 -> int
+const Ignixa.FhirFakes.DataQuality.FaultValues.TrailingWhitespace = " " -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Bcp47 = "urn:ietf:bcp:47" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.CdcRaceAndEthnicity = "urn:oid:2.16.840.1.113883.6.238" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Cvx = "http://hl7.org/fhir/sid/cvx" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Icd10 = "http://hl7.org/fhir/sid/icd-10" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Icd10Cm = "http://hl7.org/fhir/sid/icd-10-cm" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Icd10Pcs = "http://www.cms.gov/Medicare/Coding/ICD10" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Loinc = "http://loinc.org" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.RxNorm = "http://www.nlm.nih.gov/research/umls/rxnorm" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.SnomedCt = "http://snomed.info/sct" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.Ucum = "http://unitsofmeasure.org" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.V3ActCode = "http://terminology.hl7.org/CodeSystem/v3-ActCode" -> string!
+const Ignixa.FhirFakes.Terminology.CodeSystems.V3MaritalStatus = "http://terminology.hl7.org/CodeSystem/v3-MaritalStatus" -> string!
+const Ignixa.FhirFakes.Terminology.UsCoreUrls.BirthSexExtension = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex" -> string!
+const Ignixa.FhirFakes.Terminology.UsCoreUrls.EthnicityExtension = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-ethnicity" -> string!
+const Ignixa.FhirFakes.Terminology.UsCoreUrls.PatientProfile = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-patient" -> string!
+const Ignixa.FhirFakes.Terminology.UsCoreUrls.RaceExtension = "http://hl7.org/fhir/us/core/StructureDefinition/us-core-race" -> string!
+Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.Clock.get -> System.TimeProvider!
+Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.ResolveId() -> string!
+Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.WithClock(System.TimeProvider! clock) -> TBuilder!
+Ignixa.FhirFakes.Builders.FhirResourceBuilder<TBuilder>.WithLastUpdated(System.DateTimeOffset lastUpdated) -> TBuilder!
+Ignixa.FhirFakes.Builders.Profiles.IPatientProfile.ApplyElements(System.Text.Json.Nodes.JsonObject! patient, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext! context) -> void
+Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext
+Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Attributes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, object!>!
+Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Now.get -> System.DateTimeOffset
+Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext.Randomizer.get -> Bogus.Randomizer!
+Ignixa.FhirFakes.Builders.Profiles.USCorePatientProfile.ApplyElements(System.Text.Json.Nodes.JsonObject! patient, Ignixa.FhirFakes.Builders.Profiles.PatientProfileContext! context) -> void
+Ignixa.FhirFakes.DataQuality.DataQualityPipeline
+Ignixa.FhirFakes.DataQuality.DataQualityPipeline.Apply(Ignixa.Serialization.SourceNodes.ResourceJsonNode! resource) -> Ignixa.FhirFakes.EdgeCases.MutationManifest!
+Ignixa.FhirFakes.DataQuality.DataQualityPipeline.DataQualityPipeline(int seed, Ignixa.Abstractions.IFhirSchemaProvider! schemaProvider, System.Collections.Generic.IReadOnlyDictionary<Ignixa.FhirFakes.DataQuality.FaultKind, double>! rates, double scale = 1, System.Uri? localCodeSystem = null) -> void
+Ignixa.FhirFakes.DataQuality.FaultDecisions
+Ignixa.FhirFakes.DataQuality.FaultDecisions.Choose(ulong resourceKey, Ignixa.FhirFakes.DataQuality.FaultKind fault, int count) -> int
+Ignixa.FhirFakes.DataQuality.FaultDecisions.Decide(ulong resourceKey, Ignixa.FhirFakes.DataQuality.FaultKind fault, double probability) -> bool
+Ignixa.FhirFakes.DataQuality.FaultDecisions.Draw(ulong resourceKey, Ignixa.FhirFakes.DataQuality.FaultKind fault) -> double
+Ignixa.FhirFakes.DataQuality.FaultDecisions.FaultDecisions(ulong seed) -> void
+Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.BoilerplateNarrative = 14 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.CodeSystemFallback = 9 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.CorrectedStatus = 13 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.DroppedOptionalLink = 10 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.DuplicateIdentifier = 12 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.ExactDuplicate = 11 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.FloatNoise = 4 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.FreeTextCode = 8 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.ImplausibleValue = 3 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.MissingUnit = 1 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.PlaceholderText = 7 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.ReducedDatePrecision = 5 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.SentinelValue = 2 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.TrailingWhitespace = 6 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultKind.UnitVariant = 0 -> Ignixa.FhirFakes.DataQuality.FaultKind
+Ignixa.FhirFakes.DataQuality.FaultValues
+Ignixa.FhirFakes.DataQuality.UnitVariants
+Ignixa.FhirFakes.Determinism.DeterministicIds
+Ignixa.FhirFakes.Determinism.DeterministicMath
+Ignixa.FhirFakes.Determinism.DrawKey
+Ignixa.FhirFakes.Determinism.DrawKey.Deconstruct(out ulong Seed, out long Entity, out int Stream, out ulong Scope, out ulong Slot) -> void
+Ignixa.FhirFakes.Determinism.DrawKey.DrawKey() -> void
+Ignixa.FhirFakes.Determinism.DrawKey.DrawKey(ulong Seed, long Entity, int Stream, ulong Scope, ulong Slot) -> void
+Ignixa.FhirFakes.Determinism.DrawKey.Entity.get -> long
+Ignixa.FhirFakes.Determinism.DrawKey.Entity.init -> void
+Ignixa.FhirFakes.Determinism.DrawKey.Equals(Ignixa.FhirFakes.Determinism.DrawKey other) -> bool
+Ignixa.FhirFakes.Determinism.DrawKey.Scope.get -> ulong
+Ignixa.FhirFakes.Determinism.DrawKey.Scope.init -> void
+Ignixa.FhirFakes.Determinism.DrawKey.Seed.get -> ulong
+Ignixa.FhirFakes.Determinism.DrawKey.Seed.init -> void
+Ignixa.FhirFakes.Determinism.DrawKey.Slot.get -> ulong
+Ignixa.FhirFakes.Determinism.DrawKey.Slot.init -> void
+Ignixa.FhirFakes.Determinism.DrawKey.Stream.get -> int
+Ignixa.FhirFakes.Determinism.DrawKey.Stream.init -> void
+Ignixa.FhirFakes.Determinism.KeyedRandom
+Ignixa.FhirFakes.Determinism.StableHash
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.Pick(double u) -> T
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.PickIndex(double u, out double lower, out double upper) -> int
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.TryPickPresent(double u, double share, out T value) -> bool
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.Values.get -> System.Collections.Generic.IReadOnlyList<T>!
+Ignixa.FhirFakes.Determinism.WeightedChoice<T>.WeightedChoice(System.Collections.Generic.IReadOnlyList<(T Value, double Weight)>! entries) -> void
+Ignixa.FhirFakes.EdgeCases.MutationRecord.Fault.get -> Ignixa.FhirFakes.DataQuality.FaultKind?
+Ignixa.FhirFakes.EdgeCases.MutationRecord.Fault.init -> void
+Ignixa.FhirFakes.Generation.FakeClock
+Ignixa.FhirFakes.Generation.FakeGenerationOptions
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.<Clone>$() -> Ignixa.FhirFakes.Generation.FakeGenerationOptions!
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.Clock.get -> System.TimeProvider!
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.Clock.init -> void
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.Equals(Ignixa.FhirFakes.Generation.FakeGenerationOptions? other) -> bool
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.FakeGenerationOptions() -> void
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.Seed.get -> int
+Ignixa.FhirFakes.Generation.FakeGenerationOptions.Seed.init -> void
+Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator.Clock.get -> System.TimeProvider!
+Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator.Seed.get -> int
+Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator.WithClock(System.TimeProvider! clock) -> Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator!
+Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator.WithSeed(int seed) -> Ignixa.FhirFakes.Lifecycle.PatientLifecycleGenerator!
+Ignixa.FhirFakes.Population.PopulationGenerator.Generate(string! state, int populationSize, Ignixa.FhirFakes.Generation.FakeGenerationOptions! options) -> System.Collections.Generic.IEnumerable<Ignixa.FhirFakes.Scenarios.ScenarioContext!>!
+Ignixa.FhirFakes.Population.PopulationGenerator.Generate(string! state, int populationSize, int seed) -> System.Collections.Generic.IEnumerable<Ignixa.FhirFakes.Scenarios.ScenarioContext!>!
+Ignixa.FhirFakes.Scenarios.ScenarioBuilder.ScenarioBuilder(Ignixa.Abstractions.IFhirSchemaProvider! schemaProvider, Ignixa.FhirFakes.Generation.FakeGenerationOptions! options) -> void
+Ignixa.FhirFakes.Scenarios.ScenarioContext.Clock.get -> System.TimeProvider!
+Ignixa.FhirFakes.Scenarios.ScenarioContext.CreateFaker(string! purpose) -> Bogus.Faker!
+Ignixa.FhirFakes.Scenarios.ScenarioContext.CreateRandomizer(string! purpose) -> Bogus.Randomizer!
+Ignixa.FhirFakes.Scenarios.ScenarioContext.NewId(string! resourceType) -> string!
+Ignixa.FhirFakes.Scenarios.ScenarioContext.Now.get -> System.DateTime
+Ignixa.FhirFakes.Scenarios.ScenarioContext.ScenarioContext(Ignixa.FhirFakes.Generation.FakeGenerationOptions! options) -> void
+Ignixa.FhirFakes.Scenarios.ScenarioContext.Seed.get -> int
+Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.Clock.get -> System.TimeProvider!
+Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.Clock.set -> void
+Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.SchemaBasedFhirResourceFaker(Ignixa.Abstractions.IFhirSchemaProvider! schemaProvider, int seed, System.TimeProvider! clock) -> void
+Ignixa.FhirFakes.Terminology.CodeSystems
+Ignixa.FhirFakes.Terminology.UsCoreDemographics
+Ignixa.FhirFakes.Terminology.UsCoreUrls
+Ignixa.FhirFakes.Terminology.WeightedCode
+Ignixa.FhirFakes.Terminology.WeightedCode.<Clone>$() -> Ignixa.FhirFakes.Terminology.WeightedCode!
+Ignixa.FhirFakes.Terminology.WeightedCode.Code.get -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+Ignixa.FhirFakes.Terminology.WeightedCode.Code.init -> void
+Ignixa.FhirFakes.Terminology.WeightedCode.Deconstruct(out Ignixa.FhirFakes.Scenarios.Codes.FhirCode! Code, out double Weight) -> void
+Ignixa.FhirFakes.Terminology.WeightedCode.Equals(Ignixa.FhirFakes.Terminology.WeightedCode? other) -> bool
+Ignixa.FhirFakes.Terminology.WeightedCode.Weight.get -> double
+Ignixa.FhirFakes.Terminology.WeightedCode.Weight.init -> void
+Ignixa.FhirFakes.Terminology.WeightedCode.WeightedCode(Ignixa.FhirFakes.Scenarios.Codes.FhirCode! Code, double Weight) -> void
+override Ignixa.FhirFakes.Determinism.DrawKey.GetHashCode() -> int
+override Ignixa.FhirFakes.Generation.FakeGenerationOptions.Equals(object? obj) -> bool
+override Ignixa.FhirFakes.Generation.FakeGenerationOptions.GetHashCode() -> int
+override Ignixa.FhirFakes.Generation.FakeGenerationOptions.ToString() -> string!
+override Ignixa.FhirFakes.Terminology.WeightedCode.Equals(object? obj) -> bool
+override Ignixa.FhirFakes.Terminology.WeightedCode.GetHashCode() -> int
+override Ignixa.FhirFakes.Terminology.WeightedCode.ToString() -> string!
+static Ignixa.FhirFakes.DataQuality.DataQualityPipeline.SupportedFaults.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.DataQuality.FaultKind>!
+static Ignixa.FhirFakes.DataQuality.FaultDecisions.ResourceKey(uint discriminator, long scope, string! localKey) -> ulong
+static Ignixa.FhirFakes.DataQuality.FaultValues.WithFloatNoise(double value) -> double
+static Ignixa.FhirFakes.DataQuality.UnitVariants.IsVariantOf(string! text, string! unit) -> bool
+static Ignixa.FhirFakes.DataQuality.UnitVariants.Of(string! unit) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Ignixa.FhirFakes.Determinism.DeterministicIds.Derive(ulong seed, ulong domain, uint discriminator, long scope, string! localKey) -> string!
+static Ignixa.FhirFakes.Determinism.DeterministicMath.Erf(double x) -> double
+static Ignixa.FhirFakes.Determinism.DeterministicMath.Exp(double x) -> double
+static Ignixa.FhirFakes.Determinism.DeterministicMath.Log(double x) -> double
+static Ignixa.FhirFakes.Determinism.DeterministicMath.NormalCdf(double x) -> double
+static Ignixa.FhirFakes.Determinism.DeterministicMath.NormalQuantile(double p) -> double
+static Ignixa.FhirFakes.Determinism.DrawKey.operator !=(Ignixa.FhirFakes.Determinism.DrawKey left, Ignixa.FhirFakes.Determinism.DrawKey right) -> bool
+static Ignixa.FhirFakes.Determinism.DrawKey.operator ==(Ignixa.FhirFakes.Determinism.DrawKey left, Ignixa.FhirFakes.Determinism.DrawKey right) -> bool
+static Ignixa.FhirFakes.Determinism.KeyedRandom.NextUInt64(in Ignixa.FhirFakes.Determinism.DrawKey key) -> ulong
+static Ignixa.FhirFakes.Determinism.KeyedRandom.Uniform(in Ignixa.FhirFakes.Determinism.DrawKey key) -> double
+static Ignixa.FhirFakes.Determinism.StableHash.Hash128(string! utf16, ulong seed) -> System.UInt128
+static Ignixa.FhirFakes.Determinism.StableHash.Hash128(System.ReadOnlySpan<byte> data, ulong seed) -> System.UInt128
+static Ignixa.FhirFakes.Determinism.StableHash.Hash64(string! utf16, ulong seed) -> ulong
+static Ignixa.FhirFakes.Determinism.StableHash.Hash64(System.ReadOnlySpan<byte> data, ulong seed) -> ulong
+static Ignixa.FhirFakes.Determinism.StableHash.Mix(ulong z) -> ulong
+static Ignixa.FhirFakes.Generation.FakeClock.At(System.DateTimeOffset instant) -> System.TimeProvider!
+static Ignixa.FhirFakes.Generation.FakeClock.Reference.get -> System.TimeProvider!
+static Ignixa.FhirFakes.Generation.FakeGenerationOptions.Default.get -> Ignixa.FhirFakes.Generation.FakeGenerationOptions!
+static Ignixa.FhirFakes.Generation.FakeGenerationOptions.operator !=(Ignixa.FhirFakes.Generation.FakeGenerationOptions? left, Ignixa.FhirFakes.Generation.FakeGenerationOptions? right) -> bool
+static Ignixa.FhirFakes.Generation.FakeGenerationOptions.operator ==(Ignixa.FhirFakes.Generation.FakeGenerationOptions? left, Ignixa.FhirFakes.Generation.FakeGenerationOptions? right) -> bool
+static Ignixa.FhirFakes.Scenarios.Codes.LabObservations.GlucoseSerumOrPlasma.get -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static Ignixa.FhirFakes.Scenarios.ScenarioCatalog.Invoke(Ignixa.FhirFakes.Scenarios.DiscoveredScenario! scenario, Ignixa.Abstractions.IFhirSchemaProvider! schemaProvider, Ignixa.FhirFakes.Generation.FakeGenerationOptions! options, System.Collections.Generic.IReadOnlyDictionary<string!, object?>? parameterOverrides = null) -> Ignixa.FhirFakes.Scenarios.ScenarioContext!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.AdultMaritalStatusWeights.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Terminology.WeightedCode!>!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.BirthSexOf(string? administrativeGender) -> string!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.EthnicityWeights.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Terminology.WeightedCode!>!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.OmbEthnicityCategories.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Scenarios.Codes.FhirCode!>!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.OmbRaceCategories.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Scenarios.Codes.FhirCode!>!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.PreferredLanguageWeights.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Terminology.WeightedCode!>!
+static Ignixa.FhirFakes.Terminology.UsCoreDemographics.RaceWeights.get -> System.Collections.Generic.IReadOnlyList<Ignixa.FhirFakes.Terminology.WeightedCode!>!
+static Ignixa.FhirFakes.Terminology.WeightedCode.operator !=(Ignixa.FhirFakes.Terminology.WeightedCode? left, Ignixa.FhirFakes.Terminology.WeightedCode? right) -> bool
+static Ignixa.FhirFakes.Terminology.WeightedCode.operator ==(Ignixa.FhirFakes.Terminology.WeightedCode? left, Ignixa.FhirFakes.Terminology.WeightedCode? right) -> bool
+static readonly Ignixa.FhirFakes.Generation.FakeClock.ReferenceTime -> System.DateTimeOffset
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.AmericanIndianOrAlaskaNative -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Arabic -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Asian -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.BlackOrAfricanAmerican -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Chinese -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Divorced -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.English -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.HispanicOrLatino -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.LegallySeparated -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Married -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.NativeHawaiianOrOtherPacificIslander -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.NeverMarried -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.NotHispanicOrLatino -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Spanish -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Vietnamese -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.White -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Widowed -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+Ignixa.FhirFakes.Scenarios.ScenarioBuilder.WithTheme(Ignixa.FhirFakes.ClinicalDomain? theme) -> Ignixa.FhirFakes.Scenarios.ScenarioBuilder!

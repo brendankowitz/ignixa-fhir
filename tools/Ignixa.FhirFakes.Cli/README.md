@@ -124,19 +124,22 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 - `--param <name=value>` - Override a scenario parameter, repeatable (`scenario` command only)
 - `--density <minimal|realistic|maximum>` - Control how many optional elements are populated (`resource` command; default `minimal`)
 - `--theme <domain|none>` - Clinical theme for coherent code selection, e.g. `cardiology`, `orthopedic-surgery`, or `none` to disable (`resource` command)
-- `--seed <number>` - Seed for reproducible generation (`resource` command)
+- `--seed <number>` - Seed for reproducible generation. `scenario`, `population` and `workflow` default to `0`, so their output is reproducible out of the box; `resource` output is new on every run unless a seed is given
+- `--reference-time <iso-8601>` - Instant that generated timestamps (`meta.lastUpdated`, ages, scenario start dates) are computed from; default `2025-01-01T00:00:00Z` (all generating commands)
 - `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command)
 - `--validate` - Validate generated resources against the FHIR schema
 
 **Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value).
 
+## Reproducibility
+
+`scenario`, `population` and `workflow` are pure functions of their arguments: with the same tool version, the same `--seed`, `--reference-time` and other options produce byte-identical files, including resource ids and `meta.lastUpdated`. Pass different seeds to generate different data.
+
 ## Output
 
-All commands generate JSON files in the specified output directory with the format:
-- Single resources: `{resource}-{name}-{id}.json` or `patient-{id}.json`
-- Scenarios: `bundle-{scenario}-{id}.json`
-- Populations (bundles): `bundle-population-{city}-{count}-{id}.json`
-- Populations (ndjson): `{version}-population-{city}-{ResourceType}-{count}-{id}.ndjson`
+Files are written to the `--out` folder. For example, `ignixa-fakes r4 population --from Massachusetts --count 50 --ndjson --out ./output` writes `r4-population-Massachusetts-Patient-50-seed0.ndjson` and one file for each other resource type; a city in `--from` is named by its state.
+
+The [FHIR Fakes documentation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#cli-tool) is the reference for every command's output file names, overwrite rules and the [reproducibility contract](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation).
 
 ## Examples
 

@@ -13,6 +13,7 @@ using Ignixa.FhirFakes.Cohort.Operations;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Model;
@@ -113,7 +114,7 @@ public class OverlayTests
             foreach (StaySkeleton stay in skeleton.Stays.Where(stay => stay.IcuStartEpoch is not null))
             {
                 icuStays++;
-                string encounter = $"Encounter/{DeterministicIds.Derive(Seed, ResourceKind.HospitalEncounter, patient, EncountersProvider.StayKey(stay.Ordinal))}";
+                string encounter = $"Encounter/{ResourceIds.Derive(Seed, ResourceKind.HospitalEncounter, patient, EncountersProvider.StayKey(stay.Ordinal))}";
                 JsonObject sepsis = conditions.Single(c => (string)c["encounter"]!["reference"]! == encounter && Code(c) == "A41.9");
                 ((string)sepsis["subject"]!["reference"]!).ShouldBe($"Patient/{CohortEngine.PatientId(Seed, patient)}");
                 if (sepsis["recordedDate"] is { } recordedDate)

@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -189,7 +190,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
     public CareTeamBuilder WithPatientParticipant(string patientId, string? roleCode = null)
     {
         ArgumentNullException.ThrowIfNull(patientId);
-        return WithParticipant("Patient", patientId, roleCode, roleCode is not null ? "http://snomed.info/sct" : null);
+        return WithParticipant("Patient", patientId, roleCode, roleCode is not null ? CodeSystems.SnomedCt : null);
     }
 
     /// <summary>
@@ -208,7 +209,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
     public CareTeamBuilder WithPractitionerParticipant(string practitionerId, string? roleCode = null)
     {
         ArgumentNullException.ThrowIfNull(practitionerId);
-        return WithParticipant("Practitioner", practitionerId, roleCode ?? "223366009", "http://snomed.info/sct");
+        return WithParticipant("Practitioner", practitionerId, roleCode ?? "223366009", CodeSystems.SnomedCt);
     }
 
     /// <summary>
@@ -227,7 +228,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
     public CareTeamBuilder WithOrganizationParticipant(string organizationId, string? roleCode = null)
     {
         ArgumentNullException.ThrowIfNull(organizationId);
-        return WithParticipant("Organization", organizationId, roleCode, roleCode is not null ? "http://snomed.info/sct" : null);
+        return WithParticipant("Organization", organizationId, roleCode, roleCode is not null ? CodeSystems.SnomedCt : null);
     }
 
     /// <summary>
@@ -250,7 +251,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
         var careTeamJson = new JsonObject
         {
             ["resourceType"] = "CareTeam",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };
@@ -286,7 +287,7 @@ public sealed class CareTeamBuilder : FhirResourceBuilder<CareTeamBuilder>
 
             if (!string.IsNullOrEmpty(participant.RoleCode))
             {
-                var roleSystem = participant.RoleSystem ?? "http://snomed.info/sct";
+                var roleSystem = participant.RoleSystem ?? CodeSystems.SnomedCt;
                 participantJson["role"] = new JsonArray
                 {
                     CreateCodeableConcept(participant.RoleCode, roleSystem)

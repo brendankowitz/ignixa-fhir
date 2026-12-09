@@ -57,7 +57,9 @@ chosen by hand with no reference behind its exact number; catalog displays are t
 
 Build the **hybrid** as a satellite library, `Ignixa.FhirFakes.Cohort` (alpha, `net9.0;net10.0`, pure: no file,
 network or blob I/O and no DI), with the CLI `ignixa-cohort` (alpha, `net10.0`) owning all I/O, sinks, sharding and
-manifests. The stable `Ignixa.FhirFakes` package and its CLI are unchanged.
+manifests. The library builds on the stable `Ignixa.FhirFakes` package (an alpha package may depend on a stable one;
+ADR 2606): it takes the deterministic primitives, the shared US Core terminology and the data-quality fault vocabulary
+from Fakes rather than owning copies ([ADR 2612](./adr-2612-fakes-deterministic-foundation.md)).
 
 ### Determinism contract
 
@@ -72,14 +74,15 @@ provider's bytes (skeleton dependants aside); messiness decisions are stateless 
 - **Counter-based RNG.** Every decision draws from a stateless mixer keyed by `(seed, patient, provider, scope, slot)`,
   never from "the next number in a stream". Tweaking one provider re-rolls nothing else, thinning a kind removes events
   without shifting others, and changing a distribution moves values monotonically, so two runs diff to exactly the tweak.
-- **Owned ids and hash.** Ids are a 128-bit seed-derived hash of `(seed, kind, patient, local key)` formatted as a
-  UUID v8, from an in-repo stable hash; no new hashing package.
-- **Owned math.** The value path uses basic IEEE operations and square root only, with owned `Exp`, `Log`, `erf`,
-  normal CDF and normal quantile kernels; distributions are closed families sampled in O(1) by inverse transform from one uniform. Decimals are
+- **Frozen ids and hash.** Ids are a 128-bit seed-derived hash of `(seed, kind, patient, local key)` formatted as a
+  UUID v8, from the stable hash in `Ignixa.FhirFakes.Determinism`; no new hashing package.
+- **Frozen math.** The value path uses basic IEEE operations and square root only, with the `Exp`, `Log`, `erf`,
+  normal CDF and normal quantile kernels of `Ignixa.FhirFakes.Determinism`; distributions are closed families sampled in O(1) by inverse transform from one uniform. Decimals are
   emitted by integer-scaled formatting, so there is no float-to-string path.
 - **Owned time.** No wall clock. Times derive from the encounter timeline, and the `acute-care` flavor uses an owned
   US Eastern DST rule instead of `TimeZoneInfo`, because tzdata and OS handling of far-future dates differ.
-- **No ordering accidents.** A guard test bans from the library `Random` (any use), `Guid.NewGuid`,
+- **No ordering accidents.** A guard test bans from the library, and from the Fakes folders it builds on
+  (`Determinism`, `Terminology`, `DataQuality`), `Random` (any use), `Guid.NewGuid`,
   `DateTime.Now`/`UtcNow`, `DateTimeOffset.Now`/`UtcNow`, `GetHashCode`, `HashCode`, `TimeZoneInfo`,
   `Math.Exp`/`Log`/`Log10`/`Pow`/`Sin`/`Cos`, `using static System.Math`, `MathF`, `FusedMultiplyAdd`, and `Stopwatch`
   outside `CalibrationRun` (whose timing affects no output); no output depends on `Dictionary` enumeration order.
@@ -264,8 +267,9 @@ chosen. Large runs remain owner-scheduled evidence.
   at the cost of a version bump and golden refresh for any intentional change.
 - **Shapes are hand-authored.** Emitters must stay R4-valid; this is covered by sampled schema validation and golden
   skeletons rather than by construction. Kinds without a shape would need a slower fallback.
-- **Owned primitives are maintenance.** The hash, RNG, math kernels and DST rule are project code that must stay
-  bit-stable; the guard test prevents accidental reintroduction of platform-dependent APIs.
+- **Frozen primitives are maintenance.** The hash, RNG and math kernels (now public in Fakes, where a change is a breaking
+  change) and the cohort's DST rule must stay bit-stable; the guard test prevents accidental reintroduction of
+  platform-dependent APIs.
 - **Mess is closed.** Messiness is limited to a catalogue of fault kinds seen in real acute-care data; four default to a
   measured rate (a rounded headline aggregate of the reference corpus) and the rest to authored placeholders, all scaled
   by one dial; random corruption, broken references and invented fault kinds are out of scope.

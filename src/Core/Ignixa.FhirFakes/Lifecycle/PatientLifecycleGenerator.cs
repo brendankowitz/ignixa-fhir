@@ -5,7 +5,9 @@
 
 using Ignixa.Abstractions;
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
@@ -63,7 +65,10 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     private readonly IFhirSchemaProvider _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
     private readonly List<ILifecycleEvent> _events = [];
 
-    private int _birthYear = DateTime.UtcNow.Year - 30; // Default to 30 years ago
+    private int? _birthYear;
+    private int _seed = AmbientGenerationOptions.Current?.Seed ?? 0;
+    private string? _entityScope;
+    private TimeProvider _clock = AmbientGenerationOptions.Current?.Clock ?? FakeClock.Reference;
     private string _gender = "unknown";
     private string? _givenName;
     private string? _familyName;
@@ -71,9 +76,66 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     private string? _areaCode;
 
     /// <summary>
-    /// Gets the configured birth year for the patient.
+    /// Gets the configured birth year for the patient. Defaults to 30 years before the clock's current year.
     /// </summary>
-    public int BirthYear => _birthYear;
+    public int BirthYear => _birthYear ?? _clock.GetUtcNow().UtcDateTime.Year - 30;
+
+    /// <summary>
+    /// Gets the run seed. Defaults to the seed of an enclosing <see cref="Scenarios.ScenarioCatalog"/> invocation, else 0.
+    /// </summary>
+    public int Seed => _seed;
+
+    /// <summary>
+    /// Gets the clock behind generated timestamps. Defaults to the clock of an enclosing
+    /// <see cref="Scenarios.ScenarioCatalog"/> invocation, else <see cref="FakeClock.Reference"/>.
+    /// </summary>
+    public TimeProvider Clock => _clock;
+
+    /// <summary>
+    /// Sets the run seed. The same seed, clock and configuration always simulate the same life; lives with different
+    /// demographics (gender, birth year, names, postal code, area code) get different ids under one seed.
+    /// </summary>
+    /// <param name="seed">The run seed.</param>
+    /// <returns>The current generator instance for fluent chaining.</returns>
+    public PatientLifecycleGenerator WithSeed(int seed)
+    {
+        _seed = seed;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the root entropy scope every draw and id of a simulation is keyed under, so lives simulated under one run
+    /// seed (for example a population's patients) get distinct ids without squeezing identity into a 32-bit seed.
+    /// </summary>
+    internal PatientLifecycleGenerator WithEntityScope(string scope)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(scope);
+        _entityScope = scope;
+        return this;
+    }
+
+    // Keys a standalone simulation by its demographics, so two different lives under one seed never share ids.
+    private string DefaultEntityScope(int birthYear) => string.Join(
+        '\u001F',
+        "lifecycle",
+        _gender,
+        birthYear.ToString(CultureInfo.InvariantCulture),
+        _givenName ?? string.Empty,
+        _familyName ?? string.Empty,
+        _zipCode ?? string.Empty,
+        _areaCode ?? string.Empty);
+
+    /// <summary>
+    /// Sets the clock behind generated timestamps such as <c>meta.lastUpdated</c> and the default birth year.
+    /// </summary>
+    /// <param name="clock">The clock to use; pass <see cref="TimeProvider.System"/> for wall-clock time.</param>
+    /// <returns>The current generator instance for fluent chaining.</returns>
+    public PatientLifecycleGenerator WithClock(TimeProvider clock)
+    {
+        ArgumentNullException.ThrowIfNull(clock);
+        _clock = clock;
+        return this;
+    }
 
     /// <summary>
     /// Gets the configured gender for the patient.
@@ -349,36 +411,52 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
                 "Target age must be non-negative.");
         }
 
-        // Create context and patient
-        var context = new ScenarioContext
+        var birthYear = BirthYear;
+
+        // Probabilistic onsets remember whether they fired; start every simulation from the same state so
+        // repeated simulations with the same seed are identical.
+        foreach (var onset in _events.OfType<ProbabilisticConditionOnset>())
         {
-            ScenarioName = $"Lifecycle_{_gender}_{_birthYear}",
+            onset.Reset();
+        }
+
+        // Create context and patient
+        var context = new ScenarioContext(new FakeGenerationOptions { Seed = _seed, Clock = _clock })
+        {
+            ScenarioName = $"Lifecycle_{_gender}_{birthYear}",
             Description = $"Patient lifecycle simulation from birth to age {targetAge}"
         };
+        using var entity = context.Entropy.Enter(_entityScope ?? DefaultEntityScope(birthYear));
 
         // Generate initial patient at age 0
-        var patient = GeneratePatient();
+        var patient = GeneratePatient(context, birthYear);
         context.Patient = patient;
         context.AddPatient(patient); // Add to AllResources for bundle generation
-        context.BirthDate = new DateTime(_birthYear, 1, 1);
-        context.CurrentTime = new DateTime(_birthYear, 1, 1);
+        context.BirthDate = new DateTime(birthYear, 1, 1);
+        context.CurrentTime = new DateTime(birthYear, 1, 1);
 
         // Store demographics as attributes
         context.SetAttribute("gender", _gender);
-        context.SetAttribute("birthYear", _birthYear);
+        context.SetAttribute("birthYear", birthYear);
 
         // Simulate year by year
         for (int age = 0; age <= targetAge; age++)
         {
             // Set current simulation date to January 1st of this year of life
-            context.CurrentTime = new DateTime(_birthYear + age, 1, 1);
+            context.CurrentTime = new DateTime(birthYear + age, 1, 1);
             context.SetAttribute("age", age);
 
-            // Execute all applicable events for this age (in order added)
+            // Execute all applicable events for this age (in order added), each in its own entropy scope keyed by
+            // age, event name and occurrence, so adding an event does not change the others' random draws and ids
+            // (values derived from shared context, such as CurrentTime, can still change)
+            var occurrences = new OccurrenceKeys();
             foreach (var evt in _events)
             {
+                var eventKey = occurrences.Next(evt.Name);
                 if (evt.IsApplicable(age))
                 {
+                    using var scope = context.Entropy.Enter(
+                        string.Create(CultureInfo.InvariantCulture, $"age-{age}/{eventKey}"));
                     evt.Execute(context, _schemaProvider);
                 }
             }
@@ -392,10 +470,13 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     /// Delegates to PatientBuilder for consistent patient generation.
     /// </summary>
     /// <returns>A ResourceJsonNode representing the Patient resource.</returns>
-    private ResourceJsonNode GeneratePatient()
+    private ResourceJsonNode GeneratePatient(ScenarioContext context, int birthYear)
     {
-        var builder = PatientBuilderFactory.Create(_schemaProvider)
-            .WithBirthYear(_birthYear)
+        using var scope = context.Entropy.Enter("patient");
+        var builder = PatientBuilderFactory.Create(_schemaProvider, context.Entropy.NextSeed("patient"))
+            .WithClock(_clock)
+            .WithId(context.NewId("Patient"))
+            .WithBirthYear(birthYear)
             .WithGender(_gender);
 
         // Apply optional configured names

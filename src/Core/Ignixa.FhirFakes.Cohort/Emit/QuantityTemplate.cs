@@ -4,7 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Runtime.CompilerServices;
+using System.Text;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -23,7 +25,7 @@ internal static class QuantityTemplate
 
     private static ReadOnlySpan<byte> UnitOpen => ",\"unit\":\""u8;
 
-    private static ReadOnlySpan<byte> UnitCodeOpen => ",\"system\":\"http://unitsofmeasure.org\",\"code\":\""u8;
+    private static readonly byte[] UnitCodeOpen = Encoding.UTF8.GetBytes($",\"system\":\"{CodeSystems.Ucum}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> StringClose => "\""u8;
 

@@ -14,10 +14,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a Procedure resource.
 /// Procedures represent surgeries, diagnostic procedures, and therapeutic procedures.
 /// </summary>
-public sealed class ProcedureState : ScenarioState
+public sealed class ProcedureState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the procedure code (from Procedures constants).
     /// </summary>
@@ -93,6 +91,8 @@ public sealed class ProcedureState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create Procedure without a Patient. Ensure InitialState runs first.");
@@ -102,42 +102,22 @@ public sealed class ProcedureState : ScenarioState
         var node = procedure.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Procedure");
         node["status"] = Status;
 
         // Set category
         // R4/R4B/STU3: 0..1 CodeableConcept (single object). R5: 0..* CodeableConcept (JSON array).
         var categoryValue = Category ?? InferCategory();
-        var categoryCodeableConcept = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://snomed.info/sct",
-                    ["code"] = MapCategoryToCode(categoryValue),
-                    ["display"] = MapCategoryToDisplay(categoryValue)
-                }
-            }
-        };
+        var categoryCodeableConcept = FhirJson.CodeableConcept(
+            FhirCode.Systems.SnomedCt,
+            MapCategoryToCode(categoryValue),
+            MapCategoryToDisplay(categoryValue));
         node["category"] = faker.SchemaProvider.IsR5OrLater()
             ? new JsonArray { categoryCodeableConcept }
             : categoryCodeableConcept;
 
         // Set procedure code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject
@@ -172,7 +152,7 @@ public sealed class ProcedureState : ScenarioState
         // STU3/R4/R4B: "performedDateTime"
         // R5: "occurrenceDateTime" (renamed from performed[x] to occurrence[x])
         var startTime = context.CurrentTime;
-        var duration = Duration ?? InferDuration();
+        var duration = Duration ?? InferDuration(bogus);
         var endTime = startTime.Add(duration);
 
         // Remove any existing choice element variants to avoid "Choice element can only have one type variant" error
@@ -189,7 +169,7 @@ public sealed class ProcedureState : ScenarioState
         node[performedField] = startTime.ToString("o");
 
         // Set performer
-        var performerName = PerformerName ?? GeneratePerformerName();
+        var performerName = PerformerName ?? GeneratePerformerName(bogus);
         var performerActor = new JsonObject
         {
             ["display"] = performerName
@@ -212,25 +192,14 @@ public sealed class ProcedureState : ScenarioState
             new JsonObject
             {
                 ["actor"] = performerActor,
-                [performerFunctionField] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://snomed.info/sct",
-                            ["code"] = "304292004",
-                            ["display"] = "Surgeon"
-                        }
-                    }
-                }
+                [performerFunctionField] = FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, "304292004", "Surgeon")
             }
         };
 
         // Set location (operating room, procedure room, etc.)
         node["location"] = new JsonObject
         {
-            ["display"] = GenerateLocation()
+            ["display"] = GenerateLocation(bogus)
         };
 
         // Set reason (code or reference)
@@ -241,19 +210,7 @@ public sealed class ProcedureState : ScenarioState
         {
             node["bodySite"] = new JsonArray
             {
-                new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = FhirCode.Systems.SnomedCt,
-                            ["code"] = MapBodySiteToCode(BodySite),
-                            ["display"] = BodySite
-                        }
-                    },
-                    ["text"] = BodySite
-                }
+                FhirJson.CodeableConcept(FhirCode.Systems.SnomedCt, MapBodySiteToCode(BodySite), BodySite, BodySite)
             };
         }
 
@@ -360,7 +317,7 @@ public sealed class ProcedureState : ScenarioState
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private TimeSpan InferDuration()
+    private TimeSpan InferDuration(Faker bogus)
     {
         var display = Code.Display;
 
@@ -370,7 +327,7 @@ public sealed class ProcedureState : ScenarioState
             display.Contains("fusion", StringComparison.OrdinalIgnoreCase) ||
             display.Contains("colectomy", StringComparison.OrdinalIgnoreCase))
         {
-            return TimeSpan.FromHours(_faker.Random.Int(2, 6));
+            return TimeSpan.FromHours(bogus.Random.Int(2, 6));
         }
 
         // Moderate procedures
@@ -378,13 +335,13 @@ public sealed class ProcedureState : ScenarioState
             display.Contains("repair", StringComparison.OrdinalIgnoreCase) ||
             display.Contains("catheterization", StringComparison.OrdinalIgnoreCase))
         {
-            return TimeSpan.FromMinutes(_faker.Random.Int(60, 180));
+            return TimeSpan.FromMinutes(bogus.Random.Int(60, 180));
         }
 
         // Endoscopic procedures
         if (display.Contains("scopy", StringComparison.OrdinalIgnoreCase))
         {
-            return TimeSpan.FromMinutes(_faker.Random.Int(20, 60));
+            return TimeSpan.FromMinutes(bogus.Random.Int(20, 60));
         }
 
         // Imaging procedures
@@ -393,15 +350,15 @@ public sealed class ProcedureState : ScenarioState
             display.Contains("x-ray", StringComparison.OrdinalIgnoreCase) ||
             display.Contains("ultrasound", StringComparison.OrdinalIgnoreCase))
         {
-            return TimeSpan.FromMinutes(_faker.Random.Int(15, 45));
+            return TimeSpan.FromMinutes(bogus.Random.Int(15, 45));
         }
 
         // Default
-        return TimeSpan.FromMinutes(_faker.Random.Int(30, 90));
+        return TimeSpan.FromMinutes(bogus.Random.Int(30, 90));
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GeneratePerformerName()
+    private string GeneratePerformerName(Faker bogus)
     {
         var specialties = new[]
         {
@@ -409,19 +366,19 @@ public sealed class ProcedureState : ScenarioState
             "Gastroenterology", "Radiology", "Urology"
         };
 
-        var specialty = specialties[_faker.Random.Int(0, specialties.Length - 1)];
-        return $"Dr. {_faker.Name.LastName()}, {specialty}";
+        var specialty = specialties[bogus.Random.Int(0, specialties.Length - 1)];
+        return $"Dr. {bogus.Name.LastName()}, {specialty}";
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateLocation()
+    private string GenerateLocation(Faker bogus)
     {
         var category = Category ?? InferCategory();
 
         return category switch
         {
-            "surgery" => $"Operating Room {_faker.Random.Int(1, 12)}",
-            "diagnostic" => "Procedure Room" + (_faker.Random.Bool() ? $" {_faker.Random.Int(1, 5)}" : string.Empty),
+            "surgery" => $"Operating Room {bogus.Random.Int(1, 12)}",
+            "diagnostic" => "Procedure Room" + (bogus.Random.Bool() ? $" {bogus.Random.Int(1, 5)}" : string.Empty),
             "therapeutic" => "Treatment Room",
             _ => "Procedure Room"
         };
@@ -436,18 +393,7 @@ public sealed class ProcedureState : ScenarioState
 
         if (ReasonCode is not null)
         {
-            var concept = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = ReasonCode.System,
-                        ["code"] = ReasonCode.Code,
-                        ["display"] = ReasonCode.Display
-                    }
-                }
-            };
+            var concept = FhirJson.CodeableConcept(ReasonCode);
             SetReasonConcept(node, concept, isR5Plus);
         }
         else if (!string.IsNullOrEmpty(ReasonConditionAttribute) &&

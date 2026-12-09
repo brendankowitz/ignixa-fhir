@@ -80,13 +80,7 @@ public sealed class AdultWellnessSchedule : ILifecycleEvent
             builder.AddSubScenario(CommonScenarios.LipidPanel(), "Lipid Panel");
         }
 
-        // Execute the scenario states against our context
-        var states = builder.GetStates();
-        var faker = new SchemaBasedFhirResourceFaker(schemaProvider);
-
-        foreach (var state in states)
-        {
-            state.Execute(context, faker);
-        }
+        // Execute the scenario states against our context, keyed under this event's scope
+        ScenarioStateRunner.Run(builder.GetStates(), context, schemaProvider);
     }
 }

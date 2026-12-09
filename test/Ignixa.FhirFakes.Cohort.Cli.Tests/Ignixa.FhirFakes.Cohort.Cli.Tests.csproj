@@ -22,6 +22,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Compile Include="..\Shared\TempDirectory.cs" Link="Shared\TempDirectory.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Core\Ignixa.FhirFakes.Cohort\Ignixa.FhirFakes.Cohort.csproj" />
     <ProjectReference Include="..\..\tools\Ignixa.FhirFakes.Cohort.Cli\Ignixa.FhirFakes.Cohort.Cli.csproj" />
   </ItemGroup>

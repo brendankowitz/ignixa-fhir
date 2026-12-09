@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Scenarios;
+using Ignixa.FhirFakes.Terminology;
 using Ignixa.Serialization.SourceNodes;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
@@ -17,8 +18,6 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </summary>
 public sealed class CoverageState : ScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the coverage status ("active", "cancelled", "draft", "entered-in-error").
     /// Default is "active".
@@ -92,6 +91,8 @@ public sealed class CoverageState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         if (context.Patient is null)
         {
             throw new InvalidOperationException("Cannot create Coverage without a Patient. Ensure InitialState runs first.");
@@ -101,13 +102,13 @@ public sealed class CoverageState : ScenarioState
         var node = coverage.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Coverage");
 
         // Set status
         node["status"] = Status;
 
         // Generate or use provided member ID
-        var memberId = MemberId ?? GenerateMemberId();
+        var memberId = MemberId ?? GenerateMemberId(bogus);
 
         // Set identifier (member ID)
         node["identifier"] = new JsonArray
@@ -122,18 +123,7 @@ public sealed class CoverageState : ScenarioState
         // Set type
         if (!string.IsNullOrEmpty(TypeCode))
         {
-            node["type"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ActCode",
-                        ["code"] = TypeCode,
-                        ["display"] = TypeDisplay ?? TypeCode
-                    }
-                }
-            };
+            node["type"] = FhirJson.CodeableConcept(CodeSystems.V3ActCode, TypeCode, TypeDisplay ?? TypeCode);
         }
 
         // Set policyHolder (patient reference - who owns the policy)
@@ -164,30 +154,13 @@ public sealed class CoverageState : ScenarioState
         };
 
         // Set relationship
-        node["relationship"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = "http://terminology.hl7.org/CodeSystem/subscriber-relationship",
-                    ["code"] = Relationship,
-                    ["display"] = MapRelationshipToDisplay(Relationship)
-                }
-            }
-        };
+        node["relationship"] = FhirJson.CodeableConcept(
+            "http://terminology.hl7.org/CodeSystem/subscriber-relationship",
+            Relationship,
+            MapRelationshipToDisplay(Relationship));
 
         // Set period (start/end dates)
-        var startDate = StartDate ?? context.BirthDate;
-        var periodNode = new JsonObject
-        {
-            ["start"] = startDate.ToString("yyyy-MM-dd")
-        };
-        if (EndDate.HasValue)
-        {
-            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd");
-        }
-        node["period"] = periodNode;
+        node["period"] = FhirDates.Period(StartDate ?? context.BirthDate, EndDate);
 
         // Set payor (Organization reference)
         if (Payor is not null)
@@ -218,17 +191,7 @@ public sealed class CoverageState : ScenarioState
         {
             classArray.Add(new JsonObject
             {
-                ["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://terminology.hl7.org/CodeSystem/coverage-class",
-                            ["code"] = "group"
-                        }
-                    }
-                },
+                ["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/coverage-class", "group"),
                 ["value"] = GroupId,
                 ["name"] = "Insurance Group"
             });
@@ -238,17 +201,7 @@ public sealed class CoverageState : ScenarioState
         {
             classArray.Add(new JsonObject
             {
-                ["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://terminology.hl7.org/CodeSystem/coverage-class",
-                            ["code"] = "subgroup"
-                        }
-                    }
-                },
+                ["type"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/coverage-class", "subgroup"),
                 ["value"] = Dependent.Value.ToString(),
                 ["name"] = "Dependent"
             });
@@ -269,10 +222,10 @@ public sealed class CoverageState : ScenarioState
     /// Example: "ABC123456789"
     /// </summary>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GenerateMemberId()
+    private string GenerateMemberId(Faker bogus)
     {
-        var prefix = _faker.Random.String2(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
-        var digits = _faker.Random.Long(100000000, 999999999);
+        var prefix = bogus.Random.String2(3, "ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        var digits = bogus.Random.Long(100000000, 999999999);
         return $"{prefix}{digits}";
     }
 

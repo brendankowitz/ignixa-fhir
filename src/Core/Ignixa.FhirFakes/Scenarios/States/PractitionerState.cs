@@ -4,8 +4,10 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -25,9 +27,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 ///   <item><description>Specialty via PractitionerRole reference</description></item>
 /// </list>
 /// </remarks>
-public sealed class PractitionerState : ScenarioState
+public sealed class PractitionerState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
     private PractitionerBuilder? _builder;
 
     /// <summary>
@@ -35,6 +36,8 @@ public sealed class PractitionerState : ScenarioState
     /// Uses SNOMED CT codes for medical specialties.
     /// </summary>
     public required FhirCode Specialty { get; init; }
+
+    FhirCode ICodedScenarioState.Code => Specialty;
 
     /// <summary>
     /// Gets or sets the name prefix (e.g., "Dr.", "Prof.").
@@ -96,20 +99,24 @@ public sealed class PractitionerState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+
         // Initialize builder
-        _builder = PractitionerBuilder.Create(faker.SchemaProvider);
+        _builder = PractitionerBuilder.Create(faker.SchemaProvider)
+            .WithId(context.NewId("Practitioner"))
+            .WithClock(context.Clock);
 
         // Generate name components
-        var givenName = GivenName ?? _faker.Name.FirstName();
-        var familyName = FamilyName ?? _faker.Name.LastName();
+        var givenName = GivenName ?? bogus.Name.FirstName();
+        var familyName = FamilyName ?? bogus.Name.LastName();
         var prefix = Prefix ?? InferPrefix();
-        var suffix = Suffix ?? InferSuffix();
+        var suffix = Suffix ?? InferSuffix(bogus);
 
         // Delegate basic building to PractitionerBuilder
         _builder.WithName(givenName, familyName);
 
         // Generate or use provided NPI
-        var npi = NpiNumber ?? GenerateNpi(IsOrganization);
+        var npi = NpiNumber ?? NpiGenerator.Generate(IsOrganization, bogus.Random);
         _builder.WithNpi(npi);
 
         // Add specialty as qualification
@@ -153,7 +160,7 @@ public sealed class PractitionerState : ScenarioState
         }
 
         // Set gender
-        var gender = Gender ?? _faker.PickRandom(PatientBuilderConstants.Gender.BinaryOnly);
+        var gender = Gender ?? bogus.PickRandom(PatientBuilderConstants.Gender.BinaryOnly);
         node["gender"] = gender;
 
         // Set telecom (phone and email)
@@ -162,7 +169,7 @@ public sealed class PractitionerState : ScenarioState
             new JsonObject
             {
                 ["system"] = "phone",
-                ["value"] = _faker.Phone.PhoneNumber("###-###-####"),
+                ["value"] = bogus.Phone.PhoneNumber("###-###-####"),
                 ["use"] = "work"
             },
             new JsonObject
@@ -180,16 +187,16 @@ public sealed class PractitionerState : ScenarioState
             {
                 ["use"] = "work",
                 ["type"] = "physical",
-                ["line"] = new JsonArray { _faker.Address.StreetAddress() },
-                ["city"] = _faker.Address.City(),
-                ["state"] = _faker.Address.StateAbbr(),
-                ["postalCode"] = _faker.Address.ZipCode(),
+                ["line"] = new JsonArray { bogus.Address.StreetAddress() },
+                ["city"] = bogus.Address.City(),
+                ["state"] = bogus.Address.StateAbbr(),
+                ["postalCode"] = bogus.Address.ZipCode(),
                 ["country"] = "US"
             }
         };
 
         // Enhance qualifications with scenario-specific details
-        EnhanceQualifications(node);
+        EnhanceQualifications(node, context);
 
         // Add to context
         context.AddPractitioner(practitioner, Specialty.Display);
@@ -214,94 +221,15 @@ public sealed class PractitionerState : ScenarioState
     /// (excluding check digit) to calculate the check digit.
     /// </remarks>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static string GenerateNpi(bool isOrganization = false)
-    {
-        var random = new Random();
-
-        // First digit: 1 for individual (Type 1), 2 for organization (Type 2)
-        var prefix = isOrganization ? "2" : "1";
-
-        // Generate 8 random digits (positions 2-9)
-        var randomDigits = new char[8];
-        for (int i = 0; i < 8; i++)
-        {
-            randomDigits[i] = (char)('0' + random.Next(10));
-        }
-
-        // Combine prefix and random digits to form first 9 digits
-        var nineDigits = prefix + new string(randomDigits);
-
-        // Calculate Luhn check digit
-        var checkDigit = CalculateLuhnCheckDigit(nineDigits);
-
-        return nineDigits + checkDigit;
-    }
+    public static string GenerateNpi(bool isOrganization = false) =>
+        NpiGenerator.Generate(isOrganization, new Randomizer(UnseededEntropy.NewSeed()));
 
     /// <summary>
-    /// Validates whether an NPI has a valid Luhn check digit.
+    /// Validates an NPI: ten digits starting with 1 or 2, with a valid Luhn check digit.
     /// </summary>
     /// <param name="npi">The 10-digit NPI to validate.</param>
-    /// <returns>True if the NPI has a valid Luhn check digit; otherwise false.</returns>
-    public static bool ValidateNpi(string npi)
-    {
-        if (string.IsNullOrEmpty(npi) || npi.Length != 10)
-        {
-            return false;
-        }
-
-        if (!npi.All(char.IsDigit))
-        {
-            return false;
-        }
-
-        var nineDigits = npi[..9];
-        var expectedCheckDigit = CalculateLuhnCheckDigit(nineDigits);
-
-        return npi[9] == expectedCheckDigit;
-    }
-
-    /// <summary>
-    /// Calculates the Luhn check digit for NPI validation.
-    /// </summary>
-    /// <param name="nineDigits">The first 9 digits of the NPI.</param>
-    /// <returns>The calculated check digit character.</returns>
-    /// <remarks>
-    /// The NPI check digit is calculated using a modified Luhn algorithm:
-    /// 1. Prefix the 9-digit NPI with "80840" (CMS constant)
-    /// 2. Double every other digit starting from the rightmost position
-    /// 3. Sum all digits (if doubled digit > 9, sum the individual digits)
-    /// 4. Check digit = (10 - (sum mod 10)) mod 10
-    /// </remarks>
-    private static char CalculateLuhnCheckDigit(string nineDigits)
-    {
-        // Prepend the CMS constant "80840" to the 9 digits
-        var fullNumber = "80840" + nineDigits;
-
-        var sum = 0;
-        var alternate = true; // Start with doubling (from right, the check digit position)
-
-        // Process from right to left (but we're calculating for position 10, so start doubling)
-        for (int i = fullNumber.Length - 1; i >= 0; i--)
-        {
-            var digit = fullNumber[i] - '0';
-
-            if (alternate)
-            {
-                digit *= 2;
-                if (digit > 9)
-                {
-                    digit -= 9; // Same as summing digits: 12 -> 1+2=3 -> 12-9=3
-                }
-            }
-
-            sum += digit;
-            alternate = !alternate;
-        }
-
-        // Calculate check digit
-        var checkDigit = (10 - (sum % 10)) % 10;
-        return (char)('0' + checkDigit);
-    }
+    /// <returns>True if the NPI is valid; otherwise false.</returns>
+    public static bool ValidateNpi(string npi) => NpiGenerator.Validate(npi);
 
     /// <summary>
     /// Infers an appropriate name prefix based on specialty.
@@ -327,7 +255,7 @@ public sealed class PractitionerState : ScenarioState
     /// Infers an appropriate name suffix based on specialty.
     /// </summary>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string InferSuffix()
+    private string InferSuffix(Faker bogus)
     {
         // Registered nurse
         if (Specialty.Code == "224535009")
@@ -348,7 +276,7 @@ public sealed class PractitionerState : ScenarioState
         }
 
         // Default to MD for physicians, with occasional DO
-        return _faker.Random.Bool(0.9f) ? "MD" : "DO";
+        return bogus.Random.Bool(0.9f) ? "MD" : "DO";
     }
 
     /// <summary>
@@ -357,7 +285,8 @@ public sealed class PractitionerState : ScenarioState
     /// Adds additional qualifications if provided.
     /// </summary>
     /// <param name="node">The Practitioner resource JSON node.</param>
-    private void EnhanceQualifications(JsonObject node)
+    /// <param name="context">The scenario context supplying the qualification identifier and dates.</param>
+    private void EnhanceQualifications(JsonObject node, ScenarioContext context)
     {
         if (node["qualification"] is not JsonArray qualifications)
         {
@@ -373,7 +302,7 @@ public sealed class PractitionerState : ScenarioState
                 new JsonObject
                 {
                     ["system"] = "http://example.org/qualifications",
-                    ["value"] = $"QUAL-{Guid.NewGuid():N}"[..16]
+                    ["value"] = $"QUAL-{context.CreateRandomizer("qualification").Hexadecimal(11, prefix: string.Empty)}"
                 }
             };
 
@@ -384,10 +313,7 @@ public sealed class PractitionerState : ScenarioState
             }
 
             // Add period
-            specialtyQual["period"] = new JsonObject
-            {
-                ["start"] = DateTime.UtcNow.AddYears(-10).ToString("yyyy-MM-dd")
-            };
+            specialtyQual["period"] = FhirDates.Period(context.Now.AddYears(-10), null);
 
             // Add issuer
             specialtyQual["issuer"] = new JsonObject

@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios.Codes;
 using Ignixa.FhirFakes.Scenarios.States;
@@ -57,7 +58,10 @@ public sealed class ScenarioBuilder
     private readonly IFhirSchemaProvider _schemaProvider;
     private readonly SchemaBasedFhirResourceFaker _faker;
     private readonly ResourceRegistry _registry = new();
-    private readonly int? _seed;
+    private readonly FakeGenerationOptions _options;
+
+    // Captured at construction, like the ambient options: the enclosing catalog invocation's entropy scope, if any.
+    private readonly string? _invocationScope = AmbientGenerationOptions.CurrentScope;
     private string _scenarioName = "Unnamed Scenario";
     private string _description = string.Empty;
     private string? _tag;
@@ -65,30 +69,39 @@ public sealed class ScenarioBuilder
     private ReferenceFormat _referenceFormat = ReferenceFormat.UrnUuid;
 
     /// <summary>
-    /// Creates a new scenario builder with the specified schema provider.
+    /// Creates a new scenario builder for seed 0 and <see cref="FakeClock.Reference"/> (or the options of an enclosing
+    /// <see cref="ScenarioCatalog"/> invocation): two builders configured alike produce byte-identical scenarios. Use
+    /// <see cref="ScenarioBuilder(IFhirSchemaProvider, int)"/> for distinct data.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider)
+        : this(schemaProvider, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default)
     {
-        ArgumentNullException.ThrowIfNull(schemaProvider);
-        _schemaProvider = schemaProvider;
-        _faker = new SchemaBasedFhirResourceFaker(schemaProvider);
-        _seed = null;
     }
 
     /// <summary>
     /// Creates a new scenario builder whose randomness is seeded for reproducible generation.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
-    /// <param name="seed">The seed applied to the internal <see cref="SchemaBasedFhirResourceFaker"/> and propagated to <see cref="PatientBuilder"/> instances
-    /// created via <see cref="WithPatient(Action{PatientBuilder}, DateTime?)"/>, <see cref="WithSeattlePatient(Action{PatientBuilder}, DateTime?)"/>,
-    /// and <see cref="WithPatientFromCity(string, Action{PatientBuilder}, DateTime?)"/> overloads for reproducible patient demographic generation.</param>
+    /// <param name="seed">The run seed. Every id and random value in the scenario derives from it and from the
+    /// generating state's key, so the same seed and configuration always produce the same scenario.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider, int seed)
+        : this(schemaProvider, (AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default) with { Seed = seed })
+    {
+    }
+
+    /// <summary>
+    /// Creates a new scenario builder whose seed and clock come from <paramref name="options"/>.
+    /// </summary>
+    /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
+    /// <param name="options">The run seed and clock.</param>
+    public ScenarioBuilder(IFhirSchemaProvider schemaProvider, FakeGenerationOptions options)
     {
         ArgumentNullException.ThrowIfNull(schemaProvider);
+        ArgumentNullException.ThrowIfNull(options);
         _schemaProvider = schemaProvider;
-        _faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed);
-        _seed = seed;
+        _options = options;
+        _faker = new SchemaBasedFhirResourceFaker(schemaProvider, options.Seed, options.Clock);
     }
 
     /// <summary>
@@ -118,6 +131,29 @@ public sealed class ScenarioBuilder
     public ScenarioBuilder WithTag(string? tag)
     {
         _tag = tag;
+        return this;
+    }
+
+    /// <summary>
+    /// Sets the clinical theme for coherent code selection by schema-generated values, as
+    /// <see cref="SchemaBasedFhirResourceFaker.Theme"/> describes.
+    /// </summary>
+    /// <param name="theme">The theme; <see langword="null"/> picks one per resource.</param>
+    /// <returns>This builder for fluent chaining.</returns>
+    /// <remarks>
+    /// The theme applies to scenarios this builder builds. It does not apply to a builder configured as a
+    /// <see cref="CallSubScenarioState"/> sub-scenario: only that builder's states run, under the parent scenario's
+    /// faker and theme.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="theme"/> is not a defined <see cref="ClinicalDomain"/>.</exception>
+    public ScenarioBuilder WithTheme(ClinicalDomain? theme)
+    {
+        if (theme is { } domain && !Enum.IsDefined(domain))
+        {
+            throw new ArgumentOutOfRangeException(nameof(theme), domain, "The theme must be a defined ClinicalDomain or null.");
+        }
+
+        _faker.Theme = theme;
         return this;
     }
 
@@ -155,7 +191,7 @@ public sealed class ScenarioBuilder
     /// <param name="gender">Patient gender ("male", "female", "other", "unknown").</param>
     /// <param name="givenName">Patient given name (optional, random if not specified).</param>
     /// <param name="familyName">Patient family name (optional, random if not specified).</param>
-    /// <param name="startDate">Scenario start date (optional, defaults to 1 year ago).</param>
+    /// <param name="startDate">Scenario start date (optional, defaults to one year before the generation clock).</param>
     public ScenarioBuilder WithPatient(
         int? age = null,
         string? gender = null,
@@ -191,7 +227,7 @@ public sealed class ScenarioBuilder
     /// This should typically be the first state in any scenario.
     /// </summary>
     /// <param name="configure">Configuration action for the PatientBuilder.</param>
-    /// <param name="startDate">Scenario start date (optional, defaults to 1 year ago).</param>
+    /// <param name="startDate">Scenario start date (optional, defaults to one year before the generation clock).</param>
     /// <returns>This builder for fluent chaining.</returns>
     /// <example>
     /// <code>
@@ -231,7 +267,7 @@ public sealed class ScenarioBuilder
                 configure(builder);
                 return builder;
             },
-            sp => PatientBuilderFactory.Create(sp, _seed))
+            sp => PatientBuilderFactory.Create(sp))
         {
             StartDate = startDate
         });
@@ -243,7 +279,7 @@ public sealed class ScenarioBuilder
     /// Uses PatientBuilderFactory.Create() with FromSeattle() configuration.
     /// </summary>
     /// <param name="configure">Optional additional configuration for the PatientBuilder.</param>
-    /// <param name="startDate">Scenario start date (optional, defaults to 1 year ago).</param>
+    /// <param name="startDate">Scenario start date (optional, defaults to one year before the generation clock).</param>
     /// <returns>This builder for fluent chaining.</returns>
     /// <example>
     /// <code>
@@ -269,7 +305,7 @@ public sealed class ScenarioBuilder
                 configure?.Invoke(builder);
                 return builder;
             },
-            sp => PatientBuilderFactory.Create(sp, _seed))
+            sp => PatientBuilderFactory.Create(sp))
         {
             StartDate = startDate
         });
@@ -282,7 +318,7 @@ public sealed class ScenarioBuilder
     /// </summary>
     /// <param name="city">The city demographics (use KnownCities class for predefined cities).</param>
     /// <param name="configure">Optional additional configuration for the PatientBuilder.</param>
-    /// <param name="startDate">Scenario start date (optional, defaults to 1 year ago).</param>
+    /// <param name="startDate">Scenario start date (optional, defaults to one year before the generation clock).</param>
     /// <returns>This builder for fluent chaining.</returns>
     /// <example>
     /// <code>
@@ -318,7 +354,7 @@ public sealed class ScenarioBuilder
                 configure?.Invoke(builder);
                 return builder;
             },
-            sp => PatientBuilderFactory.Create(sp, _seed))
+            sp => PatientBuilderFactory.Create(sp))
         {
             StartDate = startDate
         });
@@ -1745,7 +1781,7 @@ public sealed class ScenarioBuilder
     /// </summary>
     public ScenarioContext Build()
     {
-        var context = new ScenarioContext
+        var context = new ScenarioContext(_options)
         {
             ScenarioName = _scenarioName,
             Description = _description
@@ -1757,9 +1793,13 @@ public sealed class ScenarioBuilder
         // Configure faker with tag before executing states
         _faker.WithTag(_tag);
 
-        foreach (var state in _states)
+        // Keyed under the scenario's name, and under the catalog scenario's id when created during a ScenarioCatalog
+        // invocation: differently named scenarios under one seed get different ids, but unnamed builders outside a
+        // catalog invocation share one scope (and so share ids).
+        using (_invocationScope is null ? null : (IDisposable)context.Entropy.Enter(_invocationScope))
+        using (context.Entropy.Enter("scenario:" + _scenarioName))
         {
-            state.Execute(context, _faker);
+            ScenarioStateRunner.Run(_states, context, _faker);
         }
 
         // Always rewrite references to match the desired format

@@ -156,7 +156,25 @@ var faker = new SchemaBasedFhirResourceFaker(schemaProvider)
 var procedure = faker.Generate("Procedure");
 ```
 
+### Reproducible by Default
+
+Scenarios, populations, lifecycles and workflow packs default to seed 0 and the fixed `FakeClock.Reference` clock; see [Deterministic / Reproducible Generation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation) for the full contract.
+
+```csharp
+using Ignixa.FhirFakes.Generation;
+using Ignixa.FhirFakes.Scenarios;
+
+var options = new FakeGenerationOptions { Seed = 7 };
+ScenarioContext context = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.WithAge(52)).Build();
+```
+
 ## Architecture
+
+### Foundation
+- `Determinism`: frozen, platform-independent hash, keyed random draws, UUID v8 ids and math kernels
+- `Terminology`: shared code systems and US Core demographic vocabularies with cited weights
+- `DataQuality`: realistic data-quality faults and an opt-in `DataQualityPipeline`
+- `Generation`: `FakeGenerationOptions` and `FakeClock`
 
 ### Layer 1: Random Resources
 - `BindingAwareGenerator`: Core resource generation

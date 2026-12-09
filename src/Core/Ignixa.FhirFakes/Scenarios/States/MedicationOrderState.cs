@@ -13,7 +13,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a MedicationRequest resource.
 /// MedicationRequests represent prescriptions and medication orders.
 /// </summary>
-public sealed class MedicationOrderState : ScenarioState
+public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the medication code.
@@ -90,7 +90,7 @@ public sealed class MedicationOrderState : ScenarioState
         var isR5Plus = faker.SchemaProvider.IsR5OrLater();
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("MedicationRequest");
         node["status"] = Status;
         node["intent"] = Intent;
 
@@ -105,7 +105,7 @@ public sealed class MedicationOrderState : ScenarioState
         // STU3/R4/R4B model medication as a medication[x] choice (CodeableConcept | Reference),
         // serialized as "medicationCodeableConcept". R5+ collapses it into a single required
         // "medication" element typed CodeableReference, whose code lives under "concept".
-        var medicationCodeable = BuildCodeableConcept(Code);
+        var medicationCodeable = FhirJson.CodeableConcept(Code, Code.Display);
         if (isR5Plus)
         {
             node["medication"] = new JsonObject { ["concept"] = medicationCodeable };
@@ -168,11 +168,7 @@ public sealed class MedicationOrderState : ScenarioState
         var dispenseQuantity = IsChronic ? 90 : DurationDays;
         var dispenseRequest = new JsonObject
         {
-            ["validityPeriod"] = new JsonObject
-            {
-                ["start"] = context.CurrentTime.ToString("yyyy-MM-dd"),
-                ["end"] = context.CurrentTime.AddDays(validityDays).ToString("yyyy-MM-dd")
-            },
+            ["validityPeriod"] = FhirDates.Period(context.CurrentTime, context.CurrentTime.AddDays(validityDays)),
             ["quantity"] = new JsonObject
             {
                 ["value"] = dispenseQuantity,
@@ -197,7 +193,7 @@ public sealed class MedicationOrderState : ScenarioState
         // reason lives under "concept" and a referenced Condition under "reference".
         if (ReasonCode is not null)
         {
-            var reasonConcept = new JsonObject { ["coding"] = BuildCoding(ReasonCode) };
+            var reasonConcept = FhirJson.CodeableConcept(ReasonCode);
             if (isR5Plus)
             {
                 node["reason"] = new JsonArray { new JsonObject { ["concept"] = reasonConcept } };
@@ -289,22 +285,6 @@ public sealed class MedicationOrderState : ScenarioState
 
         return [dosage];
     }
-
-    private static JsonObject BuildCodeableConcept(FhirCode code) => new()
-    {
-        ["coding"] = BuildCoding(code),
-        ["text"] = code.Display
-    };
-
-    private static JsonArray BuildCoding(FhirCode code) =>
-    [
-        new JsonObject
-        {
-            ["system"] = code.System,
-            ["code"] = code.Code,
-            ["display"] = code.Display
-        }
-    ];
 
     /// <summary>
     /// Builds the doseQuantity node.

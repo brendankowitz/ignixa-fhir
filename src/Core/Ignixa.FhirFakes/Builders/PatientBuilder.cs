@@ -4,11 +4,13 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Bogus;
 using Ignixa.FhirFakes.Builders.Profiles;
 using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.Serialization;
 using Ignixa.Models;
@@ -46,12 +48,13 @@ namespace Ignixa.FhirFakes.Builders;
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
 public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 {
-    private Faker _faker = new();
+    private Faker _faker = UnseededEntropy.CreateFaker(FakeClock.Reference);
     private readonly LocalBasedNameGenerator? _nameGenerator;
     private readonly DemographicsDataProvider? _demographics;
 
     // Demographic configuration
     private int? _age;
+    private bool _ageFromBirthDate; // WithBirthDate or WithBirthYear set the age, so it follows the builder's clock when read
     private int? _birthYear;
     private int? _birthMonth;
     private int? _birthDay;
@@ -103,9 +106,10 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     // These enable PopulationGenerator and other consumers to access sampled demographics
 
     /// <summary>
-    /// Gets the configured or sampled age, if set.
+    /// Gets the configured or sampled age, if set. An age set by <c>WithBirthDate</c> or <see cref="WithBirthYear"/> is
+    /// computed from the builder's clock when read (a birth year alone assumes a July 1 birthday).
     /// </summary>
-    public int? Age => _age;
+    public int? Age => _ageFromBirthDate ? AgeFromBirthDate() : _age;
 
     /// <summary>
     /// Gets the configured or sampled gender, if set.
@@ -153,6 +157,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder(IFhirSchemaProvider schemaProvider)
         : base(schemaProvider)
     {
+        SeedFromPendingScope();
     }
 
     /// <summary>
@@ -169,6 +174,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
         _demographics = demographics;
         _nameGenerator = nameGenerator;
+        SeedFromPendingScope();
     }
 
     /// <summary>
@@ -178,15 +184,29 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// <returns>This builder for method chaining.</returns>
     /// <remarks>
     /// Seeding is opt-in. When set, the builder uses a single seeded <see cref="Bogus.Randomizer"/>
-    /// as the sole source of randomness (names, address, BMI, telecom, and the default id).
-    /// Given the same seed and the same explicit configuration, <see cref="Build"/> produces
-    /// byte-identical JSON except for the server-managed <c>meta.lastUpdated</c> wall-clock value.
+    /// as the sole source of randomness (names, address, BMI, telecom, profile elements such as US Core marital status
+    /// and language, and the default id).
+    /// Given the same seed, clock and explicit configuration, <see cref="Build"/> produces byte-identical JSON.
     /// </remarks>
     public PatientBuilder WithSeed(int seed)
     {
         _faker = new Faker { Random = new Randomizer(seed) };
         _baseSeed = seed;
         return this;
+    }
+
+    /// <summary>
+    /// Gets whether <see cref="WithSeed"/> has been applied.
+    /// </summary>
+    internal bool IsSeeded => _baseSeed.HasValue;
+
+    // A builder created inside a seeded generation (see PendingPatientSeed) is seeded before any configuration draws.
+    private void SeedFromPendingScope()
+    {
+        if (PendingPatientSeed.TryTake(out var seed))
+        {
+            WithSeed(seed);
+        }
     }
 
     /// <summary>
@@ -227,6 +247,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder WithAge(int age)
     {
         _age = age;
+        _ageFromBirthDate = false;
         return this;
     }
 
@@ -239,6 +260,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthMonth = null;
         _birthDay = null;
         _birthDateString = null;
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -259,11 +281,11 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     public PatientBuilder WithBirthDate(int year)
     {
         ValidateYear(year);
-        _birthDateString = year.ToString();
+        _birthDateString = year.ToString(CultureInfo.InvariantCulture);
         _birthYear = year;
         _birthMonth = null;
         _birthDay = null;
-        _age = CalculateAge(year);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -290,7 +312,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthYear = year;
         _birthMonth = month;
         _birthDay = null;
-        _age = CalculateAge(year, month);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -319,7 +341,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthYear = year;
         _birthMonth = month;
         _birthDay = day;
-        _age = CalculateAge(year, month, day);
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -721,6 +743,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
         // Sample core demographics
         _age = _demographics.SampleAge(city, _faker.Random);
+        _ageFromBirthDate = false;
         _gender = _demographics.SampleGender(city, _faker.Random);
         _zipCode = _demographics.SampleZipCode(city, _faker.Random);
         _areaCode = _demographics.SampleAreaCode(city, _faker.Random);
@@ -808,10 +831,11 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         var patientJson = new JsonObject
         {
             ["resourceType"] = "Patient",
-            ["id"] = Id ?? _faker.Random.Guid().ToString(),
+            // An unseeded builder takes a random GUID: its randomizer's 31-bit seed would make ids collide at scale.
+            ["id"] = Id ?? (IsSeeded ? _faker.Random.Guid().ToString() : UnseededEntropy.NewId()),
             ["meta"] = BuildMeta(),
             ["gender"] = _gender ?? PatientBuilderConstants.Gender.Unknown,
-            ["birthDate"] = _birthDateString ?? CalculateBirthDate().ToString("yyyy-MM-dd"),
+            ["birthDate"] = _birthDateString ?? FhirDates.Date(CalculateBirthDate()),
             ["name"] = BuildName(),
             ["active"] = _active
         };
@@ -867,6 +891,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         {
             patientJson["identifier"] = identifiers;
         }
+
+        // Last, so the profile's draws never shift the values drawn above.
+        _profile.ApplyElements(patientJson, new PatientProfileContext(_profileAttributes.AsReadOnly(), _faker.Random, Clock.GetUtcNow()));
 
         var resource = JsonSourceNodeFactory.Parse<ResourceJsonNode>(patientJson);
         ApplyEdgeCasesIfEnabled(resource);
@@ -934,9 +961,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     private DateTime CalculateBirthDate()
     {
-        // Randomize the calendar month/day so a generated population doesn't all share one birthday
-        // (previously every patient was pinned to July 1). Randomness routes through _faker, so results
-        // are reproducible when a seed is supplied via WithSeed (generation is non-deterministic by default).
+        // Randomize the calendar month/day so a generated population doesn't all share one birthday. Randomness routes
+        // through _faker, so results are reproducible when a seed is supplied via WithSeed (unseeded builders draw
+        // fresh values).
         var month = _faker.Random.Int(1, 12);
 
         // Honor an explicitly supplied birth year (WithBirthYear); randomize the day within it.
@@ -947,11 +974,12 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         }
 
         // Age-driven: pick the day first, then solve the birth year from that actual month/day so the
-        // patient is exactly the requested age (default 30) as of today.
+        // patient is exactly the requested age (default 30) as of the builder's clock.
         var age = _age ?? 30;
-        var approxYear = DateTime.UtcNow.Year - age;
+        var today = Today;
+        var approxYear = today.Year - age;
         var day = _faker.Random.Int(1, DateTime.DaysInMonth(approxYear, month));
-        var year = AgeHelper.BirthYearFromAge(age, month, day);
+        var year = AgeHelper.BirthYearFromAge(age, month, day, today);
         day = Math.Min(day, DateTime.DaysInMonth(year, month)); // clamp Feb 29 -> 28 if resolved year isn't a leap year
         return new DateTime(year, month, day);
     }
@@ -1071,6 +1099,8 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     // === Birth Date Validation and Calculation Methods ===
 
+    private DateTime Today => Clock.GetUtcNow().UtcDateTime;
+
     /// <summary>
     /// Validates that the year is within a reasonable range.
     /// </summary>
@@ -1113,43 +1143,14 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         }
     }
 
-    /// <summary>
-    /// Calculates approximate age from year only.
-    /// Assumes mid-year birthday (July 1) to reduce off-by-one errors.
-    /// </summary>
-    private static int CalculateAge(int year)
+    // The age as of the builder's clock at the birth date's precision: a year alone assumes a July 1 birthday, and a year
+    // and month count the birthday from the first of that month.
+    private int AgeFromBirthDate() => (_birthMonth, _birthDay) switch
     {
-        return AgeHelper.AgeFromBirthYear(year);
-    }
-
-    /// <summary>
-    /// Calculates approximate age from year and month.
-    /// </summary>
-    private static int CalculateAge(int year, int month)
-    {
-        var today = DateTime.UtcNow;
-        var age = today.Year - year;
-        if (today.Month < month)
-        {
-            age--;
-        }
-        return age;
-    }
-
-    /// <summary>
-    /// Calculates exact age from full birth date.
-    /// </summary>
-    private static int CalculateAge(int year, int month, int day)
-    {
-        var today = DateTime.UtcNow;
-        var birthDate = new DateTime(year, month, day);
-        var age = today.Year - birthDate.Year;
-        if (today < birthDate.AddYears(age))
-        {
-            age--;
-        }
-        return age;
-    }
+        (null, _) => AgeHelper.AgeFromBirthYear(_birthYear!.Value, Today),
+        ({ } month, null) => AgeHelper.AgeAsOf(new DateTime(_birthYear!.Value, month, 1), Today),
+        ({ } month, { } day) => AgeHelper.AgeAsOf(new DateTime(_birthYear!.Value, month, day), Today),
+    };
 
     // === Identifier Support ===
 
@@ -1258,11 +1259,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             // Add type coding if this is a typed identifier
             if (config.HasTypeCoding)
             {
-                var typeCoding = new JsonObject
-                {
-                    ["system"] = config.TypeSystem,
-                    ["code"] = config.TypeCode
-                };
+                var typeCoding = FhirJson.Coding(config.TypeSystem, config.TypeCode);
 
                 // Add type display if provided
                 if (!string.IsNullOrEmpty(config.TypeDisplay))
@@ -1270,10 +1267,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
                     typeCoding["display"] = config.TypeDisplay;
                 }
 
-                identifier["type"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray { typeCoding }
-                };
+                identifier["type"] = FhirJson.CodeableConcept(typeCoding);
             }
 
             identifierArray.Add(identifier);
@@ -1298,6 +1292,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         /// <summary>
         /// Returns true if this is a typed identifier (has type coding).
         /// </summary>
+        [MemberNotNullWhen(true, nameof(TypeSystem), nameof(TypeCode))]
         public bool HasTypeCoding => !string.IsNullOrEmpty(TypeSystem) && !string.IsNullOrEmpty(TypeCode);
     }
 

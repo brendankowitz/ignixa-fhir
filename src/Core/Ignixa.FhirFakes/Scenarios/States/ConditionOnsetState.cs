@@ -12,7 +12,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates a Condition resource representing disease onset.
 /// Conditions are linked to the patient and optionally to an encounter.
 /// </summary>
-public sealed class ConditionOnsetState : ScenarioState
+public sealed class ConditionOnsetState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the condition code.
@@ -61,7 +61,7 @@ public sealed class ConditionOnsetState : ScenarioState
         var node = condition.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Condition");
 
         // Set clinical status (version-aware)
         if (faker.SchemaProvider.IsStu3())
@@ -72,17 +72,7 @@ public sealed class ConditionOnsetState : ScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["clinicalStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-clinical",
-                        ["code"] = ClinicalStatus
-                    }
-                }
-            };
+            node["clinicalStatus"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-clinical", ClinicalStatus);
         }
 
         // Set verification status (version-aware)
@@ -94,49 +84,17 @@ public sealed class ConditionOnsetState : ScenarioState
         else
         {
             // R4+: CodeableConcept
-            node["verificationStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-ver-status",
-                        ["code"] = VerificationStatus
-                    }
-                }
-            };
+            node["verificationStatus"] = FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-ver-status", VerificationStatus);
         }
 
         // Set category
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-category",
-                        ["code"] = Category
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/condition-category", Category)
         };
 
         // Set condition code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject

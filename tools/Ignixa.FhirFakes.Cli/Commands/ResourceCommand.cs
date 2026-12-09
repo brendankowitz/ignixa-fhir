@@ -3,7 +3,9 @@ using System.CommandLine;
 using Ignixa.FhirFakes;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
+using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.States;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -29,7 +31,8 @@ internal static class ResourceCommand
         var fromOption = new Option<string?>("--from") { Description = "City to generate from" };
         var validateOption = new Option<bool>("--validate") { Description = "Validate generated resource against schema", DefaultValueFactory = _ => false };
         var edgeCasesOption = new Option<string?>("--edge-cases") { Description = "Enable edge-case perturbation. Optionally specify comma-separated selectors (families or categories).", Arity = ArgumentArity.ZeroOrOne };
-        var seedOption = new Option<int?>("--seed") { Description = "Seed for reproducible edge-case generation" };
+        var seedOption = new Option<int?>("--seed") { Description = "Seed for reproducible generation, including edge cases. When omitted, each run produces a new resource" };
+        var referenceTimeOption = GenerationCliOptions.CreateReferenceTimeOption();
         var includeInvalidOption = new Option<bool>("--include-invalid") { Description = "Include non-validity-preserving (MayViolate/AlwaysInvalid) strategies when edge-cases are enabled", DefaultValueFactory = _ => false };
         var densityOption = new Option<string?>("--density") { Description = "Generation density: minimal|realistic|maximum (default minimal). realistic/maximum use the schema generator for ANY resource type and therefore IGNORE --firstname/--surname/--from and the Observation stateName specialization. realistic currently behaves identically to minimal." };
         var themeOption = new Option<string?>("--theme") { Description = "Clinical theme for coherent code selection with --density maximum (e.g. cardiology, endocrinology, orthopedic-surgery). Omit for a random theme per resource; use 'none' to disable theming." };
@@ -48,6 +51,7 @@ internal static class ResourceCommand
         resourceCommand.Options.Add(densityOption);
         resourceCommand.Options.Add(themeOption);
         resourceCommand.Options.Add(verboseOption);
+        resourceCommand.Options.Add(referenceTimeOption);
 
         resourceCommand.SetAction(async (parseResult, cancellationToken) =>
         {
@@ -65,7 +69,14 @@ internal static class ResourceCommand
             var explicitSeed = parseResult.GetValue(seedOption);
             var includeInvalid = parseResult.GetValue(includeInvalidOption);
             var verbose = parseResult.GetValue(verboseOption);
-            var seed = explicitSeed ?? (edgeCasesEnabled ? GenerateSeed() : 0);
+            var seed = explicitSeed ?? GenerateSeed();
+
+            if (!GenerationCliOptions.TryParseClock(parseResult.GetValue(referenceTimeOption), out var clock, out var clockError))
+            {
+                await Console.Error.WriteLineAsync($"✗ {clockError}");
+                Environment.ExitCode = 2;
+                return;
+            }
 
             if (!TryParseDensity(parseResult.GetValue(densityOption), out var density))
             {
@@ -85,12 +96,16 @@ internal static class ResourceCommand
                 Console.WriteLine($"Seed: {seed}  (pass --seed {seed} to replay)");
 
             await HandleResourceCommand(schemaProvider, fhirVersion, resourceType, stateName, outFolder,
-                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, explicitSeed, includeInvalid, density, theme, verbose, cancellationToken);
+                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, replaceExisting: explicitSeed is not null, includeInvalid, density, theme, clock, verbose, cancellationToken);
         });
 
         return resourceCommand;
     }
 
+    /// <summary>
+    /// The CLI's only unseeded entropy: a fresh seed for runs without <c>--seed</c>, printed for edge-case runs so
+    /// they can be replayed.
+    /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
     private static int GenerateSeed() => Random.Shared.Next();
 
@@ -148,6 +163,7 @@ internal static class ResourceCommand
         return value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Lowercase used for filename normalization, matching existing CLI conventions")]
     private static async Task HandleResourceCommand(
         IFhirSchemaProvider schemaProvider,
         string fhirVersion,
@@ -161,10 +177,11 @@ internal static class ResourceCommand
         bool edgeCasesEnabled,
         string[] selectors,
         int seed,
-        int? explicitSeed,
+        bool replaceExisting,
         bool includeInvalid,
         GenerationDensity density,
         ClinicalDomain? theme,
+        TimeProvider clock,
         bool verbose,
         CancellationToken cancellationToken)
     {
@@ -174,44 +191,17 @@ internal static class ResourceCommand
 
             if (density != GenerationDensity.Minimal)
             {
-                await HandleGenericDensity(schemaProvider, fhirVersion, resourceType, outFolder, validate,
-                    edgeCasesEnabled, selectors, seed, explicitSeed, includeInvalid, density, theme, cancellationToken);
+                var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Density = density, Theme = theme };
+                var resource = faker.Generate(resourceType);
+                await WriteResourceAsync(
+                    resource,
+                    resourceType,
+                    $"{resourceType} ({density})",
+                    $"{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}");
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var builder = PatientBuilderFactory.Create(schemaProvider, explicitSeed);
-
-                if (!string.IsNullOrEmpty(firstname))
-                    builder.WithGivenName(firstname);
-
-                if (!string.IsNullOrEmpty(surname))
-                    builder.WithFamilyName(surname);
-
-                if (!string.IsNullOrEmpty(from))
-                {
-                    var city = FindCity(from);
-                    if (city != null)
-                        builder.FromCity(city);
-                    else
-                        builder.WithCity(from);
-                }
-
-                var patient = builder.Build();
-                var manifest = ApplyEdgeCases(schemaProvider, patient, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-                var id = string.IsNullOrEmpty(patient.Id) ? Guid.NewGuid().ToString() : patient.Id;
-                var filename = $"{fhirVersion}-patient-{id}.json";
-                var outputPath = Path.Combine(outFolder, filename);
-
-                var json = patient.SerializeToString(pretty: true);
-                await File.WriteAllTextAsync(outputPath, json, cancellationToken);
-
-                Console.WriteLine($"✓ Generated Patient: {outputPath}");
-
-                await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-                if (validate)
-                    RunValidation(patient, schemaProvider, "Patient", fhirVersion, includeInvalid);
+                await WriteResourceAsync(StandalonePatient(schemaProvider).Build(), "Patient", "Patient", "patient");
             }
             else if (resourceType.Equals("Observation", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(stateName))
             {
@@ -225,33 +215,19 @@ internal static class ResourceCommand
                     return;
                 }
 
-                var faker = new SchemaBasedFhirResourceFaker(schemaProvider) { Theme = theme };
-                var context = new Ignixa.FhirFakes.Scenarios.ScenarioContext();
-                var patient = PatientBuilderFactory.Create(schemaProvider).Build();
-                context.Patient = patient;
+                // The subject is the patient `resource Patient --seed N` writes with the same patient options: the same
+                // standalone builder gives the same id, which the scenario's patient state keeps because its factory sets it. The builder runs each
+                // state under its own keyed scope, so every state draws its own Observation id rather than all states
+                // sharing the first id of the run. Resolved references keep the subject as Patient/{id} in a standalone file.
+                string patientId = StandalonePatient(schemaProvider).Build().Id;
+                var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
+                    .WithResolvedReferences()
+                    .WithTheme(theme)
+                    .AddState(new PatientBuilderState(static builder => builder, sp => StandalonePatient(sp).WithId(patientId)))
+                    .AddState(observationState)
+                    .Build();
 
-                observationState.Execute(context, faker);
-
-                var allResources = context.AllResources;
-                if (allResources.Count > 0)
-                {
-                    var observation = allResources[allResources.Count - 1];
-                    var manifest = ApplyEdgeCases(schemaProvider, observation, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-                    var id = string.IsNullOrEmpty(observation.Id) ? Guid.NewGuid().ToString() : observation.Id;
-                    var filename = $"{fhirVersion}-observation-{stateName}-{id}.json";
-                    var outputPath = Path.Combine(outFolder, filename);
-
-                    var json = observation.SerializeToString(pretty: true);
-                    await File.WriteAllTextAsync(outputPath, json, cancellationToken);
-
-                    Console.WriteLine($"✓ Generated Observation ({stateName}): {outputPath}");
-
-                    await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-                    if (validate)
-                        RunValidation(observation, schemaProvider, "Observation", fhirVersion, includeInvalid);
-                }
+                await WriteResourceAsync(context.Observations[^1], "Observation", $"Observation ({stateName})", $"observation-{stateName}");
             }
             else
             {
@@ -273,44 +249,62 @@ internal static class ResourceCommand
                 : $"✗ Error: {ex.Message}");
             Environment.ExitCode = 1;
         }
+
+        // The patient `resource Patient` writes; `resource Observation` takes its subject from the same builder.
+        PatientBuilder StandalonePatient(IFhirSchemaProvider provider)
+        {
+            var builder = PatientBuilderFactory.Create(provider, seed).WithClock(clock);
+
+            if (!string.IsNullOrEmpty(firstname))
+                builder.WithGivenName(firstname);
+
+            if (!string.IsNullOrEmpty(surname))
+                builder.WithFamilyName(surname);
+
+            if (!string.IsNullOrEmpty(from))
+            {
+                var city = FindCity(from);
+                if (city != null)
+                    builder.FromCity(city);
+                else
+                    builder.WithCity(from);
+            }
+
+            return builder;
+        }
+
+        // Applies any edge cases to a generated resource, writes it to {fhirVersion}-{fileStem}-{id}{clock suffix}.json,
+        // then writes or clears its manifest and validates it when asked.
+        async Task WriteResourceAsync(ResourceJsonNode resource, string validationType, string label, string fileStem)
+        {
+            // Named before edge cases apply: no strategy mutates the id, and a resource without one fails before any write.
+            var outputPath = OutputPath(outFolder, fhirVersion, fileStem, resource, clock);
+            var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
+
+            await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
+
+            Console.WriteLine($"✓ Generated {label}: {outputPath}");
+
+            await ReportManifestAsync(outputPath, manifest, replaceExisting, cancellationToken);
+
+            if (validate)
+                RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
+        }
     }
 
-    [System.Diagnostics.CodeAnalysis.SuppressMessage("Globalization", "CA1308:Normalize strings to uppercase", Justification = "Lowercase used for filename normalization, matching existing CLI conventions")]
-    private static async Task HandleGenericDensity(
-        IFhirSchemaProvider schemaProvider,
-        string fhirVersion,
-        string resourceType,
-        string outFolder,
-        bool validate,
-        bool edgeCasesEnabled,
-        string[] selectors,
-        int seed,
-        int? explicitSeed,
-        bool includeInvalid,
-        GenerationDensity density,
-        ClinicalDomain? theme,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The path a generated resource is written to: <c>{fhirVersion}-{fileStem}-{id}{clock suffix}.json</c> under
+    /// <paramref name="outFolder"/>. The id keeps resources of one run apart, so there is no placeholder for a missing one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="resource"/> has no id.</exception>
+    internal static string OutputPath(string outFolder, string fhirVersion, string fileStem, ResourceJsonNode resource, TimeProvider clock)
     {
-        var faker = explicitSeed is { } s
-            ? new SchemaBasedFhirResourceFaker(schemaProvider, s) { Density = density, Theme = theme }
-            : new SchemaBasedFhirResourceFaker(schemaProvider) { Density = density, Theme = theme };
+        if (string.IsNullOrEmpty(resource.Id))
+        {
+            throw new InvalidOperationException($"The generated {resource.ResourceType} has no id, so it has no output file name.");
+        }
 
-        var resource = faker.Generate(resourceType);
-        var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-        var id = string.IsNullOrEmpty(resource.Id) ? Guid.NewGuid().ToString() : resource.Id;
-        var filename = $"{fhirVersion}-{resourceType.ToLowerInvariant()}-{density.ToString().ToLowerInvariant()}-{id}.json";
-        var outputPath = Path.Combine(outFolder, filename);
-
-        var json = resource.SerializeToString(pretty: true);
-        await File.WriteAllTextAsync(outputPath, json, cancellationToken);
-
-        Console.WriteLine($"✓ Generated {resourceType} ({density}): {outputPath}");
-
-        await ReportManifestAsync(outputPath, manifest, cancellationToken);
-
-        if (validate)
-            RunValidation(resource, schemaProvider, resourceType, fhirVersion, includeInvalid);
+        return Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{resource.Id}{GenerationCliOptions.ClockSuffix(clock)}.json");
     }
 
     private static MutationManifest? ApplyEdgeCases(IFhirSchemaProvider schemaProvider, ResourceJsonNode resource, bool enabled, string[] selectors, int seed, bool includeInvalid)
@@ -332,28 +326,78 @@ internal static class ResourceCommand
         return pipeline.Apply(resource, strategies, includeInvalid);
     }
 
-    private static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, CancellationToken cancellationToken)
+    // A seeded run overwrites any file at its path. An unseeded run draws a 31-bit seed, so it refuses to replace an existing
+    // resource or manifest.
+    internal static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
     {
-        if (manifest is null)
+        if (replaceExisting)
+        {
+            await File.WriteAllTextAsync(path, json, cancellationToken);
             return;
+        }
 
-        PrintEdgeCaseSummary(manifest);
-        await WriteManifestSafeAsync(resourcePath, manifest, cancellationToken);
+        if (File.Exists(path) || File.Exists(ManifestPath(path)))
+        {
+            throw new IOException($"{path} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
+        }
+
+        await WriteNewFileAsync(path, json, cancellationToken);
     }
 
-    private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, CancellationToken cancellationToken = default)
+    // Writes UTF-8 text (no BOM, as File.WriteAllTextAsync) to a file that must not exist yet.
+    private static async Task WriteNewFileAsync(string path, string text, CancellationToken cancellationToken)
     {
-        var manifestPath = Path.ChangeExtension(resourcePath, null) + ".manifest.json";
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text.AsMemory(), cancellationToken);
+    }
+
+    // Reports a resource's edge cases and writes their manifest beside it. A seeded run replaces the resource, so it also
+    // replaces or deletes any earlier sidecar. An unseeded run created a new resource path, so it only ever creates its
+    // manifest: a sidecar that appeared since its check belongs to another run, so it is left alone and reported.
+    internal static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
+    {
+        if (manifest is null)
+        {
+            var manifestPath = ManifestPath(resourcePath);
+
+            // A replaced resource must not keep the sidecar of an earlier run that applied edge cases.
+            if (replaceExisting)
+            {
+                File.Delete(manifestPath);
+            }
+            else if (File.Exists(manifestPath))
+            {
+                await Console.Error.WriteLineAsync($"✗ {resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
+                Environment.ExitCode = 1;
+            }
+
+            return;
+        }
+
+        PrintEdgeCaseSummary(manifest);
+        await WriteManifestSafeAsync(resourcePath, manifest, replaceExisting, cancellationToken);
+    }
+
+    private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, bool replaceExisting, CancellationToken cancellationToken)
+    {
+        var manifestPath = ManifestPath(resourcePath);
+
+        // Written beside its final path, then moved into place, so a cancelled or failed write never leaves a partial manifest.
+        var stagingPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, Path.GetRandomFileName());
         try
         {
-            await File.WriteAllTextAsync(manifestPath, manifest.ToJson(), cancellationToken);
+            await WriteNewFileAsync(stagingPath, manifest.ToJson(), cancellationToken);
+            File.Move(stagingPath, manifestPath, overwrite: replaceExisting);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await Console.Error.WriteLineAsync($"✗ Resource written but manifest failed ({manifestPath}): {ex.Message}");
             Environment.ExitCode = 1;
         }
     }
+
+    private static string ManifestPath(string resourcePath) => Path.ChangeExtension(resourcePath, null) + ".manifest.json";
 
     private static void PrintEdgeCaseSummary(MutationManifest manifest)
     {

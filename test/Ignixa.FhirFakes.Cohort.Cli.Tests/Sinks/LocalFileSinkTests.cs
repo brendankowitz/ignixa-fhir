@@ -7,29 +7,24 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using Ignixa.FhirFakes.Cohort.Cli.Sinks;
+using Ignixa.Tests.Shared;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Sinks;
 
 public sealed class LocalFileSinkTests : IDisposable
 {
-    private readonly string _root = Path.Combine(Path.GetTempPath(), "cohort-sink-tests", Guid.NewGuid().ToString("N"));
+    private readonly TempDirectory _temp = new("cohort-sink-tests");
     private readonly LocalFileSink _sink;
 
     public LocalFileSinkTests()
     {
-        _sink = new LocalFileSink(_root);
+        _sink = new LocalFileSink(_temp.Path);
     }
 
     private static CancellationToken Ct => CancellationToken.None;
 
-    public void Dispose()
-    {
-        if (Directory.Exists(_root))
-        {
-            Directory.Delete(_root, recursive: true);
-        }
-    }
+    public void Dispose() => _temp.Dispose();
 
     [Fact]
     public async Task GivenManyConcurrentCreators_WhenEachTriesToCreateTheSameFile_ThenExactlyOneWinsAndItsBytesAreTheFiles()
@@ -42,8 +37,8 @@ public sealed class LocalFileSinkTests : IDisposable
 
         // Assert
         created.Count(won => won).ShouldBe(1);
-        (await File.ReadAllBytesAsync(Path.Combine(_root, "plan.json"))).ShouldBe(contents[Array.IndexOf(created, true)]);
-        Directory.GetFiles(_root).Select(Path.GetFileName).ShouldBe(["plan.json"]);
+        (await File.ReadAllBytesAsync(Path.Combine(_temp.Path, "plan.json"))).ShouldBe(contents[Array.IndexOf(created, true)]);
+        Directory.GetFiles(_temp.Path).Select(Path.GetFileName).ShouldBe(["plan.json"]);
     }
 
     [Fact]
@@ -57,8 +52,8 @@ public sealed class LocalFileSinkTests : IDisposable
 
         // Assert
         created.ShouldBeFalse();
-        (await File.ReadAllTextAsync(Path.Combine(_root, "plan.json"))).ShouldBe("first");
-        Directory.GetFiles(_root).Select(Path.GetFileName).ShouldBe(["plan.json"]);
+        (await File.ReadAllTextAsync(Path.Combine(_temp.Path, "plan.json"))).ShouldBe("first");
+        Directory.GetFiles(_temp.Path).Select(Path.GetFileName).ShouldBe(["plan.json"]);
     }
 
     [Fact]
@@ -77,7 +72,7 @@ public sealed class LocalFileSinkTests : IDisposable
         }
 
         // Assert
-        var path = Path.Combine(_root, "Patient", "s000000-p0000.ndjson");
+        var path = Path.Combine(_temp.Path, "Patient", "s000000-p0000.ndjson");
         commit.ShouldSatisfyAllConditions(
             () => File.ReadAllBytes(path).ShouldBe(bytes),
             () => commit.Sha256.ShouldBe(Convert.ToHexStringLower(SHA256.HashData(bytes))),
@@ -91,7 +86,7 @@ public sealed class LocalFileSinkTests : IDisposable
         await WriteAsync("Observation/lab-observation/s000012-p0003.ndjson", "x\n");
 
         // Assert
-        File.Exists(Path.Combine(_root, "Observation", "lab-observation", "s000012-p0003.ndjson")).ShouldBeTrue();
+        File.Exists(Path.Combine(_temp.Path, "Observation", "lab-observation", "s000012-p0003.ndjson")).ShouldBeTrue();
     }
 
     [Fact]
@@ -115,7 +110,7 @@ public sealed class LocalFileSinkTests : IDisposable
         await DisposeUncommittedThenList();
 
         // Assert
-        Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.EnumerateFiles(_temp.Path, "*", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
     [Fact]
@@ -126,7 +121,7 @@ public sealed class LocalFileSinkTests : IDisposable
         writer.Stream.WriteByte(1);
 
         // Assert
-        Directory.EnumerateFiles(Path.Combine(_root, "dir")).Select(f => Path.GetFileName(f)).ShouldHaveSingleItem()
+        Directory.EnumerateFiles(Path.Combine(_temp.Path, "dir")).Select(f => Path.GetFileName(f)).ShouldHaveSingleItem()
             .ShouldMatch(@"^part\.ndjson\.[0-9a-f]+\.tmp$");
     }
 
@@ -153,7 +148,7 @@ public sealed class LocalFileSinkTests : IDisposable
         await Should.ThrowAsync<ArgumentException>(() => _sink.WriteSmallFileAsync(relativePath, new byte[] { 1 }, Ct));
         await Should.ThrowAsync<ArgumentException>(() => _sink.ExistsAsync(relativePath, Ct));
         await Should.ThrowAsync<ArgumentException>(() => _sink.DeleteAsync(relativePath, Ct));
-        Directory.Exists(_root).ShouldBeFalse();
+        Directory.Exists(_temp.Path).ShouldBeFalse();
     }
 
     [Theory]
@@ -220,7 +215,7 @@ public sealed class LocalFileSinkTests : IDisposable
             await Should.ThrowAsync<OperationCanceledException>(() => writer.CommitAsync(cts.Token));
         }
 
-        Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).ShouldBeEmpty();
+        Directory.EnumerateFiles(_temp.Path, "*", SearchOption.AllDirectories).ShouldBeEmpty();
     }
 
     [Fact]
@@ -252,7 +247,7 @@ public sealed class LocalFileSinkTests : IDisposable
         }
 
         // Assert
-        var stored = await File.ReadAllBytesAsync(Path.Combine(_root, "Encounter", "s000000-p0000.ndjson.gz"), Ct);
+        var stored = await File.ReadAllBytesAsync(Path.Combine(_temp.Path, "Encounter", "s000000-p0000.ndjson.gz"), Ct);
         await using var decompressed = new GZipStream(new MemoryStream(stored), CompressionMode.Decompress);
         using var reader = new StreamReader(decompressed, Encoding.UTF8);
         var roundTripped = await reader.ReadToEndAsync(Ct);
@@ -272,7 +267,7 @@ public sealed class LocalFileSinkTests : IDisposable
         await WriteAsync("part.ndjson", "new\n");
 
         // Assert
-        (await File.ReadAllTextAsync(Path.Combine(_root, "part.ndjson"), Ct)).ShouldBe("new\n");
+        (await File.ReadAllTextAsync(Path.Combine(_temp.Path, "part.ndjson"), Ct)).ShouldBe("new\n");
     }
 
     [Fact]
@@ -284,7 +279,7 @@ public sealed class LocalFileSinkTests : IDisposable
         // Act
         await _sink.WriteSmallFileAsync("manifests/shard-000000.json", bytes, Ct);
         var existed = await _sink.ExistsAsync("manifests/shard-000000.json", Ct);
-        var content = await File.ReadAllBytesAsync(Path.Combine(_root, "manifests", "shard-000000.json"), Ct);
+        var content = await File.ReadAllBytesAsync(Path.Combine(_temp.Path, "manifests", "shard-000000.json"), Ct);
         await _sink.DeleteAsync("manifests/shard-000000.json", Ct);
         await _sink.DeleteAsync("manifests/shard-000000.json", Ct);
 
@@ -316,8 +311,8 @@ public sealed class LocalFileSinkTests : IDisposable
         // Assert
         commits.ShouldAllBe(c => c.Sha256 == expectedHash && c.Length == bytes.Length);
         (await _sink.ListAsync(string.Empty, Ct)).ShouldBe(["Observation/same.ndjson"]);
-        Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories).ShouldHaveSingleItem();
-        (await File.ReadAllBytesAsync(Path.Combine(_root, "Observation", "same.ndjson"), Ct)).ShouldBe(bytes);
+        Directory.EnumerateFiles(_temp.Path, "*", SearchOption.AllDirectories).ShouldHaveSingleItem();
+        (await File.ReadAllBytesAsync(Path.Combine(_temp.Path, "Observation", "same.ndjson"), Ct)).ShouldBe(bytes);
     }
 
     [Fact]

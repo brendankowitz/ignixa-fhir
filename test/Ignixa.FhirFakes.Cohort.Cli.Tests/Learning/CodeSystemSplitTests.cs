@@ -11,6 +11,7 @@ using Ignixa.FhirFakes.Cohort.Cli.Tests.Running;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Learning;

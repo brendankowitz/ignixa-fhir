@@ -7,6 +7,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -29,14 +30,19 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </remarks>
 public sealed class OrganizationState : ScenarioState
 {
-    private static readonly Faker StaticFaker = new();
-    private readonly Faker _faker = new();
     private readonly DemographicsDataProvider _demographics = DemographicsDataProvider.CreateDefault();
 
     /// <summary>
-    /// Gets the organization name.
+    /// Gets the organization name. Factories called without a name set a generic label here and draw the
+    /// organization's actual name from the state's keyed stream when it executes, so it varies with the run seed.
     /// </summary>
     public required string OrganizationName { get; init; }
+
+    /// <summary>
+    /// Draws the organization's name at execution instead of using <see cref="OrganizationName"/>; set by factories
+    /// called without a name.
+    /// </summary>
+    internal Func<Faker, string>? NameGenerator { get; init; }
 
     /// <summary>
     /// Gets the organization type code (from http://terminology.hl7.org/CodeSystem/organization-type).
@@ -102,11 +108,16 @@ public sealed class OrganizationState : ScenarioState
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(faker);
 
+        var bogus = context.CreateFaker("values");
+        var organizationName = NameGenerator is null ? OrganizationName : NameGenerator(context.CreateFaker("name"));
+
         // Create builder with schema provider
-        var builder = OrganizationBuilder.Create(faker.SchemaProvider);
+        var builder = OrganizationBuilder.Create(faker.SchemaProvider)
+            .WithId(context.NewId("Organization"))
+            .WithClock(context.Clock);
 
         // Set required fields
-        builder.WithName(OrganizationName);
+        builder.WithName(organizationName);
         builder.WithActive(Active);
 
         // Apply tag from scenario context
@@ -121,17 +132,9 @@ public sealed class OrganizationState : ScenarioState
             builder.WithType(Type.Code, Type.System, Type.Display);
         }
 
-        // Set identifiers (NPI and Tax ID)
-        // OrganizationBuilder auto-generates NPI and Tax ID, but we override if provided
-        if (NpiNumber is not null)
-        {
-            builder.WithNpi(NpiNumber);
-        }
-
-        if (TaxId is not null)
-        {
-            builder.WithTaxId(TaxId);
-        }
+        // Set identifiers (NPI and Tax ID), drawing any not provided from this state's stream
+        builder.WithNpi(NpiNumber ?? NpiGenerator.Generate(organization: true, bogus.Random));
+        builder.WithTaxId(TaxId ?? GenerateTaxId(bogus.Random));
 
         // Add custom identifiers
         if (CustomIdentifiers is not null)
@@ -143,21 +146,21 @@ public sealed class OrganizationState : ScenarioState
         }
 
         // Set telecom
-        var phoneNumber = Phone ?? GeneratePhoneNumber();
+        var phoneNumber = Phone ?? GeneratePhoneNumber(bogus);
         builder.WithPhone(phoneNumber);
 
-        var emailAddress = Email ?? GenerateEmail();
+        var emailAddress = Email ?? GenerateEmail(organizationName);
         builder.WithEmail(emailAddress);
 
         // Set address
-        var address = Address ?? GenerateAddress();
+        var address = Address ?? GenerateAddress(bogus);
         builder.WithAddress(address.Line, address.City, address.State, address.PostalCode, address.Country);
 
         // Build the resource
         var organization = builder.Build();
 
         // Add to context
-        context.AddOrganization(organization, OrganizationName, SetAsCurrent);
+        context.AddOrganization(organization, organizationName, SetAsCurrent);
 
         // Register with StateId for cross-references
         context.RegisterStateResource(StateId, organization);
@@ -183,14 +186,7 @@ public sealed class OrganizationState : ScenarioState
     /// The format is 2XXXXXXXX + Luhn check digit (10 digits total).
     /// </remarks>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static string GenerateNpi()
-    {
-        // Type 2 NPIs start with "2" (organizations)
-        // Format: 2XXXXXXXX + check digit = 10 digits total
-        var baseNumber = "2" + StaticFaker.Random.String2(8, "0123456789");
-        var checkDigit = CalculateLuhnCheckDigit(baseNumber);
-        return baseNumber + checkDigit;
-    }
+    public static string GenerateNpi() => NpiGenerator.Generate(organization: true, new Randomizer(UnseededEntropy.NewSeed()));
 
     /// <summary>
     /// Generates a valid Type 1 NPI (National Provider Identifier) for individual practitioners.
@@ -200,105 +196,14 @@ public sealed class OrganizationState : ScenarioState
     /// The format is 1XXXXXXXX + Luhn check digit (10 digits total).
     /// </remarks>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static string GenerateType1Npi()
-    {
-        // Type 1 NPIs start with "1" (individuals)
-        var baseNumber = "1" + StaticFaker.Random.String2(8, "0123456789");
-        var checkDigit = CalculateLuhnCheckDigit(baseNumber);
-        return baseNumber + checkDigit;
-    }
+    public static string GenerateType1Npi() => NpiGenerator.Generate(organization: false, new Randomizer(UnseededEntropy.NewSeed()));
 
     /// <summary>
-    /// Validates an NPI using the Luhn algorithm.
+    /// Validates an NPI: ten digits starting with 1 or 2, with a valid Luhn check digit.
     /// </summary>
     /// <param name="npi">The NPI to validate.</param>
     /// <returns>True if the NPI is valid; otherwise, false.</returns>
-    public static bool ValidateNpi(string npi)
-    {
-        if (string.IsNullOrEmpty(npi) || npi.Length != 10)
-        {
-            return false;
-        }
-
-        if (!npi.All(char.IsDigit))
-        {
-            return false;
-        }
-
-        // NPI must start with 1 or 2
-        if (npi[0] != '1' && npi[0] != '2')
-        {
-            return false;
-        }
-
-        // The NPI uses a modified Luhn algorithm
-        // The prefix "80840" is prepended for the check digit calculation
-        var prefixedNpi = "80840" + npi;
-        return ValidateLuhn(prefixedNpi);
-    }
-
-    /// <summary>
-    /// Calculates the Luhn check digit for an NPI base number.
-    /// </summary>
-    /// <remarks>
-    /// The NPI uses a modified Luhn algorithm where the prefix "80840" is prepended
-    /// before calculating the check digit.
-    /// </remarks>
-    private static char CalculateLuhnCheckDigit(string baseNumber)
-    {
-        // NPI check digit is calculated with "80840" prefix
-        var prefixedNumber = "80840" + baseNumber;
-        var sum = 0;
-        var isDouble = true; // Start doubling from rightmost digit
-
-        for (var i = prefixedNumber.Length - 1; i >= 0; i--)
-        {
-            var digit = prefixedNumber[i] - '0';
-
-            if (isDouble)
-            {
-                digit *= 2;
-                if (digit > 9)
-                {
-                    digit -= 9;
-                }
-            }
-
-            sum += digit;
-            isDouble = !isDouble;
-        }
-
-        var checkDigit = (10 - (sum % 10)) % 10;
-        return (char)('0' + checkDigit);
-    }
-
-    /// <summary>
-    /// Validates a number using the Luhn algorithm.
-    /// </summary>
-    private static bool ValidateLuhn(string number)
-    {
-        var sum = 0;
-        var isDouble = false;
-
-        for (var i = number.Length - 1; i >= 0; i--)
-        {
-            var digit = number[i] - '0';
-
-            if (isDouble)
-            {
-                digit *= 2;
-                if (digit > 9)
-                {
-                    digit -= 9;
-                }
-            }
-
-            sum += digit;
-            isDouble = !isDouble;
-        }
-
-        return sum % 10 == 0;
-    }
+    public static bool ValidateNpi(string npi) => NpiGenerator.Validate(npi);
 
     /// <summary>
     /// Generates a synthetic Tax ID (EIN/TIN).
@@ -308,12 +213,17 @@ public sealed class OrganizationState : ScenarioState
     /// Uses synthetic prefixes that are not used by the IRS to avoid generating real EINs.
     /// </remarks>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static string GenerateTaxId()
+    public static string GenerateTaxId() => GenerateTaxId(new Randomizer(UnseededEntropy.NewSeed()));
+
+    /// <summary>
+    /// Generates a synthetic Tax ID like <see cref="GenerateTaxId()"/>, drawing digits from <paramref name="random"/>.
+    /// </summary>
+    internal static string GenerateTaxId(Randomizer random)
     {
         // Use prefixes that are known not to be used by the IRS (00-06, 07-09, 17-19, 00)
         // We'll use 00-06 range for synthetic EINs
-        var prefix = StaticFaker.Random.Int(0, 6).ToString("D2");
-        var suffix = StaticFaker.Random.Int(0, 9999999).ToString("D7");
+        var prefix = random.Int(0, 6).ToString("D2");
+        var suffix = random.Int(0, 9999999).ToString("D7");
         return $"{prefix}-{suffix}";
     }
 
@@ -343,13 +253,13 @@ public sealed class OrganizationState : ScenarioState
     #region Address and Contact Generation
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private OrganizationAddress GenerateAddress()
+    private OrganizationAddress GenerateAddress(Faker bogus)
     {
-        var city = _demographics.Cities[_faker.Random.Int(0, _demographics.Cities.Count - 1)];
-        var zipCode = _demographics.SampleZipCode(city, _faker.Random);
-        var streetNumber = _faker.Random.Int(100, 9999);
-        var streetName = _faker.Address.StreetName();
-        var streetSuffix = _faker.Random.Bool() ? "Suite " + _faker.Random.Int(100, 999) : null;
+        var city = _demographics.Cities[bogus.Random.Int(0, _demographics.Cities.Count - 1)];
+        var zipCode = _demographics.SampleZipCode(city, bogus.Random);
+        var streetNumber = bogus.Random.Int(100, 9999);
+        var streetName = bogus.Address.StreetName();
+        var streetSuffix = bogus.Random.Bool() ? "Suite " + bogus.Random.Int(100, 999) : null;
         var line = streetSuffix is not null
             ? $"{streetNumber} {streetName}, {streetSuffix}"
             : $"{streetNumber} {streetName}";
@@ -364,20 +274,20 @@ public sealed class OrganizationState : ScenarioState
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private string GeneratePhoneNumber()
+    private string GeneratePhoneNumber(Faker bogus)
     {
-        var city = _demographics.Cities[_faker.Random.Int(0, _demographics.Cities.Count - 1)];
-        var areaCode = _demographics.SampleAreaCode(city, _faker.Random);
-        var exchange = _faker.Random.Int(200, 999);
-        var subscriber = _faker.Random.Int(0, 9999);
+        var city = _demographics.Cities[bogus.Random.Int(0, _demographics.Cities.Count - 1)];
+        var areaCode = _demographics.SampleAreaCode(city, bogus.Random);
+        var exchange = bogus.Random.Int(200, 999);
+        var subscriber = bogus.Random.Int(0, 9999);
         return $"({areaCode}) {exchange:D3}-{subscriber:D4}";
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
     [SuppressMessage("Globalization", "CA1308:Replace ToLowerInvariant with ToUpperInvariant", Justification = "Email addresses are conventionally lowercase")]
-    private string GenerateEmail()
+    private static string GenerateEmail(string organizationName)
     {
-        var domain = OrganizationName.ToLowerInvariant()
+        var domain = organizationName.ToLowerInvariant()
             .Replace(" ", "", StringComparison.Ordinal)
             .Replace(",", "", StringComparison.Ordinal)
             .Replace(".", "", StringComparison.Ordinal)
@@ -448,189 +358,133 @@ public sealed class OrganizationState : ScenarioState
     /// <summary>
     /// Creates a hospital organization.
     /// </summary>
-    /// <param name="name">Optional hospital name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional hospital name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a hospital.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState Hospital(string? name = null)
+    public static OrganizationState Hospital(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var hospitalName = name ?? GenerateHospitalName(cityName);
-
-        return new OrganizationState
-        {
-            Name = "Organization_Hospital",
-            OrganizationName = hospitalName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_Hospital",
+        OrganizationName = name ?? "Hospital",
+        NameGenerator = name is null ? GenerateHospitalName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates a family practice clinic organization.
     /// </summary>
-    /// <param name="name">Optional clinic name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional clinic name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a family practice clinic.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState ClinicFamilyPractice(string? name = null)
+    public static OrganizationState ClinicFamilyPractice(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var clinicName = name ?? GenerateFamilyClinicName(cityName);
-
-        return new OrganizationState
-        {
-            Name = "Organization_FamilyPractice",
-            OrganizationName = clinicName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_FamilyPractice",
+        OrganizationName = name ?? "Family Practice Clinic",
+        NameGenerator = name is null ? GenerateFamilyClinicName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates an emergency department organization.
     /// </summary>
-    /// <param name="name">Optional department name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional department name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for an emergency department.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState EmergencyDepartment(string? name = null)
+    public static OrganizationState EmergencyDepartment(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var deptName = name ?? $"{cityName} General Hospital - Emergency Department";
-
-        return new OrganizationState
-        {
-            Name = "Organization_EmergencyDepartment",
-            OrganizationName = deptName,
-            Type = OrganizationTypes.Department
-        };
-    }
+        Name = "Organization_EmergencyDepartment",
+        OrganizationName = name ?? "Emergency Department",
+        NameGenerator = name is null ? GenerateEmergencyDepartmentName : null,
+        Type = OrganizationTypes.Department
+    };
 
     /// <summary>
     /// Creates an insurance company organization.
     /// </summary>
-    /// <param name="name">Optional company name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional company name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for an insurance company.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState InsuranceCompany(string? name = null)
+    public static OrganizationState InsuranceCompany(string? name = null) => new()
     {
-        var insurerName = name ?? GenerateInsuranceCompanyName();
-
-        return new OrganizationState
-        {
-            Name = "Organization_InsuranceCompany",
-            OrganizationName = insurerName,
-            Type = OrganizationTypes.InsuranceCompany
-        };
-    }
+        Name = "Organization_InsuranceCompany",
+        OrganizationName = name ?? "Insurance Company",
+        NameGenerator = name is null ? GenerateInsuranceCompanyName : null,
+        Type = OrganizationTypes.InsuranceCompany
+    };
 
     /// <summary>
     /// Creates a clinical laboratory organization.
     /// </summary>
-    /// <param name="name">Optional lab name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional lab name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a clinical laboratory.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState Laboratory(string? name = null)
+    public static OrganizationState Laboratory(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var labName = name ?? GenerateLaboratoryName(cityName);
-
-        return new OrganizationState
-        {
-            Name = "Organization_Laboratory",
-            OrganizationName = labName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_Laboratory",
+        OrganizationName = name ?? "Clinical Laboratory",
+        NameGenerator = name is null ? GenerateLaboratoryName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates a pharmacy chain organization.
     /// </summary>
-    /// <param name="name">Optional pharmacy name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional pharmacy name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a pharmacy.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState PharmacyChain(string? name = null)
+    public static OrganizationState PharmacyChain(string? name = null) => new()
     {
-        var pharmacyName = name ?? GeneratePharmacyName();
-
-        return new OrganizationState
-        {
-            Name = "Organization_Pharmacy",
-            OrganizationName = pharmacyName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_Pharmacy",
+        OrganizationName = name ?? "Pharmacy",
+        NameGenerator = name is null ? GeneratePharmacyName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates an imaging center organization.
     /// </summary>
-    /// <param name="name">Optional center name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional center name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for an imaging center.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState ImagingCenter(string? name = null)
+    public static OrganizationState ImagingCenter(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var centerName = name ?? GenerateImagingCenterName(cityName);
-
-        return new OrganizationState
-        {
-            Name = "Organization_ImagingCenter",
-            OrganizationName = centerName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_ImagingCenter",
+        OrganizationName = name ?? "Imaging Center",
+        NameGenerator = name is null ? GenerateImagingCenterName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates a payer organization (e.g., Medicare, Medicaid).
     /// </summary>
-    /// <param name="name">Optional payer name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional payer name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a payer.</returns>
-    public static OrganizationState Payer(string? name = null)
+    public static OrganizationState Payer(string? name = null) => new()
     {
-        var payerName = name ?? GeneratePayerName();
-
-        return new OrganizationState
-        {
-            Name = "Organization_Payer",
-            OrganizationName = payerName,
-            Type = OrganizationTypes.Payer
-        };
-    }
+        Name = "Organization_Payer",
+        OrganizationName = name ?? "Payer",
+        NameGenerator = name is null ? GeneratePayerName : null,
+        Type = OrganizationTypes.Payer
+    };
 
     /// <summary>
     /// Creates an urgent care clinic organization.
     /// </summary>
-    /// <param name="name">Optional clinic name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional clinic name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for an urgent care clinic.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState UrgentCare(string? name = null)
+    public static OrganizationState UrgentCare(string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var clinicName = name ?? GenerateUrgentCareName(cityName);
-
-        return new OrganizationState
-        {
-            Name = "Organization_UrgentCare",
-            OrganizationName = clinicName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = "Organization_UrgentCare",
+        OrganizationName = name ?? "Urgent Care Clinic",
+        NameGenerator = name is null ? GenerateUrgentCareName : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     /// <summary>
     /// Creates a specialty clinic organization.
     /// </summary>
     /// <param name="specialty">The medical specialty (e.g., "Cardiology", "Orthopedics").</param>
-    /// <param name="name">Optional clinic name. If not provided, generates a realistic name.</param>
+    /// <param name="name">Optional clinic name. If not provided, a realistic name is drawn when the state executes.</param>
     /// <returns>A configured OrganizationState for a specialty clinic.</returns>
-    [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    public static OrganizationState SpecialtyClinic(string specialty, string? name = null)
+    public static OrganizationState SpecialtyClinic(string specialty, string? name = null) => new()
     {
-        var cityName = GetRandomCityName();
-        var clinicName = name ?? $"{cityName} {specialty} Associates";
-
-        return new OrganizationState
-        {
-            Name = $"Organization_{specialty}Clinic",
-            OrganizationName = clinicName,
-            Type = OrganizationTypes.HealthcareProvider
-        };
-    }
+        Name = $"Organization_{specialty}Clinic",
+        OrganizationName = name ?? $"{specialty} Clinic",
+        NameGenerator = name is null ? nameFaker => $"{GetRandomCityName(nameFaker)} {specialty} Associates" : null,
+        Type = OrganizationTypes.HealthcareProvider
+    };
 
     #endregion
 
@@ -639,15 +493,19 @@ public sealed class OrganizationState : ScenarioState
     private static readonly DemographicsDataProvider StaticDemographics = DemographicsDataProvider.CreateDefault();
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GetRandomCityName()
+    private static string GetRandomCityName(Faker nameFaker)
     {
         var cities = StaticDemographics.Cities;
-        return cities[StaticFaker.Random.Int(0, cities.Count - 1)].Name;
+        return cities[nameFaker.Random.Int(0, cities.Count - 1)].Name;
     }
 
+    private static string GenerateEmergencyDepartmentName(Faker nameFaker) =>
+        $"{GetRandomCityName(nameFaker)} General Hospital - Emergency Department";
+
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateHospitalName(string cityName)
+    private static string GenerateHospitalName(Faker nameFaker)
     {
+        var cityName = GetRandomCityName(nameFaker);
         var suffixes = new[]
         {
             "General Hospital",
@@ -662,35 +520,36 @@ public sealed class OrganizationState : ScenarioState
         var prefixes = new[]
         {
             cityName,
-            $"St. {StaticFaker.Name.FirstName()}",
+            $"St. {nameFaker.Name.FirstName()}",
             $"{cityName} Regional",
             $"Metro {cityName}"
         };
 
-        var prefix = prefixes[StaticFaker.Random.Int(0, prefixes.Length - 1)];
-        var suffix = suffixes[StaticFaker.Random.Int(0, suffixes.Length - 1)];
+        var prefix = prefixes[nameFaker.Random.Int(0, prefixes.Length - 1)];
+        var suffix = suffixes[nameFaker.Random.Int(0, suffixes.Length - 1)];
 
         return $"{prefix} {suffix}";
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateFamilyClinicName(string cityName)
+    private static string GenerateFamilyClinicName(Faker nameFaker)
     {
+        var cityName = GetRandomCityName(nameFaker);
         var patterns = new[]
         {
             $"{cityName} Family Medicine",
             $"{cityName} Family Practice",
-            $"{StaticFaker.Name.LastName()} Family Health Center",
+            $"{nameFaker.Name.LastName()} Family Health Center",
             $"{cityName} Primary Care Associates",
-            $"{StaticFaker.Name.LastName()} & {StaticFaker.Name.LastName()} Family Medicine",
+            $"{nameFaker.Name.LastName()} & {nameFaker.Name.LastName()} Family Medicine",
             $"Family Care Clinic of {cityName}"
         };
 
-        return patterns[StaticFaker.Random.Int(0, patterns.Length - 1)];
+        return patterns[nameFaker.Random.Int(0, patterns.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateInsuranceCompanyName()
+    private static string GenerateInsuranceCompanyName(Faker nameFaker)
     {
         var names = new[]
         {
@@ -706,12 +565,13 @@ public sealed class OrganizationState : ScenarioState
             "WellCare Health Plans"
         };
 
-        return names[StaticFaker.Random.Int(0, names.Length - 1)];
+        return names[nameFaker.Random.Int(0, names.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateLaboratoryName(string cityName)
+    private static string GenerateLaboratoryName(Faker nameFaker)
     {
+        var cityName = GetRandomCityName(nameFaker);
         var patterns = new[]
         {
             $"{cityName} Clinical Laboratory",
@@ -719,14 +579,14 @@ public sealed class OrganizationState : ScenarioState
             "LabCorp",
             $"{cityName} Medical Laboratory",
             $"Regional Diagnostics - {cityName}",
-            $"{StaticFaker.Name.LastName()} Laboratory Services"
+            $"{nameFaker.Name.LastName()} Laboratory Services"
         };
 
-        return patterns[StaticFaker.Random.Int(0, patterns.Length - 1)];
+        return patterns[nameFaker.Random.Int(0, patterns.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GeneratePharmacyName()
+    private static string GeneratePharmacyName(Faker nameFaker)
     {
         var names = new[]
         {
@@ -742,12 +602,13 @@ public sealed class OrganizationState : ScenarioState
             "Target Pharmacy"
         };
 
-        return names[StaticFaker.Random.Int(0, names.Length - 1)];
+        return names[nameFaker.Random.Int(0, names.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateImagingCenterName(string cityName)
+    private static string GenerateImagingCenterName(Faker nameFaker)
     {
+        var cityName = GetRandomCityName(nameFaker);
         var patterns = new[]
         {
             $"{cityName} Imaging Center",
@@ -755,14 +616,14 @@ public sealed class OrganizationState : ScenarioState
             $"Advanced Imaging of {cityName}",
             $"{cityName} Diagnostic Imaging",
             $"MRI & CT Center of {cityName}",
-            $"{StaticFaker.Name.LastName()} Radiology"
+            $"{nameFaker.Name.LastName()} Radiology"
         };
 
-        return patterns[StaticFaker.Random.Int(0, patterns.Length - 1)];
+        return patterns[nameFaker.Random.Int(0, patterns.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GeneratePayerName()
+    private static string GeneratePayerName(Faker nameFaker)
     {
         var names = new[]
         {
@@ -774,12 +635,13 @@ public sealed class OrganizationState : ScenarioState
             "State Health Insurance Program"
         };
 
-        return names[StaticFaker.Random.Int(0, names.Length - 1)];
+        return names[nameFaker.Random.Int(0, names.Length - 1)];
     }
 
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
-    private static string GenerateUrgentCareName(string cityName)
+    private static string GenerateUrgentCareName(Faker nameFaker)
     {
+        var cityName = GetRandomCityName(nameFaker);
         var patterns = new[]
         {
             $"{cityName} Urgent Care",
@@ -790,7 +652,7 @@ public sealed class OrganizationState : ScenarioState
             $"MedExpress Urgent Care - {cityName}"
         };
 
-        return patterns[StaticFaker.Random.Int(0, patterns.Length - 1)];
+        return patterns[nameFaker.Random.Int(0, patterns.Length - 1)];
     }
 
     #endregion

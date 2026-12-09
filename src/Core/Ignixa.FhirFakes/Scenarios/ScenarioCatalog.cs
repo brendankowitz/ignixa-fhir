@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 
 namespace Ignixa.FhirFakes.Scenarios;
@@ -49,12 +50,14 @@ public static class ScenarioCatalog
     /// <summary>
     /// Gets all discovered scenarios, across this library's assembly and every registered assembly.
     /// </summary>
+    /// <exception cref="InvalidOperationException">Two discovered scenarios share an id (case-insensitively).</exception>
     [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Backs reflection-based discovery; a method conveys the work performed and matches ObservationStateCatalog.GetNames.")]
     public static IReadOnlyList<DiscoveredScenario> GetAll() => Discover();
 
     /// <summary>
     /// Finds a scenario by id (case-insensitive). Returns <see langword="null"/> if no scenario matches —
-    /// this is expected control flow for an unknown id, not an error.
+    /// this is expected control flow for an unknown id, not an error. When several scenarios share an id, the first
+    /// discovered wins: this library's own scenarios are discovered before registered assemblies.
     /// </summary>
     public static DiscoveredScenario? Find(string id)
     {
@@ -73,19 +76,41 @@ public static class ScenarioCatalog
     /// The scenario's factory method itself threw during invocation. The original exception is available
     /// via <see cref="Exception.InnerException"/>.
     /// </exception>
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Shipped before the options overloads; making its optional parameter required would break callers, and RS0026 keeps the overloads unambiguous.")]
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
+        IReadOnlyDictionary<string, object?>? parameterOverrides = null) =>
+        Invoke(scenario, schemaProvider, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default, parameterOverrides);
+
+    /// <summary>
+    /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
+    /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
+    /// explicit options uses this seed and clock, and every builder it creates keys its ids under
+    /// <see cref="DiscoveredScenario.Id"/>, so differently identified scenarios never share ids under one seed even when
+    /// their builders are unnamed.
+    /// </summary>
+    /// <exception cref="ScenarioInvocationException">
+    /// The scenario's factory method itself threw during invocation. The original exception is available
+    /// via <see cref="Exception.InnerException"/>.
+    /// </exception>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "A call passing null as the third argument binds to the shipped overload, which needs no default argument, so existing calls keep compiling.")]
+    public static ScenarioContext Invoke(
+        DiscoveredScenario scenario,
+        IFhirSchemaProvider schemaProvider,
+        FakeGenerationOptions options,
         IReadOnlyDictionary<string, object?>? parameterOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(schemaProvider);
+        ArgumentNullException.ThrowIfNull(options);
 
         var args = ScenarioParameterBinder.BuildArguments(scenario.Id, scenario.Method, parameterOverrides, "parameterOverrides", schemaProvider);
 
         ScenarioContext context;
         try
         {
+            using var ambient = AmbientGenerationOptions.Use(options, "catalog:" + scenario.Id);
             context = (ScenarioContext)scenario.Method.Invoke(null, args)!;
         }
         catch (TargetInvocationException ex) when (ex.InnerException != null)
@@ -102,10 +127,13 @@ public static class ScenarioCatalog
         return context;
     }
 
-    private static IReadOnlyList<DiscoveredScenario> Discover()
-    {
-        var assemblies = Registry.Snapshot();
+    private static IReadOnlyList<DiscoveredScenario> Discover() => Discover(Registry.Snapshot());
 
+    /// <summary>
+    /// Discovers the scenarios in <paramref name="assemblies"/>, in assembly order.
+    /// </summary>
+    internal static IReadOnlyList<DiscoveredScenario> Discover(IEnumerable<Assembly> assemblies)
+    {
         var scenarios = new List<DiscoveredScenario>();
 
         foreach (var assembly in assemblies)
@@ -146,4 +174,5 @@ public static class ScenarioCatalog
 
         return scenarios;
     }
+
 }

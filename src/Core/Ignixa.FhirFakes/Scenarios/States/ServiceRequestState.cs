@@ -30,7 +30,7 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// to model real-world clinical workflows.
 /// </para>
 /// </remarks>
-public sealed class ServiceRequestState : ScenarioState
+public sealed class ServiceRequestState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets the service being requested (LOINC for labs, SNOMED for procedures/imaging).
@@ -152,7 +152,7 @@ public sealed class ServiceRequestState : ScenarioState
         var node = serviceRequest.MutableNode;
 
         // Set resource ID
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("ServiceRequest");
 
         // Set identifier
         node["identifier"] = new JsonArray
@@ -160,7 +160,7 @@ public sealed class ServiceRequestState : ScenarioState
             new JsonObject
             {
                 ["system"] = "urn:oid:1.2.3.4.5.6.7",
-                ["value"] = $"SR-{Guid.NewGuid():N}"[..16]
+                ["value"] = $"SR-{context.CreateRandomizer("identifier").Hexadecimal(13, prefix: string.Empty)}"
             }
         };
 
@@ -175,38 +175,18 @@ public sealed class ServiceRequestState : ScenarioState
         {
             node["category"] = new JsonArray
             {
-                new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = "http://snomed.info/sct",
-                            ["code"] = MapCategoryToCode(categoryValue),
-                            ["display"] = MapCategoryToDisplay(categoryValue)
-                        }
-                    },
-                    ["text"] = MapCategoryToDisplay(categoryValue)
-                }
+                FhirJson.CodeableConcept(
+                    FhirCode.Systems.SnomedCt,
+                    MapCategoryToCode(categoryValue),
+                    MapCategoryToDisplay(categoryValue),
+                    MapCategoryToDisplay(categoryValue))
             };
         }
 
         // Set the service code (version-aware)
         // R4/R4B: ServiceRequest.code is a CodeableConcept (with coding array directly)
         // R5: ServiceRequest.code is a CodeableReference (with concept.coding nested)
-        var codeableConcept = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        var codeableConcept = FhirJson.CodeableConcept(Code, Code.Display);
 
         if (faker.SchemaProvider.Version >= FhirVersion.R5)
         {
@@ -389,18 +369,7 @@ public sealed class ServiceRequestState : ScenarioState
 
         if (ReasonCode is not null)
         {
-            var codeableConcept = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = ReasonCode.System,
-                        ["code"] = ReasonCode.Code,
-                        ["display"] = ReasonCode.Display
-                    }
-                }
-            };
+            var codeableConcept = FhirJson.CodeableConcept(ReasonCode);
 
             if (isR5)
             {

@@ -66,7 +66,7 @@ public static class ElementTreeEnumerator
             return;
         }
 
-        var valueNode = ResolveValueNode(leaf);
+        var valueNode = JsonLeaf.ResolveValueNode(leaf);
         if (valueNode is null)
         {
             throw new InvalidOperationException(
@@ -80,20 +80,6 @@ public static class ElementTreeEnumerator
             value,
             leaf.InstanceType,
             IsRequiredBound(leaf.Type)));
-    }
-
-    // When a primitive carries both a value and a "_value" shadow object, Meta<JsonNode>() returns
-    // the shadow; Meta<JsonPrimitiveValueNode>() reaches the real value node. Prefer it, then fall
-    // back to Meta<JsonNode>() for the common value-only case.
-    private static JsonNode? ResolveValueNode(IElement leaf)
-    {
-        var primitive = leaf.Meta<JsonPrimitiveValueNode>();
-        if (primitive is not null)
-        {
-            return primitive.Value;
-        }
-
-        return leaf.Meta<JsonNode>() is JsonValue valueNode ? valueNode : null;
     }
 
     // internal (not private) so the PascalCase casing fix can be unit-tested directly against the

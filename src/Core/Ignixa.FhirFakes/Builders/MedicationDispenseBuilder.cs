@@ -364,7 +364,7 @@ public sealed class MedicationDispenseBuilder : FhirResourceBuilder<MedicationDi
         var dispenseJson = new JsonObject
         {
             ["resourceType"] = "MedicationDispense",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status,
             ["subject"] = CreateReference("Patient", _subjectId)

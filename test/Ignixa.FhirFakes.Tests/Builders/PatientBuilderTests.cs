@@ -13,6 +13,7 @@ using Ignixa.Specification;
 using Ignixa.Specification.Generated;
 using Xunit;
 using Ignixa.Serialization.TestSupport;
+using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Tests.Builders;
 
@@ -87,7 +88,7 @@ public class PatientBuilderTests
     {
         // Arrange
         const int requestedAge = 40;
-        var asOf = DateTime.UtcNow;
+        var asOf = FakeClock.ReferenceTime.UtcDateTime;
 
         // Act
         var birthDates = Enumerable.Range(0, 50)
@@ -342,7 +343,7 @@ public class PatientBuilderTests
         // Assert: the overridden age is honored exactly (birth year is solved from the randomized
         // month/day, so it is not necessarily today.Year - 45).
         var birthDate = patient.MutableNode()["birthDate"]?.GetValue<string>();
-        AgeAsOf(DateTime.Parse(birthDate!), DateTime.UtcNow).ShouldBe(45);
+        AgeAsOf(DateTime.Parse(birthDate!), FakeClock.ReferenceTime.UtcDateTime).ShouldBe(45);
     }
 
     [Fact]
@@ -1037,7 +1038,7 @@ public class PatientBuilderTests
     }
 
     [Fact]
-    public void GivenDistributionNotSummingToOne_WhenSamplingProfileAttributes_ThenFallsBackToFirstKey()
+    public void GivenDistributionNotSummingToOne_WhenSamplingProfileAttributes_ThenWeightsAreNormalized()
     {
         // Arrange
         var cityWithBadDistribution = new CityDemographics(
@@ -1057,16 +1058,15 @@ public class PatientBuilderTests
                     [UKCorePatientProfile.EthnicCategory.Pakistani] = 0.05
                 }
             });
-        // Seed 0 draws randomizer.Double() ~= 0.726, well past the 0.1 cumulative sum of the
-        // distribution, so this only passes via the distribution.Keys.First() fallback - a proper
-        // weighted sample over {0.05, 0.05} would never pick Indian for a draw >= 0.1.
+        // Seed 0 draws randomizer.Double() ~= 0.726. The weights {0.05, 0.05} are normalized to {0.5, 0.5}, so the draw
+        // falls in the second half and picks Pakistani rather than falling past the 0.1 total.
         var randomizer = new Bogus.Randomizer(0);
 
         // Act
         var attributes = UKCorePatientProfile.Instance.SampleProfileAttributes(cityWithBadDistribution, randomizer);
 
         // Assert
-        attributes[UKCorePatientProfile.EthnicCategoryAttribute].ShouldBe(UKCorePatientProfile.EthnicCategory.Indian);
+        attributes[UKCorePatientProfile.EthnicCategoryAttribute].ShouldBe(UKCorePatientProfile.EthnicCategory.Pakistani);
     }
 
     [Fact]

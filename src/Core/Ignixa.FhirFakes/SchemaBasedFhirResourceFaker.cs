@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.Serialization;
 using Ignixa.Serialization.Models;
 using Ignixa.Serialization.SourceNodes;
@@ -49,9 +50,10 @@ public class SchemaBasedFhirResourceFaker
     private const int MaxRecursionDepth = 5; // Prevent infinite recursion in complex type generation
 
     private readonly IFhirSchemaProvider _schemaProvider;
-    private readonly Faker _faker;
-    private readonly Random _random;
-    private readonly int? _seed;
+    private int? _seed;
+    private Faker _faker;
+    private Randomizer _structureRandom;
+    private TimeProvider _clock = FakeClock.Reference;
     private string? _tag;
 
     /// <summary>
@@ -65,6 +67,16 @@ public class SchemaBasedFhirResourceFaker
     /// Exposed to allow states like PatientBuilderState to apply the same tag to their generated resources.
     /// </summary>
     public string? Tag => _tag;
+
+    /// <summary>
+    /// Gets or sets the clock behind <c>meta.lastUpdated</c> and generated dates. Defaults to
+    /// <see cref="FakeClock.Reference"/>; set <see cref="TimeProvider.System"/> for wall-clock time.
+    /// </summary>
+    public TimeProvider Clock
+    {
+        get => _clock;
+        set => _clock = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
     /// <summary>
     /// Controls how densely generated resources are populated. Defaults to
@@ -93,11 +105,15 @@ public class SchemaBasedFhirResourceFaker
         return _resolvedTheme ??= _faker.PickRandom(AssignableDomains);
     }
 
+    /// <summary>
+    /// Creates an unseeded faker: every instance draws fresh random values and ids; only GUID ids are guaranteed not to
+    /// collide. Timestamps still come from <see cref="Clock"/>.
+    /// </summary>
+    /// <param name="schemaProvider">The FHIR schema provider for the desired FHIR version.</param>
     public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider)
     {
         _schemaProvider = schemaProvider;
-        _faker = new Faker();
-        _random = new Random();
+        (_faker, _structureRandom) = CreateRandomness(UnseededEntropy.NewSeed());
     }
 
     /// <summary>
@@ -108,21 +124,46 @@ public class SchemaBasedFhirResourceFaker
     /// <remarks>
     /// The seed is propagated to the <see cref="PatientBuilder"/> created by
     /// <see cref="CreatePatient"/> and <see cref="CreateSeattlePatient"/> so the base Patient
-    /// generation path is reproducible. The generic <see cref="Generate(string)"/> path is seeded
-    /// via the internal randomizers only.
-    /// <para>
-    /// Output is byte-reproducible from the seed EXCEPT <c>meta.lastUpdated</c>, which
-    /// <see cref="Generate(string)"/> stamps with wall-clock <see cref="DateTime.UtcNow"/>. A reader
-    /// must not infer byte-identical output from a seed alone.
-    /// </para>
+    /// generation path is reproducible. Given the same seed and <see cref="Clock"/>, the output of
+    /// <see cref="Generate(string)"/> is byte-identical, including the id and <c>meta.lastUpdated</c>.
     /// </remarks>
     public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider, int seed)
     {
         _schemaProvider = schemaProvider;
-        _faker = new Faker { Random = new Randomizer(seed) };
-        _random = new Random(seed);
+        (_faker, _structureRandom) = CreateRandomness(seed);
         _seed = seed;
     }
+
+    /// <summary>
+    /// Creates a seeded faker whose timestamps come from <paramref name="clock"/>.
+    /// </summary>
+    /// <param name="schemaProvider">The FHIR schema provider for the desired FHIR version.</param>
+    /// <param name="seed">The seed applied to the internal randomizers and propagated to the Patient builder.</param>
+    /// <param name="clock">The clock behind <c>meta.lastUpdated</c> and generated dates.</param>
+    public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider, int seed, TimeProvider clock)
+        : this(schemaProvider, seed)
+    {
+        Clock = clock;
+    }
+
+    /// <summary>
+    /// Replaces the randomness with a stream seeded by <paramref name="seed"/>. Scenario execution reseeds the
+    /// shared faker before each state so a state's values do not depend on the states before it.
+    /// </summary>
+    internal void Reseed(int seed)
+    {
+        // Assigning Random hands the new stream to every Bogus dataset, so the faker (and its clock) can be reused
+        // instead of rebuilt per state.
+        _faker.Random = new Randomizer(seed);
+        _structureRandom = new Randomizer(seed);
+        _seed = seed;
+        _resolvedTheme = null;
+    }
+
+    // Both streams start from the same seed. Randomizer(seed) wraps System.Random(seed), so structural picks (array
+    // sizes, value-set codes) are fixed by the seed. The clock is read at each draw, so replacing Clock later applies.
+    private (Faker Faker, Randomizer StructureRandom) CreateRandomness(int seed) =>
+        (GenerationEntropy.CreateFaker(seed, () => _clock), new Randomizer(seed));
 
     /// <summary>
     /// Configures this faker to tag all generated resources with the specified tag code.
@@ -155,7 +196,7 @@ public class SchemaBasedFhirResourceFaker
     /// </example>
     public ResourceJsonNode CreatePatient(Action<PatientBuilder>? configure = null)
     {
-        var builder = PatientBuilderFactory.Create(_schemaProvider, _seed);
+        var builder = PatientBuilderFactory.Create(_schemaProvider, _seed).WithClock(_clock);
 
         // Apply tag from faker if set
         if (_tag is not null)
@@ -185,6 +226,7 @@ public class SchemaBasedFhirResourceFaker
     public ResourceJsonNode CreateSeattlePatient(Action<PatientBuilder>? configure = null)
     {
         var builder = PatientBuilderFactory.Create(_schemaProvider, _seed)
+            .WithClock(_clock)
             .FromSeattle();
 
         // Apply tag from faker if set
@@ -227,14 +269,14 @@ public class SchemaBasedFhirResourceFaker
         var root = new JsonObject
         {
             ["resourceType"] = resourceType,
-            ["id"] = _faker.Random.Guid().ToString()
+            ["id"] = _seed is null ? UnseededEntropy.NewId() : _faker.Random.Guid().ToString()
         };
 
         // Add meta
         root["meta"] = new JsonObject
         {
             ["versionId"] = "1",
-            ["lastUpdated"] = DateTime.UtcNow.ToString("o")
+            ["lastUpdated"] = _clock.GetUtcNow().UtcDateTime.ToString("o")
         };
 
         // Iterate through children and fill elements
@@ -292,7 +334,7 @@ public class SchemaBasedFhirResourceFaker
         // Handle collections
         if (declaredElement.IsCollection)
         {
-            var arraySize = _random.Next(1, 3); // Generate 1-2 items
+            var arraySize = _structureRandom.Number(1, 2); // Generate 1-2 items
             var array = new JsonArray();
             for (int i = 0; i < arraySize; i++)
             {
@@ -364,7 +406,7 @@ public class SchemaBasedFhirResourceFaker
                 FhirPrimitive.Uri => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Url => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Canonical => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
-                FhirPrimitive.Date => JsonValue.Create(_faker.Date.Past(10).ToString("yyyy-MM-dd")),
+                FhirPrimitive.Date => JsonValue.Create(FhirDates.Date(_faker.Date.Past(10))),
                 FhirPrimitive.DateTime => JsonValue.Create(_faker.Date.Past(5).ToString("o")),
                 FhirPrimitive.Instant => JsonValue.Create(_faker.Date.Recent().ToString("o")),
                 FhirPrimitive.Time => JsonValue.Create($"{_faker.Random.Int(0, 23):D2}:{_faker.Random.Int(0, 59):D2}:{_faker.Random.Int(0, 59):D2}"),
@@ -572,37 +614,15 @@ public class SchemaBasedFhirResourceFaker
         // For Coding, return coding structure
         if (info.Name == "Coding")
         {
-            value = CreateCoding(selectedCode);
+            value = FhirJson.Coding(selectedCode);
             return true;
         }
 
         return false;
     }
 
-    /// <summary>
-    /// Creates a CodeableConcept JSON structure from a FhirCode.
-    /// </summary>
-    private static JsonObject CreateCodeableConcept(FhirCode code)
-    {
-        return new JsonObject
-        {
-            ["coding"] = new JsonArray(CreateCoding(code)),
-            ["text"] = code.Display
-        };
-    }
-
-    /// <summary>
-    /// Creates a Coding JSON structure from a FhirCode.
-    /// </summary>
-    private static JsonObject CreateCoding(FhirCode code)
-    {
-        return new JsonObject
-        {
-            ["system"] = code.System,
-            ["code"] = code.Code,
-            ["display"] = code.Display
-        };
-    }
+    // A schema-generated CodeableConcept carries its display as text.
+    private static JsonObject CreateCodeableConcept(FhirCode code) => FhirJson.CodeableConcept(code, code.Display);
 
     /// <summary>
     /// Generates string values using element name heuristics.
@@ -680,7 +700,7 @@ public class SchemaBasedFhirResourceFaker
                 var providerCodes = _schemaProvider.ValueSetProvider.GetCodes(normalizedUri);
                 if (providerCodes is { Count: > 0 })
                 {
-                    var randomIndex = _random.Next(providerCodes.Count);
+                    var randomIndex = _structureRandom.Number(0, providerCodes.Count - 1);
                     var selectedCode = providerCodes[randomIndex];
                     return JsonValue.Create(selectedCode.Code);
                 }
@@ -827,11 +847,7 @@ public class SchemaBasedFhirResourceFaker
         }
 
         // Fall back to heuristic-based generation
-        return new JsonObject
-        {
-            ["coding"] = new JsonArray(GenerateCoding(context, element)),
-            ["text"] = _faker.Lorem.Sentence(3)
-        };
+        return FhirJson.CodeableConcept(GenerateCoding(context, element), _faker.Lorem.Sentence(3));
     }
 
     /// <summary>
@@ -878,11 +894,7 @@ public class SchemaBasedFhirResourceFaker
         // Generic fallback
         return new JsonObject
         {
-            ["concept"] = new JsonObject
-            {
-                ["coding"] = new JsonArray(GenerateCoding(context, element)),
-                ["text"] = _faker.Lorem.Sentence(3)
-            }
+            ["concept"] = FhirJson.CodeableConcept(GenerateCoding(context, element), _faker.Lorem.Sentence(3))
         };
     }
 
@@ -898,14 +910,14 @@ public class SchemaBasedFhirResourceFaker
             if (BindingCodeMapper.TryGetCodesForValueSet(binding.ValueSet, _schemaProvider.ValueSetProvider, GetOrResolveTheme(), out var codes) && codes.Length > 0)
             {
                 var selectedCode = _faker.PickRandom(codes.ToArray());
-                return CreateCoding(selectedCode);
+                return FhirJson.Coding(selectedCode);
             }
         }
 
         // Fall back to heuristic-based FhirCode selection
         if (TryGetCodeFromHeuristic(context, out var fhirCode))
         {
-            return CreateCoding(fhirCode);
+            return FhirJson.Coding(fhirCode);
         }
 
         // Ultimate fallback: generic SNOMED code
@@ -999,12 +1011,7 @@ public class SchemaBasedFhirResourceFaker
     /// </summary>
     private JsonObject CreateGenericCoding()
     {
-        return new JsonObject
-        {
-            ["system"] = FhirCode.Systems.SnomedCt,
-            ["code"] = _faker.Random.Int(10000, 99999).ToString(),
-            ["display"] = _faker.Lorem.Word()
-        };
+        return FhirJson.Coding(FhirCode.Systems.SnomedCt, _faker.Random.Int(10000, 99999).ToString(), _faker.Lorem.Word());
     }
 
     /// <summary>
@@ -1046,13 +1053,9 @@ public class SchemaBasedFhirResourceFaker
     private JsonObject GeneratePeriod()
     {
         var start = _faker.Date.Past(2);
-        var end = _faker.Date.Between(start, DateTime.Now);
+        var end = _faker.Date.Between(start, _clock.GetUtcNow().UtcDateTime);
 
-        return new JsonObject
-        {
-            ["start"] = start.ToString("yyyy-MM-dd"),
-            ["end"] = end.ToString("yyyy-MM-dd")
-        };
+        return FhirDates.Period(start, end);
     }
 
     private JsonObject GenerateQuantity()
@@ -1061,7 +1064,7 @@ public class SchemaBasedFhirResourceFaker
         {
             ["value"] = _faker.Random.Decimal(0, 1000),
             ["unit"] = _faker.PickRandom("kg", "g", "mg", "L", "mL", "cm", "m"),
-            ["system"] = "http://unitsofmeasure.org"
+            ["system"] = FhirCode.Systems.Ucum
         };
     }
 
