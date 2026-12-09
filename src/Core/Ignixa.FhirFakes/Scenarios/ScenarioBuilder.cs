@@ -135,6 +135,18 @@ public sealed class ScenarioBuilder
     }
 
     /// <summary>
+    /// Sets the clinical theme for coherent code selection by schema-generated values, as
+    /// <see cref="SchemaBasedFhirResourceFaker.Theme"/> describes.
+    /// </summary>
+    /// <param name="theme">The theme; <see langword="null"/> picks one per resource.</param>
+    /// <returns>This builder for fluent chaining.</returns>
+    public ScenarioBuilder WithTheme(ClinicalDomain? theme)
+    {
+        _faker.Theme = theme;
+        return this;
+    }
+
+    /// <summary>
     /// Sets the reference format for generated resources.
     /// Default is UrnUuid (suitable for transaction bundles).
     /// </summary>

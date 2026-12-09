@@ -237,6 +237,7 @@ internal static class ResourceCommand
                 // Patient/{id} in a standalone file.
                 var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
                     .WithResolvedReferences()
+                    .WithTheme(theme)
                     .WithPatient(static _ => { })
                     .AddState(observationState)
                     .Build();

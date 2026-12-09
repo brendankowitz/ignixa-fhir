@@ -182,3 +182,4 @@ static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Spanish -> Ignix
 static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Vietnamese -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
 static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.White -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
 static readonly Ignixa.FhirFakes.Terminology.UsCoreDemographics.Widowed -> Ignixa.FhirFakes.Scenarios.Codes.FhirCode!
+Ignixa.FhirFakes.Scenarios.ScenarioBuilder.WithTheme(Ignixa.FhirFakes.ClinicalDomain? theme) -> Ignixa.FhirFakes.Scenarios.ScenarioBuilder!
