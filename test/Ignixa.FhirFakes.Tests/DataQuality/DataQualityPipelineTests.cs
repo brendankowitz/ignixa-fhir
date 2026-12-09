@@ -423,6 +423,49 @@ public class DataQualityPipelineTests
         resource["effectiveDateTime"]!.GetValue<string>().ShouldBe("2024-03-05");
     }
 
+    [Theory]
+    [InlineData("2025-02-29T10:00:00Z")]
+    [InlineData("2024-04-31T10:00:00Z")]
+    public void GivenDateTimeOnAnImpossibleCalendarDate_WhenReducedDatePrecisionForcedWithAnEarlierFault_ThenDateTimeUntouchedAndEarlierFaultRecorded(string dateTime)
+    {
+        // Arrange
+        string json = Observation.Replace("2024-03-05T08:30:00Z", dateTime, StringComparison.Ordinal);
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.MissingUnit] = 1, [FaultKind.ReducedDatePrecision] = 1 });
+        ResourceJsonNode resource = ResourceJsonNode.Parse(json);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.MissingUnit);
+        resource.MutableNode()["effectiveDateTime"]!.GetValue<string>().ShouldBe(dateTime);
+    }
+
+    [Fact]
+    public void GivenDateTimeOnALeapDay_WhenReducedDatePrecisionForced_ThenReducedToItsDate()
+    {
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.ReducedDatePrecision, Observation.Replace("2024-03-05T08:30:00Z", "2024-02-29T10:00:00Z", StringComparison.Ordinal));
+
+        // Assert
+        manifest.Mutations.ShouldHaveSingleItem().After.ShouldBe("2024-02-29");
+        resource["effectiveDateTime"]!.GetValue<string>().ShouldBe("2024-02-29");
+    }
+
+    [Fact]
+    public void GivenDecimalWhoseNoiseOverflows_WhenFloatNoiseForced_ThenNothingChanges()
+    {
+        // Arrange
+        string json = Observation.Replace("\"value\": 7.1", "\"value\": 1.7976931348623157E+308", StringComparison.Ordinal);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.FloatNoise, json);
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource["valueQuantity"]!["value"]!.ToJsonString().ShouldBe("1.7976931348623157E+308");
+    }
+
     [Fact]
     public void GivenQuantityWithoutNumericValue_WhenMissingUnitForced_ThenNothingChanges()
     {
@@ -440,6 +483,7 @@ public class DataQualityPipelineTests
     [Theory]
     [InlineData("")]
     [InlineData("\"code\": \"\", ")]
+    [InlineData("\"code\": \" \\t\", ")]
     public void GivenCodingWithoutCode_WhenCodeSystemFallbackForced_ThenNothingChanges(string code)
     {
         // Arrange

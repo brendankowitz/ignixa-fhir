@@ -116,11 +116,11 @@ internal static partial class SingleResourceFaults
         FaultKind.MissingUnit => IsQuantity(element) && NumberLiteral(Child(element, "value")) is not null && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
         FaultKind.SentinelValue => element.Name == "value" && IsQuantity(parent) && NumberLiteral(element) is { } value && value != SentinelLiteral,
         FaultKind.FloatNoise => element.InstanceType == "decimal" && NumberLiteral(element) is { } literal && CanCarryNoise(literal),
-        FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && DateTimeWithTime().IsMatch(dateTime),
+        FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && IsDateTimeWithTime(dateTime),
         FaultKind.TrailingWhitespace => element.InstanceType == "string" && element.Name is "display" or "text" && StringValue(element) is { Length: > 0 } text && !char.IsWhiteSpace(text[^1]),
         FaultKind.PlaceholderText => element.InstanceType == "string" && element.Name == "text" && StringValue(element) is { } text && text != FaultValues.Placeholder,
         FaultKind.FreeTextCode => element.InstanceType == "CodeableConcept" && element.Children("coding").Count > 0 && FreeText(element) is not null,
-        FaultKind.CodeSystemFallback => element.Name == "system" && parent.InstanceType == "Coding" && StringValue(element) is { } system && system != localCodeSystem && StringValue(Child(parent, "code")) is { Length: > 0 },
+        FaultKind.CodeSystemFallback => element.Name == "system" && parent.InstanceType == "Coding" && StringValue(element) is { } system && system != localCodeSystem && !string.IsNullOrWhiteSpace(StringValue(Child(parent, "code"))),
         FaultKind.CorrectedStatus => element.Name == "status" && parent.InstanceType is "Observation" or "DiagnosticReport" && StringValue(element) == "final",
         _ => throw Unsupported(fault),
     };
@@ -190,18 +190,27 @@ internal static partial class SingleResourceFaults
     private static string DatePart(IElement leaf)
     {
         string dateTime = RequiredString(leaf);
-        return DateTimeWithTime().IsMatch(dateTime) ? dateTime[..10] : throw Malformed(leaf, "a FHIR dateTime with a time");
+        return IsDateTimeWithTime(dateTime) ? dateTime[..10] : throw Malformed(leaf, "a FHIR dateTime with a time on a calendar date");
     }
+
+    // The lexical grammar alone admits impossible dates such as 2025-02-29, which are not a date to reduce to.
+    private static bool IsDateTimeWithTime(string dateTime) =>
+        DateTimeWithTime().IsMatch(dateTime)
+        && DateOnly.TryParseExact(dateTime.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
 
     // The noisy double, written in shortest round-trip form: the noise of a binary floating-point export.
     private static string WithFloatNoise(IElement leaf)
     {
-        string literal = NumberLiteral(leaf) is { } number && CanCarryNoise(number) ? number : throw Malformed(leaf, "a finite non-zero number");
+        string literal = NumberLiteral(leaf) is { } number && CanCarryNoise(number) ? number : throw Malformed(leaf, "a finite non-zero number whose noisy form is finite");
         return FaultValues.WithFloatNoise(double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture)).ToString("R", CultureInfo.InvariantCulture);
     }
 
+    // Noise on double.MaxValue overflows to infinity, which JSON cannot represent.
     private static bool CanCarryNoise(string literal) =>
-        double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) && value != 0;
+        double.TryParse(literal, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)
+        && double.IsFinite(value)
+        && value != 0
+        && double.IsFinite(FaultValues.WithFloatNoise(value));
 
     private static JsonValue? ValueNode(IElement? leaf) => leaf is null ? null : JsonLeaf.ResolveValueNode(leaf);
 
