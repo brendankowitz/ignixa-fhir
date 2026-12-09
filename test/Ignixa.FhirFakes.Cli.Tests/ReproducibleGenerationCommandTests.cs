@@ -6,6 +6,7 @@
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cli.Commands;
 using Ignixa.FhirFakes.Generation;
+using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
 using Ignixa.Tests.Shared;
 using Shouldly;
@@ -124,6 +125,7 @@ public class ReproducibleGenerationCommandTests
         second.Files.Keys.Single().ShouldBe(first.Files.Keys.Single().Replace(".json", "-at20300615T000000Z.json", StringComparison.Ordinal));
     }
 
+
     [Fact]
     public async Task GivenSameSeed_WhenRunningPatientAndObservations_ThenEachObservationSubjectIsThatPatientAndIdsDiffer()
     {
@@ -142,6 +144,20 @@ public class ReproducibleGenerationCommandTests
         heartRateObservation["subject"]!["reference"]!.GetValue<string>().ShouldBe($"Patient/{patientId}");
         bodyHeightObservation["subject"]!["reference"]!.GetValue<string>().ShouldBe($"Patient/{patientId}");
         heartRateObservation["id"]!.GetValue<string>().ShouldNotBe(bodyHeightObservation["id"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void GivenResourceWithoutId_WhenNamingItsOutput_ThenThrowsNamingTheResourceType()
+    {
+        // Arrange
+        var resource = new ResourceJsonNode(new JsonObject { ["resourceType"] = "Observation" });
+
+        // Act
+        var exception = Should.Throw<InvalidOperationException>(
+            () => ResourceCommand.OutputPath("out", "r4", "observation-HeartRate", resource, FakeClock.Reference));
+
+        // Assert
+        exception.Message.ShouldContain("Observation");
     }
 
     [Fact]

@@ -271,10 +271,9 @@ internal static class ResourceCommand
         // then writes or clears its manifest and validates it when asked.
         async Task WriteResourceAsync(ResourceJsonNode resource, string validationType, string label, string fileStem)
         {
+            // Named before edge cases apply: no strategy mutates the id, and a resource without one fails before any write.
+            var outputPath = OutputPath(outFolder, fhirVersion, fileStem, resource, clock);
             var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
-
-            var id = string.IsNullOrEmpty(resource.Id) ? "unknown" : resource.Id;
-            var outputPath = Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{id}{GenerationCliOptions.ClockSuffix(clock)}.json");
 
             await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
@@ -290,6 +289,21 @@ internal static class ResourceCommand
     // The patient `resource Patient` starts from; `resource Observation` takes its subject's id from the same builder.
     private static PatientBuilder StandalonePatient(IFhirSchemaProvider schemaProvider, int seed, TimeProvider clock) =>
         PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock);
+
+    /// <summary>
+    /// The path a generated resource is written to: <c>{fhirVersion}-{fileStem}-{id}{clock suffix}.json</c> under
+    /// <paramref name="outFolder"/>. The id keeps resources of one run apart, so there is no placeholder for a missing one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><paramref name="resource"/> has no id.</exception>
+    internal static string OutputPath(string outFolder, string fhirVersion, string fileStem, ResourceJsonNode resource, TimeProvider clock)
+    {
+        if (string.IsNullOrEmpty(resource.Id))
+        {
+            throw new InvalidOperationException($"The generated {resource.ResourceType} has no id, so it has no output file name.");
+        }
+
+        return Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{resource.Id}{GenerationCliOptions.ClockSuffix(clock)}.json");
+    }
 
     private static MutationManifest? ApplyEdgeCases(IFhirSchemaProvider schemaProvider, ResourceJsonNode resource, bool enabled, string[] selectors, int seed, bool includeInvalid)
     {
