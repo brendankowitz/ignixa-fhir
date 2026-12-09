@@ -201,7 +201,7 @@ internal static class ResourceCommand
             }
             else if (resourceType.Equals("Patient", StringComparison.OrdinalIgnoreCase))
             {
-                var builder = PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock);
+                var builder = StandalonePatient(schemaProvider, seed, clock);
 
                 if (!string.IsNullOrEmpty(firstname))
                     builder.WithGivenName(firstname);
@@ -232,13 +232,15 @@ internal static class ResourceCommand
                     return;
                 }
 
-                // The builder runs each state under its own keyed scope, so every state draws its own Observation id
-                // rather than all states sharing the first id of the run. Resolved references keep the subject as
-                // Patient/{id} in a standalone file.
+                // The subject is the patient `resource Patient --seed N` writes: the same standalone builder and seed give
+                // the same id, which the scenario's patient state keeps because its factory sets it. The builder runs each
+                // state under its own keyed scope, so every state draws its own Observation id rather than all states
+                // sharing the first id of the run. Resolved references keep the subject as Patient/{id} in a standalone file.
+                string patientId = StandalonePatient(schemaProvider, seed, clock).Build().Id;
                 var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
                     .WithResolvedReferences()
                     .WithTheme(theme)
-                    .WithPatient(static _ => { })
+                    .AddState(new PatientBuilderState(static builder => builder, sp => StandalonePatient(sp, seed, clock).WithId(patientId)))
                     .AddState(observationState)
                     .Build();
 
@@ -284,6 +286,10 @@ internal static class ResourceCommand
                 RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
         }
     }
+
+    // The patient `resource Patient` starts from; `resource Observation` takes its subject's id from the same builder.
+    private static PatientBuilder StandalonePatient(IFhirSchemaProvider schemaProvider, int seed, TimeProvider clock) =>
+        PatientBuilderFactory.Create(schemaProvider, seed).WithClock(clock);
 
     private static MutationManifest? ApplyEdgeCases(IFhirSchemaProvider schemaProvider, ResourceJsonNode resource, bool enabled, string[] selectors, int seed, bool includeInvalid)
     {

@@ -125,18 +125,23 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
-    public async Task GivenSameSeedAndDifferentObservationStates_WhenRunningResource_ThenObservationIdsDiffer()
+    public async Task GivenSameSeed_WhenRunningPatientAndObservations_ThenEachObservationSubjectIsThatPatientAndIdsDiffer()
     {
         // Act
-        var heartRate = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "HeartRate", "--seed", "0");
-        var bodyHeight = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "BodyHeight", "--seed", "0");
+        var patient = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--seed", "7");
+        var heartRate = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "HeartRate", "--seed", "7");
+        var bodyHeight = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Observation", "BodyHeight", "--seed", "7");
 
         // Assert
+        AssertSucceeded(patient);
         AssertSucceeded(heartRate);
         AssertSucceeded(bodyHeight);
-        var heartRateId = ParseJson(heartRate.Files.Values.Single())["id"]!.GetValue<string>();
-        var bodyHeightId = ParseJson(bodyHeight.Files.Values.Single())["id"]!.GetValue<string>();
-        heartRateId.ShouldNotBe(bodyHeightId);
+        string patientId = ParseJson(patient.Files.Values.Single())["id"]!.GetValue<string>();
+        JsonNode heartRateObservation = ParseJson(heartRate.Files.Values.Single());
+        JsonNode bodyHeightObservation = ParseJson(bodyHeight.Files.Values.Single());
+        heartRateObservation["subject"]!["reference"]!.GetValue<string>().ShouldBe($"Patient/{patientId}");
+        bodyHeightObservation["subject"]!["reference"]!.GetValue<string>().ShouldBe($"Patient/{patientId}");
+        heartRateObservation["id"]!.GetValue<string>().ShouldNotBe(bodyHeightObservation["id"]!.GetValue<string>());
     }
 
     [Fact]
