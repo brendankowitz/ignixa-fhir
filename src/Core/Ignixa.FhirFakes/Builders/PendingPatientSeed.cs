@@ -10,9 +10,14 @@ namespace Ignixa.FhirFakes.Builders;
 /// seeded generation (for example by <see cref="Scenarios.States.PatientBuilderState"/>) is reproducible from creation,
 /// including demographics the factory samples before the caller could seed it. Outside a scope, builders stay unseeded.
 /// </summary>
+/// <remarks>
+/// The async-local value is a revocable holder rather than the seed source itself: work queued inside a scope captures
+/// the execution context, so disposing the scope revokes the holder for those captured copies too, and they no longer
+/// draw from the old generation's entropy.
+/// </remarks>
 internal static class PendingPatientSeed
 {
-    private static readonly AsyncLocal<Func<int>?> NextSeed = new();
+    private static readonly AsyncLocal<Source?> Current = new();
 
     /// <summary>
     /// Seeds builders constructed until the returned scope is disposed, each with the next value of
@@ -21,9 +26,10 @@ internal static class PendingPatientSeed
     public static Scope Use(Func<int> nextSeed)
     {
         ArgumentNullException.ThrowIfNull(nextSeed);
-        var previous = NextSeed.Value;
-        NextSeed.Value = nextSeed;
-        return new Scope(previous);
+        var source = new Source(nextSeed);
+        var previous = Current.Value;
+        Current.Value = source;
+        return new Scope(source, previous);
     }
 
     /// <summary>
@@ -31,10 +37,9 @@ internal static class PendingPatientSeed
     /// </summary>
     public static bool TryTake(out int seed)
     {
-        if (NextSeed.Value is { } nextSeed)
+        if (Current.Value is { } source)
         {
-            seed = nextSeed();
-            return true;
+            return source.TryTake(out seed);
         }
 
         seed = 0;
@@ -42,10 +47,47 @@ internal static class PendingPatientSeed
     }
 
     /// <summary>
-    /// Restores the seed source that was in effect before <see cref="Use"/>.
+    /// Revokes the scope's seed source and restores the one that was in effect before <see cref="Use"/>.
     /// </summary>
-    internal readonly struct Scope(Func<int>? previous) : IDisposable
+    internal readonly struct Scope(Source source, Source? previous) : IDisposable
     {
-        public void Dispose() => NextSeed.Value = previous;
+        public void Dispose()
+        {
+            source.Revoke();
+            Current.Value = previous;
+        }
+    }
+
+    /// <summary>
+    /// A seed source that stops supplying seeds once revoked. Taking and revoking are serialized, so no seed is taken
+    /// after <see cref="Revoke"/> returns, even by work running on another thread.
+    /// </summary>
+    internal sealed class Source(Func<int> nextSeed)
+    {
+        private readonly Lock _gate = new();
+        private Func<int>? _nextSeed = nextSeed;
+
+        public bool TryTake(out int seed)
+        {
+            lock (_gate)
+            {
+                if (_nextSeed is { } next)
+                {
+                    seed = next();
+                    return true;
+                }
+            }
+
+            seed = 0;
+            return false;
+        }
+
+        public void Revoke()
+        {
+            lock (_gate)
+            {
+                _nextSeed = null;
+            }
+        }
     }
 }
