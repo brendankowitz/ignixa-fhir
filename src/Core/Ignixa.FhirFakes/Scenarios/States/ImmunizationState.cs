@@ -166,7 +166,7 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
 
         // Set expiration date
         var expDate = ExpirationDate ?? context.CurrentTime.AddYears(2);
-        node["expirationDate"] = expDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        node["expirationDate"] = FhirDates.Date(expDate);
 
         // Set administration site
         var administrationSite = Site ?? GenerateSite(bogus);

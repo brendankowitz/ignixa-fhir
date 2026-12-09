@@ -154,6 +154,51 @@ public class USCorePatientProfileElementsTests
         patient["maritalStatus"].ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData("9999")]
+    [InlineData("9999-12")]
+    [InlineData("9999-12-31")]
+    [InlineData("2030-06-15")]
+    public void GivenBirthDateAfterToday_WhenElementsApplied_ThenNotAdultAndNoThrow(string birthDate)
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "male", ["birthDate"] = birthDate };
+
+        // Act
+        USCorePatientProfile.Instance.ApplyElements(patient, Context());
+
+        // Assert
+        patient["maritalStatus"].ShouldBeNull();
+        patient["communication"].ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void GivenFarFutureClockAndBirthNearCalendarEnd_WhenElementsApplied_ThenNotAdultAndNoThrow()
+    {
+        // Arrange: the birth is before today, but its 18th birthday lies past 9999-12-31
+        var patient = new JsonObject { ["gender"] = "male", ["birthDate"] = "9990-01-01" };
+        var context = new PatientProfileContext(new Dictionary<string, object>(), new Bogus.Randomizer(1), new DateTimeOffset(9999, 6, 1, 0, 0, 0, TimeSpan.Zero));
+
+        // Act
+        USCorePatientProfile.Instance.ApplyElements(patient, context);
+
+        // Assert
+        patient["maritalStatus"].ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenPatientWithoutBirthDate_WhenElementsApplied_ThenTreatedAsNotAdult()
+    {
+        // Arrange
+        var patient = new JsonObject { ["gender"] = "female" };
+
+        // Act
+        USCorePatientProfile.Instance.ApplyElements(patient, Context());
+
+        // Assert
+        patient["maritalStatus"].ShouldBeNull();
+    }
+
     private static PatientProfileContext Context() =>
         new(new Dictionary<string, object>(), new Bogus.Randomizer(1), new DateTimeOffset(2025, 1, 1, 0, 0, 0, TimeSpan.Zero));
 

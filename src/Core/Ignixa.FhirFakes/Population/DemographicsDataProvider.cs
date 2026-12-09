@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Builders.Profiles;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Population;
 
@@ -564,17 +565,18 @@ public class DemographicsDataProvider
         return profile.SampleProfileAttributes(city, randomizer);
     }
 
-    private static string SampleFromDistribution(Dictionary<string, double> distribution, Bogus.Randomizer randomizer)
+    /// <summary>
+    /// Picks a key of <paramref name="distribution"/> with probability proportional to its weight, from one uniform
+    /// draw of <paramref name="randomizer"/>; weights need not sum to 1. Shared by the city samplers of every profile.
+    /// </summary>
+    /// <exception cref="ArgumentException">A weight is negative or not finite, or the weights do not sum to a positive value.</exception>
+    internal static string SampleFromDistribution(IReadOnlyDictionary<string, double> distribution, Bogus.Randomizer randomizer)
     {
-        var random = randomizer.Double();
-        var cumulative = 0.0;
+        ArgumentNullException.ThrowIfNull(distribution);
+        ArgumentNullException.ThrowIfNull(randomizer);
 
-        foreach (var (key, prob) in distribution)
-        {
-            cumulative += prob;
-            if (random < cumulative) return key;
-        }
-
-        return distribution.Keys.Last();
+        // Built per call: distributions are caller-owned mutable dictionaries, so a cached table could go stale.
+        var choice = new WeightedChoice<string>([.. distribution.Select(entry => (entry.Key, entry.Value))]);
+        return choice.Pick(randomizer.Double());
     }
 }

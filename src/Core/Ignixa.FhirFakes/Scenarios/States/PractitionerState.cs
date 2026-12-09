@@ -313,10 +313,7 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
             }
 
             // Add period
-            specialtyQual["period"] = new JsonObject
-            {
-                ["start"] = context.Now.AddYears(-10).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-            };
+            specialtyQual["period"] = FhirDates.Period(context.Now.AddYears(-10), null);
 
             // Add issuer
             specialtyQual["issuer"] = new JsonObject

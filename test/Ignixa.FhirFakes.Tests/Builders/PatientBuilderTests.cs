@@ -1038,7 +1038,7 @@ public class PatientBuilderTests
     }
 
     [Fact]
-    public void GivenDistributionNotSummingToOne_WhenSamplingProfileAttributes_ThenFallsBackToFirstKey()
+    public void GivenDistributionNotSummingToOne_WhenSamplingProfileAttributes_ThenWeightsAreNormalized()
     {
         // Arrange
         var cityWithBadDistribution = new CityDemographics(
@@ -1058,16 +1058,15 @@ public class PatientBuilderTests
                     [UKCorePatientProfile.EthnicCategory.Pakistani] = 0.05
                 }
             });
-        // Seed 0 draws randomizer.Double() ~= 0.726, well past the 0.1 cumulative sum of the
-        // distribution, so this only passes via the distribution.Keys.First() fallback - a proper
-        // weighted sample over {0.05, 0.05} would never pick Indian for a draw >= 0.1.
+        // Seed 0 draws randomizer.Double() ~= 0.726. The weights {0.05, 0.05} are normalized to {0.5, 0.5}, so the draw
+        // falls in the second half and picks Pakistani rather than falling past the 0.1 total.
         var randomizer = new Bogus.Randomizer(0);
 
         // Act
         var attributes = UKCorePatientProfile.Instance.SampleProfileAttributes(cityWithBadDistribution, randomizer);
 
         // Assert
-        attributes[UKCorePatientProfile.EthnicCategoryAttribute].ShouldBe(UKCorePatientProfile.EthnicCategory.Indian);
+        attributes[UKCorePatientProfile.EthnicCategoryAttribute].ShouldBe(UKCorePatientProfile.EthnicCategory.Pakistani);
     }
 
     [Fact]

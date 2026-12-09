@@ -58,6 +58,29 @@ public class AgeHelperTests
         AgeHelper.AgeFromBirthYear(year).ShouldBe(AgeHelper.AgeFromBirthYear(year, referenceDate));
     }
 
+    [Theory]
+    [InlineData(2001, 2, 27, 0)]
+    [InlineData(2001, 2, 28, 1)]
+    [InlineData(2004, 2, 28, 3)]
+    [InlineData(2004, 2, 29, 4)]
+    public void GivenLeapDayBirth_WhenComputingAgeAsOf_ThenBirthdayFallsOnFebruary28InCommonYears(int year, int month, int day, int expected) =>
+        AgeHelper.AgeAsOf(new DateTime(2000, 2, 29), new DateTime(year, month, day)).ShouldBe(expected);
+
+    [Theory]
+    [InlineData(2025, 6, 30)]
+    [InlineData(2025, 7, 1)]
+    [InlineData(2024, 1, 1)]
+    [InlineData(2024, 12, 31)]
+    public void GivenAgeAndDate_WhenSolvingMidYearBirthYear_ThenTheYearGivesThatAge(int year, int month, int day)
+    {
+        var asOf = new DateTime(year, month, day);
+
+        foreach (var age in new[] { 0, 1, 17, 18, 64, 90 })
+        {
+            AgeHelper.AgeFromBirthYear(AgeHelper.BirthYearFromAge(age, asOf), asOf).ShouldBe(age);
+        }
+    }
+
     private static int AgeAsOf(DateTime birthDate, DateTime asOf)
     {
         var age = asOf.Year - birthDate.Year;

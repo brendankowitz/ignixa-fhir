@@ -175,4 +175,20 @@ public class DemographicsDataProviderTests
         // Assert
         distribution.Values.Sum().ShouldBe(1.0, 0.001);
     }
+
+    [Fact]
+    public void GivenWeightsNotSummingToOne_WhenSamplingFromDistribution_ThenKeysArePickedInProportion()
+    {
+        // Arrange: equal weights summing to 4 must still split the draws, not always pick the first key
+        var distribution = new Dictionary<string, double> { ["a"] = 2.0, ["b"] = 2.0 };
+
+        // Act
+        var picks = Enumerable.Range(0, 200)
+            .Select(seed => DemographicsDataProvider.SampleFromDistribution(distribution, new Bogus.Randomizer(seed)))
+            .ToList();
+
+        // Assert
+        picks.Count(pick => pick == "a").ShouldBeInRange(60, 140);
+        picks.Count(pick => pick == "b").ShouldBeInRange(60, 140);
+    }
 }

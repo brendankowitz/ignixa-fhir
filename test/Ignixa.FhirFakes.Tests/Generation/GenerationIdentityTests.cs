@@ -130,6 +130,36 @@ public class GenerationIdentityTests
         builder.Age.ShouldBe(30);
     }
 
+    [Theory]
+    [InlineData(3, 29)]
+    [InlineData(12, 30)]
+    public void GivenBirthYearThenClock_WhenReadingAge_ThenAgeFollowsTheClockFromJulyFirst(int clockMonth, int expectedAge)
+    {
+        // Arrange
+        var builder = PatientBuilderFactory.Create(Schema, 1).WithBirthYear(2000);
+
+        // Act
+        builder.WithClock(Ignixa.FhirFakes.Generation.FakeClock.At(new DateTimeOffset(2030, clockMonth, 1, 0, 0, 0, TimeSpan.Zero)));
+
+        // Assert
+        builder.Age.ShouldBe(expectedAge);
+    }
+
+    [Theory]
+    [InlineData(4, 30, 29)]
+    [InlineData(5, 1, 30)]
+    public void GivenBirthMonthThenClock_WhenReadingAge_ThenBirthdayCountsFromTheFirstOfTheMonth(int clockMonth, int clockDay, int expectedAge)
+    {
+        // Arrange
+        var builder = PatientBuilderFactory.Create(Schema, 1).WithBirthDate(2000, 5);
+
+        // Act
+        builder.WithClock(Ignixa.FhirFakes.Generation.FakeClock.At(new DateTimeOffset(2030, clockMonth, clockDay, 0, 0, 0, TimeSpan.Zero)));
+
+        // Assert
+        builder.Age.ShouldBe(expectedAge);
+    }
+
     [Fact]
     public void GivenFlatSegmentContainingSlash_WhenDerivingIds_ThenItDoesNotAliasTheNestedScope()
     {

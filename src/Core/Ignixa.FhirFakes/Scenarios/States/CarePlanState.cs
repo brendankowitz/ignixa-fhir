@@ -3,7 +3,6 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -192,15 +191,8 @@ public sealed class CarePlanState : ScenarioState
 
         // Set period
         var periodStart = PeriodStart ?? context.CurrentTime;
-        node["period"] = new JsonObject
-        {
-            ["start"] = periodStart.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-        };
         var periodEnd = PeriodEnd ?? (PeriodEndMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
-        if (periodEnd.HasValue)
-        {
-            node["period"]!.AsObject()["end"] = periodEnd.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        }
+        node["period"] = FhirDates.Period(periodStart, periodEnd);
 
         // Set created date
         node["created"] = context.CurrentTime.ToString("o");
@@ -292,16 +284,7 @@ public sealed class CarePlanState : ScenarioState
                 // Add scheduled timing if provided
                 if (activity.ScheduledStart.HasValue || activity.ScheduledEnd.HasValue)
                 {
-                    var scheduledPeriod = new JsonObject();
-                    if (activity.ScheduledStart.HasValue)
-                    {
-                        scheduledPeriod["start"] = activity.ScheduledStart.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                    }
-                    if (activity.ScheduledEnd.HasValue)
-                    {
-                        scheduledPeriod["end"] = activity.ScheduledEnd.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-                    }
-                    activityNode["detail"]!.AsObject()["scheduledPeriod"] = scheduledPeriod;
+                    activityNode["detail"]!.AsObject()["scheduledPeriod"] = FhirDates.Period(activity.ScheduledStart, activity.ScheduledEnd);
                 }
 
                 activityArray.Add(activityNode);

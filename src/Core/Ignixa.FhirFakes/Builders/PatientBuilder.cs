@@ -54,7 +54,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
 
     // Demographic configuration
     private int? _age;
-    private bool _ageFromBirthDate; // WithBirthDate set the age, so it follows the builder's clock when read
+    private bool _ageFromBirthDate; // WithBirthDate or WithBirthYear set the age, so it follows the builder's clock when read
     private int? _birthYear;
     private int? _birthMonth;
     private int? _birthDay;
@@ -106,8 +106,8 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     // These enable PopulationGenerator and other consumers to access sampled demographics
 
     /// <summary>
-    /// Gets the configured or sampled age, if set. An age set by a <c>WithBirthDate</c> overload is computed from the
-    /// builder's clock when read.
+    /// Gets the configured or sampled age, if set. An age set by <c>WithBirthDate</c> or <see cref="WithBirthYear"/> is
+    /// computed from the builder's clock when read (a birth year alone assumes a July 1 birthday).
     /// </summary>
     public int? Age => _ageFromBirthDate ? AgeFromBirthDate() : _age;
 
@@ -260,6 +260,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         _birthMonth = null;
         _birthDay = null;
         _birthDateString = null;
+        _ageFromBirthDate = true;
         return this;
     }
 
@@ -834,7 +835,7 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
             ["id"] = Id ?? (IsSeeded ? _faker.Random.Guid().ToString() : UnseededEntropy.NewId()),
             ["meta"] = BuildMeta(),
             ["gender"] = _gender ?? PatientBuilderConstants.Gender.Unknown,
-            ["birthDate"] = _birthDateString ?? CalculateBirthDate().ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+            ["birthDate"] = _birthDateString ?? FhirDates.Date(CalculateBirthDate()),
             ["name"] = BuildName(),
             ["active"] = _active
         };
@@ -1142,50 +1143,14 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
         }
     }
 
+    // The age as of the builder's clock at the birth date's precision: a year alone assumes a July 1 birthday, and a year
+    // and month count the birthday from the first of that month.
     private int AgeFromBirthDate() => (_birthMonth, _birthDay) switch
     {
-        (null, _) => CalculateAge(_birthYear!.Value),
-        ({ } month, null) => CalculateAge(_birthYear!.Value, month),
-        ({ } month, { } day) => CalculateAge(_birthYear!.Value, month, day),
+        (null, _) => AgeHelper.AgeFromBirthYear(_birthYear!.Value, Today),
+        ({ } month, null) => AgeHelper.AgeAsOf(new DateTime(_birthYear!.Value, month, 1), Today),
+        ({ } month, { } day) => AgeHelper.AgeAsOf(new DateTime(_birthYear!.Value, month, day), Today),
     };
-
-    /// <summary>
-    /// Calculates approximate age from year only.
-    /// Assumes mid-year birthday (July 1) to reduce off-by-one errors.
-    /// </summary>
-    private int CalculateAge(int year)
-    {
-        return AgeHelper.AgeFromBirthYear(year, Today);
-    }
-
-    /// <summary>
-    /// Calculates approximate age from year and month.
-    /// </summary>
-    private int CalculateAge(int year, int month)
-    {
-        var today = Today;
-        var age = today.Year - year;
-        if (today.Month < month)
-        {
-            age--;
-        }
-        return age;
-    }
-
-    /// <summary>
-    /// Calculates exact age from full birth date.
-    /// </summary>
-    private int CalculateAge(int year, int month, int day)
-    {
-        var today = Today;
-        var birthDate = new DateTime(year, month, day);
-        var age = today.Year - birthDate.Year;
-        if (today < birthDate.AddYears(age))
-        {
-            age--;
-        }
-        return age;
-    }
 
     // === Identifier Support ===
 

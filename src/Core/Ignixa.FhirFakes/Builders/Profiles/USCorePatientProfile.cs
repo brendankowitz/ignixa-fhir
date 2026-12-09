@@ -159,7 +159,8 @@ public sealed class USCorePatientProfile : IPatientProfile
     }
 
     /// <summary>
-    /// The OMB race category a race attribute value maps to, or null when it maps to none (Hispanic is an ethnicity,
+    /// The OMB race category a race attribute value maps to: a <see cref="Race"/> alias (such as "Black") or a category's
+    /// official display (such as "Black or African American"). Null when it maps to none (Hispanic is an ethnicity,
     /// and Arab and Other have no single OMB race category), in which case only the text is recorded.
     /// </summary>
     internal static FhirCode? OmbRaceCategory(string race) => race switch
@@ -170,16 +171,18 @@ public sealed class USCorePatientProfile : IPatientProfile
             or Race.AsianKorean or Race.AsianJapanese => UsCoreDemographics.Asian,
         Race.NativeAmerican => UsCoreDemographics.AmericanIndianOrAlaskaNative,
         Race.PacificIslander => UsCoreDemographics.NativeHawaiianOrOtherPacificIslander,
-        _ => null,
+        _ => ByDisplay(UsCoreDemographics.OmbRaceCategories, race),
     };
 
-    /// <summary>The OMB ethnicity category an ethnicity attribute value maps to, or null when it maps to none.</summary>
-    internal static FhirCode? OmbEthnicityCategory(string ethnicity) => ethnicity switch
-    {
-        Ethnicity.HispanicOrLatino => UsCoreDemographics.HispanicOrLatino,
-        Ethnicity.NotHispanicOrLatino => UsCoreDemographics.NotHispanicOrLatino,
-        _ => null,
-    };
+    /// <summary>
+    /// The OMB ethnicity category whose official display is <paramref name="ethnicity"/> (the <see cref="Ethnicity"/>
+    /// values), or null when it maps to none.
+    /// </summary>
+    internal static FhirCode? OmbEthnicityCategory(string ethnicity) =>
+        ByDisplay(UsCoreDemographics.OmbEthnicityCategories, ethnicity);
+
+    private static FhirCode? ByDisplay(IReadOnlyList<FhirCode> categories, string display) =>
+        categories.FirstOrDefault(category => string.Equals(category.Display, display, StringComparison.Ordinal));
 
     // A US Core race or ethnicity extension: an ombCategory coding when there is one, then the required text.
     private static JsonObject BuildOmbExtension(string url, FhirCode? category, string text)
@@ -215,8 +218,12 @@ public sealed class USCorePatientProfile : IPatientProfile
     /// <summary>
     /// Adds the US Core birth sex extension (matching administrative gender), and draws a marital status for adults and a
     /// preferred communication language from the cited <see cref="UsCoreDemographics"/> weights. Elements the patient
-    /// already has are kept. Draws: one uniform each, from the builder's randomizer.
+    /// already has are kept. Draws: one uniform per element it adds (none when already present), from the builder's
+    /// randomizer. A patient without a birthDate is treated as not adult.
     /// </summary>
+    /// <exception cref="ArgumentException">
+    /// Patient.birthDate is not a FHIR date string, or Patient.extension is not an array of JSON objects.
+    /// </exception>
     public void ApplyElements(JsonObject patient, PatientProfileContext context)
     {
         ArgumentNullException.ThrowIfNull(patient);
@@ -253,14 +260,14 @@ public sealed class USCorePatientProfile : IPatientProfile
 
         if (patient["maritalStatus"] is null && isAdult)
         {
-            patient["maritalStatus"] = CodeableConcept(MaritalStatuses.Pick(context.Randomizer.Double()));
+            patient["maritalStatus"] = FhirJson.CodeableConcept(MaritalStatuses.Pick(context.Randomizer.Double()));
         }
 
         if (patient["communication"] is null)
         {
             patient["communication"] = new JsonArray
             {
-                new JsonObject { ["language"] = CodeableConcept(Languages.Pick(context.Randomizer.Double())) },
+                new JsonObject { ["language"] = FhirJson.CodeableConcept(Languages.Pick(context.Randomizer.Double())) },
             };
         }
     }
@@ -278,32 +285,28 @@ public sealed class USCorePatientProfile : IPatientProfile
             throw new ArgumentException("Patient.birthDate must be a JSON string.", nameof(patient));
         }
 
+        // The last day of the year or month is computed directly, so the latest birth date never steps past 9999-12-31.
         DateOnly latestBirth = birthDate.Length switch
         {
             4 when DateOnly.TryParseExact(birthDate, "yyyy", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly year)
-                => year.AddYears(1).AddDays(-1),
+                => new DateOnly(year.Year, 12, 31),
             7 when DateOnly.TryParseExact(birthDate, "yyyy-MM", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly month)
-                => month.AddMonths(1).AddDays(-1),
+                => new DateOnly(month.Year, month.Month, DateTime.DaysInMonth(month.Year, month.Month)),
             10 when DateOnly.TryParseExact(birthDate, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day)
                 => day,
             _ => throw new ArgumentException($"Patient.birthDate '{birthDate}' is not a FHIR date.", nameof(patient)),
         };
 
-        return latestBirth.AddYears(AdultAge) <= DateOnly.FromDateTime(now.UtcDateTime);
-    }
-
-    private static JsonObject CodeableConcept(FhirCode code) => new()
-    {
-        ["coding"] = new JsonArray
+        // A birth after today, or one whose 18th birthday lies past the calendar's end, is not adult; checking first
+        // also keeps AddYears in range.
+        DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
+        if (latestBirth > today || latestBirth.Year > DateOnly.MaxValue.Year - AdultAge)
         {
-            new JsonObject
-            {
-                ["system"] = code.System,
-                ["code"] = code.Code,
-                ["display"] = code.Display,
-            },
-        },
-    };
+            return false;
+        }
+
+        return latestBirth.AddYears(AdultAge) <= today;
+    }
 
     /// <inheritdoc />
     public IEnumerable<JsonObject>? BuildIdentifiers(IReadOnlyDictionary<string, object> attributes, Bogus.Randomizer randomizer)
@@ -342,8 +345,8 @@ public sealed class USCorePatientProfile : IPatientProfile
     /// <returns>Ethnicity value (e.g., "White", "Black", "Hispanic", "Asian")</returns>
     /// <remarks>
     /// Uses weighted random sampling based on the city's ethnicity distribution from Attributes.
-    /// If no distribution is provided, returns a default US ethnicity ("White").
-    /// If the distribution probabilities don't sum to 1.0, falls back to the first key.
+    /// If no distribution is provided, returns a default US ethnicity ("White"). Weights are normalized, so they need
+    /// not sum to 1.0.
     /// </remarks>
     private static string SampleEthnicity(CityDemographics city, Bogus.Randomizer randomizer)
     {
@@ -352,20 +355,7 @@ public sealed class USCorePatientProfile : IPatientProfile
             && data is Dictionary<string, double> distribution
             && distribution.Count > 0)
         {
-            var random = randomizer.Double();
-            var cumulative = 0.0;
-
-            foreach (var (ethnicity, probability) in distribution)
-            {
-                cumulative += probability;
-                if (random < cumulative)
-                {
-                    return ethnicity;
-                }
-            }
-
-            // Fallback if distribution doesn't sum to 1.0
-            return distribution.Keys.First();
+            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer);
         }
 
         // Fallback to default US ethnicity if no distribution provided

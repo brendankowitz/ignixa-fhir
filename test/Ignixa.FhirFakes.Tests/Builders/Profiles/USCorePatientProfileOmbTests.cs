@@ -48,6 +48,28 @@ public class USCorePatientProfileOmbTests
         parts[0]!["url"]!.GetValue<string>().ShouldBe("text");
     }
 
+    [Theory]
+    [InlineData("White", "2106-3")]
+    [InlineData("Black or African American", "2054-5")]
+    [InlineData("Asian", "2028-9")]
+    [InlineData("American Indian or Alaska Native", "1002-5")]
+    [InlineData("Native Hawaiian or Other Pacific Islander", "2076-8")]
+    public void GivenOfficialOmbRaceDisplay_WhenExtensionsBuilt_ThenOmbCategoryCodingRecorded(string race, string expectedCode)
+    {
+        // Act
+        JsonObject extension = Extension(UsCoreUrls.RaceExtension, new() { [USCorePatientProfile.UsCoreRaceAttribute] = race });
+
+        // Assert
+        JsonArray parts = extension["extension"]!.AsArray();
+        parts[0]!["url"]!.GetValue<string>().ShouldBe("ombCategory");
+        parts[0]!["valueCoding"]!["code"]!.GetValue<string>().ShouldBe(expectedCode);
+        parts[1]!["valueString"]!.GetValue<string>().ShouldBe(race);
+    }
+
+    [Fact]
+    public void GivenOfficialDisplayConstant_WhenMappingRace_ThenMapsToItsCategory() =>
+        USCorePatientProfile.OmbRaceCategory(UsCoreDemographics.BlackOrAfricanAmerican.Display).ShouldBe(UsCoreDemographics.BlackOrAfricanAmerican);
+
     [Fact]
     public void GivenHispanicOrigin_WhenExtensionsBuilt_ThenEthnicityOmbCategory()
     {

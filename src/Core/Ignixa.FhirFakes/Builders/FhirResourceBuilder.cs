@@ -308,31 +308,8 @@ public abstract class FhirResourceBuilder<TBuilder>
         string code,
         string system,
         string? display = null,
-        string? text = null)
-    {
-        var coding = new JsonObject
-        {
-            ["system"] = system,
-            ["code"] = code
-        };
-
-        if (display is not null)
-        {
-            coding["display"] = display;
-        }
-
-        var concept = new JsonObject
-        {
-            ["coding"] = new JsonArray { coding }
-        };
-
-        if (text is not null)
-        {
-            concept["text"] = text;
-        }
-
-        return concept;
-    }
+        string? text = null) =>
+        FhirJson.CodeableConcept(system, code, display, text);
 
     /// <summary>
     /// Builds the FHIR resource as a ResourceJsonNode.

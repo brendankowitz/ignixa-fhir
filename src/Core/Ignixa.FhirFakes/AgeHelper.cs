@@ -31,14 +31,7 @@ internal static class AgeHelper
     internal static int BirthYearFromAge(int age, DateTime asOf)
     {
         var tentativeBirthYear = asOf.Year - age;
-        var tentativeBirthDate = new DateTime(tentativeBirthYear, MidYearMonth, MidYearDay);
-        var actualAge = asOf.Year - tentativeBirthDate.Year;
-        if (asOf < tentativeBirthDate.AddYears(actualAge))
-        {
-            actualAge--;
-        }
-
-        return tentativeBirthYear - (age - actualAge);
+        return AgeFromBirthYear(tentativeBirthYear, asOf) == age ? tentativeBirthYear : tentativeBirthYear - 1;
     }
 
     /// <summary>
@@ -68,11 +61,16 @@ internal static class AgeHelper
     /// Calculates approximate age from a birth year as of <paramref name="asOf"/>, assuming a mid-year birthday
     /// (July 1). Uses calendar-correct <see cref="DateTime.AddYears"/> arithmetic to avoid off-by-one errors.
     /// </summary>
-    internal static int AgeFromBirthYear(int year, DateTime asOf)
+    internal static int AgeFromBirthYear(int year, DateTime asOf) => AgeAsOf(new DateTime(year, MidYearMonth, MidYearDay), asOf);
+
+    /// <summary>
+    /// Completed years from <paramref name="birthDate"/> to <paramref name="asOf"/>, using calendar-correct
+    /// <see cref="DateTime.AddYears"/> arithmetic (a 29 February birthday falls on 28 February in common years).
+    /// </summary>
+    internal static int AgeAsOf(DateTime birthDate, DateTime asOf)
     {
-        var assumedBirthDate = new DateTime(year, MidYearMonth, MidYearDay);
-        var age = asOf.Year - assumedBirthDate.Year;
-        if (asOf < assumedBirthDate.AddYears(age))
+        var age = asOf.Year - birthDate.Year;
+        if (asOf < birthDate.AddYears(age))
         {
             age--;
         }

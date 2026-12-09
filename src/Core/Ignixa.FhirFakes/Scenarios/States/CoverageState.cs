@@ -4,7 +4,6 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics.CodeAnalysis;
-using System.Globalization;
 using System.Text.Json.Nodes;
 using Bogus;
 using Ignixa.FhirFakes.Scenarios;
@@ -179,16 +178,7 @@ public sealed class CoverageState : ScenarioState
         };
 
         // Set period (start/end dates)
-        var startDate = StartDate ?? context.BirthDate;
-        var periodNode = new JsonObject
-        {
-            ["start"] = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-        };
-        if (EndDate.HasValue)
-        {
-            periodNode["end"] = EndDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-        }
-        node["period"] = periodNode;
+        node["period"] = FhirDates.Period(StartDate ?? context.BirthDate, EndDate);
 
         // Set payor (Organization reference)
         if (Payor is not null)
