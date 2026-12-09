@@ -140,8 +140,19 @@ public sealed class ScenarioBuilder
     /// </summary>
     /// <param name="theme">The theme; <see langword="null"/> picks one per resource.</param>
     /// <returns>This builder for fluent chaining.</returns>
+    /// <remarks>
+    /// The theme applies to scenarios this builder builds. It does not apply to a builder configured as a
+    /// <see cref="CallSubScenarioState"/> sub-scenario: only that builder's states run, under the parent scenario's
+    /// faker and theme.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="theme"/> is not a defined <see cref="ClinicalDomain"/>.</exception>
     public ScenarioBuilder WithTheme(ClinicalDomain? theme)
     {
+        if (theme is { } domain && !Enum.IsDefined(domain))
+        {
+            throw new ArgumentOutOfRangeException(nameof(theme), domain, "The theme must be a defined ClinicalDomain or null.");
+        }
+
         _faker.Theme = theme;
         return this;
     }
