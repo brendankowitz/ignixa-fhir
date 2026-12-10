@@ -39,7 +39,7 @@ namespace Ignixa.NarrativeGenerator.Resources {
         public static global::System.Resources.ResourceManager ResourceManager {
             get {
                 if (object.ReferenceEquals(resourceMan, null)) {
-                    global::System.Resources.ResourceManager temp = new global::System.Resources.ResourceManager("Ignixa.NarrativeGenerator.Resources.NarrativeStrings", typeof(NarrativeStrings).Assembly);
+                    global::System.Resources.ResourceManager temp = new global::System.Resources.ResourceManager("Ignixa.NarrativeGenerator.NarrativeStrings", typeof(NarrativeStrings).Assembly);
                     resourceMan = temp;
                 }
                 return resourceMan;
