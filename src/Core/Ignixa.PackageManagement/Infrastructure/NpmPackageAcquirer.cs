@@ -210,12 +210,8 @@ public sealed class NpmPackageAcquirer : IDisposable
         NpmPackageIdentity identity, NpmPackageSourcePolicy policy, NpmPackageIntegrity? integrityPin,
         Action checkBudget, CancellationToken cancellationToken)
     {
-        // Only this locally constructed exact identifier may contain escaped scope/version separators.
-        var metadataUri = new Uri(policy.RegistryBaseUri,
-            $"{Uri.EscapeDataString(identity.Name)}/{Uri.EscapeDataString(identity.Version)}");
-        byte[] metadata = await GetBytesAsync(metadataUri, policy, metadata: true, cancellationToken).ConfigureAwait(false);
-        checkBudget();
-        NpmSelectedVersion selected = NpmSelectedVersion.Parse(metadata, identity, policy, integrityPin);
+        NpmSelectedVersion selected = await GetSelectedVersionAsync(
+            identity, policy, integrityPin, checkBudget, cancellationToken).ConfigureAwait(false);
         checkBudget();
         byte[]? cached = _cache is null ? null :
             await _cache.ReadAsync(policy, identity, selected.Integrity, cancellationToken).ConfigureAwait(false);
@@ -243,6 +239,33 @@ public sealed class NpmPackageAcquirer : IDisposable
         checkBudget();
         cancellationToken.ThrowIfCancellationRequested();
         return new AcquiredNpmPackage(policy.SourceId, identity, selected.Integrity, extraction);
+    }
+
+    private async Task<NpmSelectedVersion> GetSelectedVersionAsync(
+        NpmPackageIdentity identity, NpmPackageSourcePolicy policy, NpmPackageIntegrity? integrityPin,
+        Action checkBudget, CancellationToken cancellationToken)
+    {
+        // Only locally constructed metadata identifiers may contain escaped scope/version separators.
+        string packageName = Uri.EscapeDataString(identity.Name);
+        var metadataUri = new Uri(policy.RegistryBaseUri, $"{packageName}/{Uri.EscapeDataString(identity.Version)}");
+        byte[] metadata;
+        bool packageMetadata = false;
+        try
+        {
+            metadata = await GetBytesAsync(metadataUri, policy, metadata: true, cancellationToken).ConfigureAwait(false);
+        }
+        catch (PackageAcquisitionException exception) when (
+            exception.Error == PackageAcquisitionError.HttpFailure && exception.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Azure Artifacts serves package metadata but does not implement the exact-version shortcut.
+            checkBudget();
+            metadata = await GetBytesAsync(new Uri(policy.RegistryBaseUri, packageName),
+                policy, metadata: true, cancellationToken).ConfigureAwait(false);
+            packageMetadata = true;
+        }
+
+        checkBudget();
+        return NpmSelectedVersion.Parse(metadata, identity, policy, integrityPin, packageMetadata);
     }
 
     private async Task<byte[]> GetBytesAsync(
