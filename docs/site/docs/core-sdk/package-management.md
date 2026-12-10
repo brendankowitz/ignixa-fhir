@@ -122,8 +122,8 @@ public record PackageSearchResult
 
 ## Exact-Version, Verified Acquisition (Opt-in)
 
-Use `NpmPackageAcquirer`, **not** the legacy Simplifier loader, for a standard NPM
-selected-version metadata endpoint. Existing loader, search, permissive extractor
+Use `NpmPackageAcquirer`, **not** the legacy Simplifier loader, for standard NPM
+selected-version or package metadata endpoints. Existing loader, search, permissive extractor
 and cache APIs/callers are unchanged.
 
 ```csharp
@@ -187,6 +187,16 @@ The scoped name remains one identifier under the nonroot registry prefix. Untrus
 artifact/redirect URLs do not inherit that exception. The response must match the exact
 name/version and provide an authorized `dist.tarball`. No dist-tag/latest fallback,
 public registry fallback or transitive dependency installation occurs.
+
+If the exact-version endpoint returns HTTP 404, the acquirer requests `/{package}`
+under the same registry and selects only `versions[exactVersion]`. This supports
+registries such as Azure Artifacts that do not implement `/{package}/{version}`.
+The package name and selected entry's name/version must match the requested identity;
+a missing exact version remains HTTP 404. Duplicate selected-version keys, malformed
+metadata, and invalid or missing integrity are rejected. Both metadata requests share
+the existing byte/depth limits, authentication, redirect rules, and attempt/total
+deadlines. No alternate lookup occurs for HTTP 401/403, other HTTP failures, or
+validation failures in a successful exact-version response.
 
 ### Transport, redirects and authentication
 
