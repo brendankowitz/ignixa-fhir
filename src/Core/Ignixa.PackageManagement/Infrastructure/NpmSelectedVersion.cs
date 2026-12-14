@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Ignixa.PackageManagement.Models;
 
@@ -6,12 +7,27 @@ namespace Ignixa.PackageManagement.Infrastructure;
 internal sealed record NpmSelectedVersion(Uri Tarball, NpmPackageIntegrity Integrity)
 {
     internal static NpmSelectedVersion Parse(
-        byte[] json, NpmPackageIdentity identity, NpmPackageSourcePolicy policy, NpmPackageIntegrity? pin)
+        byte[] json, NpmPackageIdentity identity, NpmPackageSourcePolicy policy, NpmPackageIntegrity? pin,
+        bool packageMetadata = false)
     {
         try
         {
             using JsonDocument document = JsonDocument.Parse(json, new JsonDocumentOptions { MaxDepth = policy.ExtractionLimits.MaxJsonDepth });
             JsonElement root = document.RootElement;
+            if (packageMetadata)
+            {
+                if (RequiredString(root, "name") != identity.Name)
+                {
+                    throw new PackageAcquisitionException(PackageAcquisitionError.MetadataIdentityMismatch);
+                }
+
+                root = Property(Property(root, "versions"), identity.Version);
+                if (root.ValueKind == JsonValueKind.Undefined)
+                {
+                    throw new PackageAcquisitionException(PackageAcquisitionError.HttpFailure, HttpStatusCode.NotFound);
+                }
+            }
+
             if (RequiredString(root, "name") != identity.Name || RequiredString(root, "version") != identity.Version)
             {
                 throw new PackageAcquisitionException(PackageAcquisitionError.MetadataIdentityMismatch);
