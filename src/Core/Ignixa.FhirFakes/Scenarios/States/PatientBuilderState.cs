@@ -29,11 +29,17 @@ public sealed class PatientBuilderState : ScenarioState
     /// <summary>
     /// Creates a new PatientBuilderState with the specified configuration.
     /// </summary>
-    /// <param name="configure">Configuration for the PatientBuilder; it must configure the given builder in place and
-    /// return it.</param>
-    /// <param name="builderFactory">Factory function to create the PatientBuilder instance. Builders it constructs
-    /// without a seed are seeded from the scenario, so they are reproducible; it must construct the builder it returns
-    /// (or return one already seeded with <see cref="PatientBuilder.WithSeed"/>).</param>
+    /// <param name="configure">Configuration for the PatientBuilder. It usually configures the given builder in place and
+    /// returns it, but it may return a replacement builder.</param>
+    /// <param name="builderFactory">Factory function that creates the PatientBuilder instance.</param>
+    /// <remarks>
+    /// Whichever builder either callback returns receives the scenario clock and, unless it already has them, the
+    /// scenario's patient seed and id. Builders constructed inside either callback are seeded at construction, so
+    /// everything they sample is reproducible. A builder constructed elsewhere is seeded only when it is returned, so
+    /// draws it made before then are not reproducible.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="configure"/> or <paramref name="builderFactory"/> is
+    /// <see langword="null"/>.</exception>
     public PatientBuilderState(
         Func<PatientBuilder, PatientBuilder> configure,
         Func<IFhirSchemaProvider, PatientBuilder> builderFactory)
@@ -52,7 +58,7 @@ public sealed class PatientBuilderState : ScenarioState
     /// <remarks>
     /// Builders the factory or the configure function construct are seeded from this state's keyed stream at construction,
     /// so everything they sample is reproducible. A builder constructed elsewhere and returned unseeded is seeded here,
-    /// so only draws it made before it was returned are not reproducible.
+    /// so draws it made before it was returned are not reproducible.
     /// </remarks>
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
@@ -65,19 +71,21 @@ public sealed class PatientBuilderState : ScenarioState
         int? drawnSeed = null;
         int DrawSeed() => drawnSeed ??= context.Entropy.NextSeed("patient");
 
+        // The pending-seed scope spans both callbacks, so a replacement builder the configure function constructs is seeded
+        // at construction, before it samples anything. Every builder constructed in the scope shares the memoized seed.
         PatientBuilder builder;
         using (PendingPatientSeed.Use(DrawSeed))
         {
             builder = _builderFactory(faker.SchemaProvider);
+
+            int seed = DrawSeed();
+            string patientId = context.NewId("Patient");
+            builder = Prepare(builder, seed, patientId, context);
+
+            // A configure function that returns another builder gets the same seed, clock and id.
+            PatientBuilder configured = _configure(builder);
+            builder = ReferenceEquals(configured, builder) ? builder : Prepare(configured, seed, patientId, context);
         }
-
-        int seed = DrawSeed();
-        string patientId = context.NewId("Patient");
-        builder = Prepare(builder, seed, patientId, context);
-
-        // A configure function that returns another builder gets the same seed, clock and id.
-        PatientBuilder configured = _configure(builder);
-        builder = ReferenceEquals(configured, builder) ? builder : Prepare(configured, seed, patientId, context);
 
         // Apply the scenario's tag to the patient if set
         if (faker.Tag != null)

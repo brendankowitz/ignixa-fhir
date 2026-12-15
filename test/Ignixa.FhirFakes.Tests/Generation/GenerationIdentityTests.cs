@@ -285,6 +285,27 @@ public class GenerationIdentityTests
         first.ShouldContain("2031-05-06");
     }
 
+    [Fact]
+    public void GivenConfigureReturnsReplacementThatSamplesDemographics_WhenScenarioBuiltTwice_ThenPatientsAreIdentical()
+    {
+        // Act
+        string first = BuildWithSamplingReplacement();
+        string second = BuildWithSamplingReplacement();
+
+        // Assert
+        second.ShouldBe(first);
+    }
+
+    private static string BuildWithSamplingReplacement()
+    {
+        ScenarioContext context = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(
+                _ => PatientBuilderFactory.Create(Schema).FromSeattle().WithName(),
+                schema => PatientBuilderFactory.Create(schema)))
+            .Build();
+        return context.Patient!.SerializeToString();
+    }
+
     private static string BuildWithFactory(PatientBuilder outside)
     {
         ScenarioContext context = new ScenarioBuilder(Schema, 11)
