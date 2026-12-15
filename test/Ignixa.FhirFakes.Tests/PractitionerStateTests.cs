@@ -209,6 +209,33 @@ public class PractitionerStateTests
     }
 
     [Fact]
+    public void GivenSharedStateInstance_WhenScenariosBuiltConcurrently_ThenEachEqualsItsSerialBaseline()
+    {
+        // Arrange
+        var shared = PractitionerState.FamilyPractitioner();
+        string Build(int seed)
+        {
+            var builder = new ScenarioBuilder(_schemaProvider, seed).WithPatient(age: 40);
+            for (int i = 0; i < 16; i++)
+            {
+                builder.AddState(shared);
+            }
+
+            return string.Join("\n", builder.Build().Practitioners.Select(p => p.MutableNode().ToJsonString()));
+        }
+
+        var seeds = Enumerable.Range(1, 16).ToArray();
+        var expected = seeds.Select(Build).ToArray();
+
+        // Act
+        var actual = new string[seeds.Length];
+        Parallel.For(0, seeds.Length, new ParallelOptions { MaxDegreeOfParallelism = 8 }, i => actual[i] = Build(seeds[i]));
+
+        // Assert
+        actual.ShouldBe(expected);
+    }
+
+    [Fact]
     public void GivenCustomNpi_WhenProvided_ThenUsesCustomNpi()
     {
         // Arrange

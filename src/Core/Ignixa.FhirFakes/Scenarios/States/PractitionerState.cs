@@ -29,8 +29,6 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </remarks>
 public sealed class PractitionerState : ScenarioState, ICodedScenarioState
 {
-    private PractitionerBuilder? _builder;
-
     /// <summary>
     /// Gets the specialty code for the practitioner (from Specialties constants).
     /// Uses SNOMED CT codes for medical specialties.
@@ -102,7 +100,7 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
         var bogus = context.CreateFaker("values");
 
         // Initialize builder
-        _builder = PractitionerBuilder.Create(faker.SchemaProvider)
+        var builder = PractitionerBuilder.Create(faker.SchemaProvider)
             .WithId(context.NewId("Practitioner"))
             .WithClock(context.Clock);
 
@@ -113,23 +111,23 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
         var suffix = Suffix ?? InferSuffix(bogus);
 
         // Delegate basic building to PractitionerBuilder
-        _builder.WithName(givenName, familyName);
+        builder.WithName(givenName, familyName);
 
         // Generate or use provided NPI
         var npi = NpiNumber ?? NpiGenerator.Generate(IsOrganization, bogus.Random);
-        _builder.WithNpi(npi);
+        builder.WithNpi(npi);
 
         // Add specialty as qualification
-        _builder.WithSpecialty(Specialty.Code, Specialty.System, Specialty.Display);
+        builder.WithSpecialty(Specialty.Code, Specialty.System, Specialty.Display);
 
         // Apply scenario tag if present
         if (faker.Tag is not null)
         {
-            _builder.WithTag(faker.Tag);
+            builder.WithTag(faker.Tag);
         }
 
         // Build the base resource from builder
-        var practitioner = _builder.Build();
+        var practitioner = builder.Build();
         var node = practitioner.MutableNode;
 
         // Add scenario-specific fields not supported by builder
@@ -175,7 +173,7 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
             new JsonObject
             {
                 ["system"] = "email",
-                ["value"] = $"{givenName.ToLower(System.Globalization.CultureInfo.InvariantCulture)}.{familyName.ToLower(System.Globalization.CultureInfo.InvariantCulture)}@hospital.example.org",
+                ["value"] = $"{givenName.ToLower(CultureInfo.InvariantCulture)}.{familyName.ToLower(CultureInfo.InvariantCulture)}@hospital.example.org",
                 ["use"] = "work"
             }
         };
