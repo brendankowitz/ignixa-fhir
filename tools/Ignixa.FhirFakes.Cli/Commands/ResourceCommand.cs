@@ -92,11 +92,25 @@ internal static class ResourceCommand
                 return;
             }
 
+            // Resolved before anything is generated, so a mistyped selector cannot replace a seeded run's output.
+            IReadOnlyList<IEdgeCaseStrategy>? edgeCaseStrategies = null;
+            if (edgeCasesEnabled)
+            {
+                edgeCaseStrategies = EdgeCaseCatalog.CreateDefault().Resolve(selectors, out var unmatched);
+                if (unmatched.Count > 0)
+                {
+                    foreach (var selector in unmatched)
+                        await Console.Error.WriteLineAsync($"✗ Unknown --edge-cases selector: '{selector}'");
+                    Environment.ExitCode = 2;
+                    return;
+                }
+            }
+
             if (edgeCasesEnabled && explicitSeed is null)
                 Console.WriteLine($"Seed: {seed}  (pass --seed {seed} to replay)");
 
             await HandleResourceCommand(schemaProvider, fhirVersion, resourceType, stateName, outFolder,
-                firstname, surname, from, validate, edgeCasesEnabled, selectors, seed, replaceExisting: explicitSeed is not null, includeInvalid, density, theme, clock, verbose, cancellationToken);
+                firstname, surname, from, validate, edgeCaseStrategies, seed, replaceExisting: explicitSeed is not null, includeInvalid, density, theme, clock, verbose, cancellationToken);
         });
 
         return resourceCommand;
@@ -174,8 +188,7 @@ internal static class ResourceCommand
         string? surname,
         string? from,
         bool validate,
-        bool edgeCasesEnabled,
-        string[] selectors,
+        IReadOnlyList<IEdgeCaseStrategy>? edgeCaseStrategies,
         int seed,
         bool replaceExisting,
         bool includeInvalid,
@@ -277,7 +290,9 @@ internal static class ResourceCommand
         {
             // Named before edge cases apply: no strategy mutates the id, and a resource without one fails before any write.
             var outputPath = OutputPath(outFolder, fhirVersion, fileStem, resource, clock);
-            var manifest = ApplyEdgeCases(schemaProvider, resource, edgeCasesEnabled, selectors, seed, includeInvalid);
+            var manifest = edgeCaseStrategies is null
+                ? null
+                : new EdgeCasePipeline(seed, schemaProvider).Apply(resource, edgeCaseStrategies, includeInvalid);
 
             await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
 
@@ -303,25 +318,6 @@ internal static class ResourceCommand
         }
 
         return Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{resource.Id}{GenerationCliOptions.ClockSuffix(clock)}.json");
-    }
-
-    private static MutationManifest? ApplyEdgeCases(IFhirSchemaProvider schemaProvider, ResourceJsonNode resource, bool enabled, string[] selectors, int seed, bool includeInvalid)
-    {
-        if (!enabled)
-            return null;
-
-        var catalog = EdgeCaseCatalog.CreateDefault();
-        var strategies = catalog.Resolve(selectors, out var unmatched);
-
-        if (unmatched.Count > 0)
-        {
-            foreach (var sel in unmatched)
-                Console.Error.WriteLine($"⚠  Unknown --edge-cases selector: '{sel}'");
-            Environment.ExitCode = 2;
-        }
-
-        var pipeline = new EdgeCasePipeline(seed, schemaProvider);
-        return pipeline.Apply(resource, strategies, includeInvalid);
     }
 
     // A seeded run overwrites any file at its path. An unseeded run draws a 31-bit seed, so it refuses to replace an existing
