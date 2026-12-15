@@ -97,6 +97,71 @@ public class WeightedChoiceTests
     public void GivenAllZeroWeights_WhenConstructed_ThenThrows() =>
         Should.Throw<ArgumentException>(() => new WeightedChoice<string>([("a", 0)]));
 
+    [Fact]
+    public void GivenNullEntriesOrValue_WhenConstructed_ThenThrowsArgumentNullException()
+    {
+        Should.Throw<ArgumentNullException>(() => new WeightedChoice<string>(null!)).ParamName.ShouldBe("entries");
+        Should.Throw<ArgumentNullException>(() => new WeightedChoice<string>([("a", 1), (null!, 1)])).ParamName.ShouldBe("entries");
+    }
+
+    [Fact]
+    public void GivenWeightsSummingToInfinity_WhenConstructed_ThenThrows() =>
+        Should.Throw<ArgumentException>(() => new WeightedChoice<string>([("a", double.MaxValue), ("b", double.MaxValue)]));
+
+    [Fact]
+    public void GivenEntriesWhoseCountGrowsWhenReread_WhenConstructed_ThenTableHasTheFirstCount()
+    {
+        // Arrange
+        var entries = new GrowingEntries();
+
+        // Act
+        var choice = new WeightedChoice<string>(entries);
+
+        // Assert
+        choice.Values.ShouldBe(["e0", "e1"]);
+        choice.Pick(0.75).ShouldBe("e1");
+    }
+
+    [Fact]
+    public void GivenTinyTrailingWeight_WhenPickingIndexAtOne_ThenItsCollapsedIntervalIsPickedOnlyByOne()
+    {
+        // Arrange: 1e-20 is below half an ulp of 1, so the first upper bound rounds to 1 and the second entry owns [1, 1].
+        var choice = new WeightedChoice<string>([("big", 1), ("tiny", 1e-20)]);
+
+        // Act
+        int atOne = choice.PickIndex(1.0, out double lower, out double upper);
+        int belowOne = choice.PickIndex(Math.BitDecrement(1.0), out _, out _);
+
+        // Assert
+        atOne.ShouldBe(1);
+        lower.ShouldBe(1.0);
+        upper.ShouldBe(1.0);
+        belowOne.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(0.0, 1)]
+    [InlineData(0.49, 1)]
+    [InlineData(0.5, 3)]
+    [InlineData(1.0, 3)]
+    public void GivenZeroWeightsAroundPositiveOnes_WhenPicked_ThenOnlyPositiveEntriesArePicked(double u, int expected) =>
+        new WeightedChoice<string>([("z0", 0), ("p1", 1), ("z2", 0), ("p3", 1), ("z4", 0)]).PickIndex(u, out _, out _).ShouldBe(expected);
+
+    // Reports one more entry on every read of Count after the first, as a list growing under the constructor would.
+    private sealed class GrowingEntries : IReadOnlyList<(string Value, double Weight)>
+    {
+        private int _count = 1;
+
+        public int Count => ++_count;
+
+        public (string Value, double Weight) this[int index] => ($"e{index}", 1);
+
+        public IEnumerator<(string Value, double Weight)> GetEnumerator() =>
+            Enumerable.Range(0, _count).Select(index => this[index]).GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     // Returns each entry from first on its first read and from later on every read after.
     private sealed class RereadChangingEntries((string, double)[] first, (string, double)[] later) : IReadOnlyList<(string Value, double Weight)>
     {
