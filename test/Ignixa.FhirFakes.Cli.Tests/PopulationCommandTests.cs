@@ -125,6 +125,73 @@ public class PopulationCommandTests
     }
 
     [Fact]
+    public async Task GivenCancelledToken_WhenGeneratingPopulation_ThenExitsOneWithoutOutput()
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        using var console = new ConsoleCapture();
+
+        // Act
+        int returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
+            .Parse(["--out", tempDir.Path, "--count", "2", "--from", "TX"])
+            .InvokeAsync(cancellationToken: cancellation.Token);
+
+        // Assert
+        (returned != 0 ? returned : Environment.ExitCode).ShouldBe(1);
+        console.Error.ShouldContain("cancelled");
+        Directory.Exists(tempDir.Path).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("--ndjson")]
+    [InlineData("--resolved-references")]
+    [InlineData("--seed")]
+    public async Task GivenCancellationDuringGeneration_WhenGeneratingPopulation_ThenExitsOneWithoutWritingFiles(string mode)
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        using var cancellation = new CancellationTokenSource();
+        string[] modeArgs = mode == "--seed" ? ["--seed", "3"] : [mode];
+        var originalOut = Console.Out;
+        using var output = new CancelOnLineWriter("Generating 3 patients", cancellation);
+        Console.SetOut(output);
+        int returned;
+        try
+        {
+            // Act
+            returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
+                .Parse(["--out", tempDir.Path, "--count", "3", "--from", "TX", .. modeArgs])
+                .InvokeAsync(cancellationToken: cancellation.Token);
+        }
+        finally
+        {
+            Console.SetOut(originalOut);
+        }
+
+        // Assert
+        cancellation.IsCancellationRequested.ShouldBeTrue();
+        (returned != 0 ? returned : Environment.ExitCode).ShouldBe(1);
+        Directory.GetFiles(tempDir.Path).ShouldBeEmpty();
+    }
+
+    /// <summary>Cancels <paramref name="cancellation"/> as soon as a line starting with <paramref name="prefix"/> is written.</summary>
+    private sealed class CancelOnLineWriter(string prefix, CancellationTokenSource cancellation) : StringWriter
+    {
+        public override void WriteLine(string? value)
+        {
+            base.WriteLine(value);
+            if (value?.StartsWith(prefix, StringComparison.Ordinal) == true)
+            {
+                cancellation.Cancel();
+            }
+        }
+    }
+
+    [Fact]
     public async Task GivenNdjsonOutput_WhenGeneratingPopulation_ThenRecordsAreSeparatedByLineFeedOnly()
     {
         // Arrange

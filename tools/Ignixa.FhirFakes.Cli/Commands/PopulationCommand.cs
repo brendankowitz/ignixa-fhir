@@ -50,7 +50,7 @@ internal static class PopulationCommand
             }
 
             var options = new FakeGenerationOptions { Seed = seed, Clock = clock };
-            await HandlePopulationCommand(schemaProvider, fhirVersion, outFolder, from, count, resolvedReferences, ndjson, options);
+            await HandlePopulationCommand(schemaProvider, fhirVersion, outFolder, from, count, resolvedReferences, ndjson, options, cancellationToken);
         });
 
         return populationCommand;
@@ -64,10 +64,13 @@ internal static class PopulationCommand
         int count,
         bool resolvedReferences,
         bool ndjson,
-        FakeGenerationOptions options)
+        FakeGenerationOptions options,
+        CancellationToken cancellationToken)
     {
         try
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             // Ensure output directory exists
             Directory.CreateDirectory(outFolder);
 
@@ -109,7 +112,12 @@ internal static class PopulationCommand
 
             Console.WriteLine($"Generating {count} patients...");
 
-            var contexts = generator.Generate(state, count, options).ToList();
+            var contexts = new List<ScenarioContext>();
+            foreach (var patient in generator.Generate(state, count, options))
+            {
+                contexts.Add(patient);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
 
             if (contexts.Count == 0)
             {
@@ -121,13 +129,14 @@ internal static class PopulationCommand
             if (ndjson)
             {
                 // Generate ndjson files - one file per resource type across all patients
-                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, GenerationCliOptions.RunLabel(options), contexts);
+                await WriteNdjsonFiles(schemaProvider, fhirVersion, outFolder, state, count, GenerationCliOptions.RunLabel(options), contexts, cancellationToken);
             }
             else if (resolvedReferences)
             {
                 // Generate separate bundle files for each patient
                 for (int i = 0; i < contexts.Count; i++)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     var context = contexts[i];
                     
                     // Rewrite references for batch bundle (resolved format)
@@ -139,7 +148,7 @@ internal static class PopulationCommand
 
                     var bundle = context.ToBatchBundle();
                     var json = bundle.SerializeToString(pretty: true);
-                    await File.WriteAllTextAsync(outputPath, json);
+                    await File.WriteAllTextAsync(outputPath, json, cancellationToken);
 
                     if ((i + 1) % 10 == 0 || i == contexts.Count - 1)
                     {
@@ -167,11 +176,16 @@ internal static class PopulationCommand
                 var combinedBundle = ResourceBundleComposer.ToTransactionBundle(allResources);
 
                 var json = combinedBundle.SerializeToString(pretty: true);
-                await File.WriteAllTextAsync(outputPath, json);
+                await File.WriteAllTextAsync(outputPath, json, cancellationToken);
 
                 Console.WriteLine($"✓ Generated population bundle: {outputPath}");
                 Console.WriteLine($"  Total resources: {allResources.Count}");
             }
+        }
+        catch (OperationCanceledException)
+        {
+            await Console.Error.WriteLineAsync("✗ Operation cancelled.");
+            Environment.ExitCode = 1;
         }
         catch (Exception ex)
         {
@@ -188,7 +202,8 @@ internal static class PopulationCommand
         string state,
         int count,
         string runLabel,
-        List<ScenarioContext> contexts)
+        List<ScenarioContext> contexts,
+        CancellationToken cancellationToken)
     {
         // Rewrite references for all contexts to resolved format
         foreach (var context in contexts)
@@ -212,14 +227,17 @@ internal static class PopulationCommand
             var outputPath = Path.Combine(outFolder, filename);
 
             // NDJSON separates records with a line feed on every platform, never the platform newline
-            await using var writer = new StreamWriter(outputPath);
-            foreach (var resource in resources)
+            await using (var writer = new StreamWriter(outputPath))
             {
-                await writer.WriteAsync(resource.SerializeToString());
-                await writer.WriteAsync('\n');
-                totalResources++;
+                foreach (var resource in resources)
+                {
+                    await writer.WriteAsync(resource.SerializeToString().AsMemory(), cancellationToken);
+                    await writer.WriteAsync("\n".AsMemory(), cancellationToken);
+                    totalResources++;
+                }
             }
 
+            // Reported once the writer is disposed, so a failed final flush never follows a success message.
             Console.WriteLine($"  Written {resources.Count} {resourceType} resources to {Path.GetFileName(outputPath)}");
         }
 
