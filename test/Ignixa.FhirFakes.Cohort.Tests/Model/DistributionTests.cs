@@ -69,6 +69,23 @@ public class DistributionTests
     }
 
     [Fact]
+    public void GivenTinyLastWeightWhoseIntervalCollapses_WhenSampledAtUnitDraw_ThenComponentUpperEnd()
+    {
+        // Arrange: 1e-20 is below half an ulp of 1, so the second component owns the zero-width interval [1, 1].
+        IDistribution mixture = DistributionFactory.Create(
+            Mixture(new MixtureComponentSpec(1, Quantiles(0, 10)), new MixtureComponentSpec(1e-20, Quantiles(100, 200))),
+            SpecPath);
+
+        // Act
+        double atOne = mixture.Sample(1.0);
+        double belowOne = mixture.Sample(Math.BitDecrement(1.0));
+
+        // Assert
+        atOne.ShouldBe(200.0, 1e-9);
+        belowOne.ShouldBe(10.0, 1e-9);
+    }
+
+    [Fact]
     public void GivenConst_WhenSampled_ThenValue() =>
         DistributionFactory.Create(new DistributionSpec("const", 4.5, null, null, null), SpecPath).Sample(0.9).ShouldBe(4.5);
 

@@ -28,7 +28,10 @@ internal sealed class MixtureDistribution : IDistribution
     {
         int index = _components.PickIndex(u, out double lower, out double upper);
         double width = upper - lower;
-        double rescaled = width > 0 ? (u - lower) / width : 0.0;
+
+        // Normalization can collapse a tiny positive weight's interval to zero width; only u = 1 reaches such an entry (as the
+        // last positively weighted one), and it keeps u = 1 at the component's upper end rather than its lower.
+        double rescaled = width > 0 ? (u - lower) / width : (u >= upper ? 1.0 : 0.0);
         return _components.Values[index].Sample(Math.Clamp(rescaled, 0.0, LargestBelowOne));
     }
 
