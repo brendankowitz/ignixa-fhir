@@ -107,7 +107,7 @@ Ignixa.FhirFakes.Scenarios.ScenarioContext.Now.get -> System.DateTime
 Ignixa.FhirFakes.Scenarios.ScenarioContext.ScenarioContext(Ignixa.FhirFakes.Generation.FakeGenerationOptions! options) -> void
 Ignixa.FhirFakes.Scenarios.ScenarioContext.Seed.get -> int
 Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.Clock.get -> System.TimeProvider!
-Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.Clock.set -> void
+Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.Clock.init -> void
 Ignixa.FhirFakes.SchemaBasedFhirResourceFaker.SchemaBasedFhirResourceFaker(Ignixa.Abstractions.IFhirSchemaProvider! schemaProvider, int seed, System.TimeProvider! clock) -> void
 Ignixa.FhirFakes.Terminology.CodeSystems
 Ignixa.FhirFakes.Terminology.UsCoreDemographics

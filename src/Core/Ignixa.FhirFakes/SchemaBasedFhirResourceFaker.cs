@@ -43,6 +43,9 @@ namespace Ignixa.FhirFakes;
 /// - Element name contains "id" -> Faker.Random.Guid()
 /// - Datatype "code" + binding -> Pick from binding value set
 /// - Datatype "Reference" + referenceTargets -> Generate valid reference
+///
+/// THREAD SAFETY: an instance keeps mutable random streams (and the theme and tag it resolves), so it is not safe for
+/// concurrent use; give each concurrent caller its own instance.
 /// </remarks>
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
 public class SchemaBasedFhirResourceFaker
@@ -69,13 +72,14 @@ public class SchemaBasedFhirResourceFaker
     public string? Tag => _tag;
 
     /// <summary>
-    /// Gets or sets the clock behind <c>meta.lastUpdated</c> and generated dates. Defaults to
-    /// <see cref="FakeClock.Reference"/>; set <see cref="TimeProvider.System"/> for wall-clock time.
+    /// Gets the clock behind <c>meta.lastUpdated</c> and generated dates, fixed for the faker's lifetime. Defaults to
+    /// <see cref="FakeClock.Reference"/>; initialize it to <see cref="TimeProvider.System"/> for wall-clock time.
     /// </summary>
+    /// <exception cref="ArgumentNullException">The value initialized is null.</exception>
     public TimeProvider Clock
     {
         get => _clock;
-        set => _clock = value ?? throw new ArgumentNullException(nameof(value));
+        init => _clock = value ?? throw new ArgumentNullException(nameof(value));
     }
 
     /// <summary>
@@ -110,8 +114,10 @@ public class SchemaBasedFhirResourceFaker
     /// collide. Timestamps still come from <see cref="Clock"/>.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for the desired FHIR version.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> is null.</exception>
     public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider)
     {
+        ArgumentNullException.ThrowIfNull(schemaProvider);
         _schemaProvider = schemaProvider;
         (_faker, _structureRandom) = CreateRandomness(UnseededEntropy.NewSeed());
     }
@@ -127,8 +133,10 @@ public class SchemaBasedFhirResourceFaker
     /// generation path is reproducible. Given the same seed and <see cref="Clock"/>, the output of
     /// <see cref="Generate(string)"/> is byte-identical, including the id and <c>meta.lastUpdated</c>.
     /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> is null.</exception>
     public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider, int seed)
     {
+        ArgumentNullException.ThrowIfNull(schemaProvider);
         _schemaProvider = schemaProvider;
         (_faker, _structureRandom) = CreateRandomness(seed);
         _seed = seed;
@@ -140,9 +148,11 @@ public class SchemaBasedFhirResourceFaker
     /// <param name="schemaProvider">The FHIR schema provider for the desired FHIR version.</param>
     /// <param name="seed">The seed applied to the internal randomizers and propagated to the Patient builder.</param>
     /// <param name="clock">The clock behind <c>meta.lastUpdated</c> and generated dates.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> or <paramref name="clock"/> is null.</exception>
     public SchemaBasedFhirResourceFaker(IFhirSchemaProvider schemaProvider, int seed, TimeProvider clock)
         : this(schemaProvider, seed)
     {
+        ArgumentNullException.ThrowIfNull(clock);
         Clock = clock;
     }
 
@@ -161,7 +171,8 @@ public class SchemaBasedFhirResourceFaker
     }
 
     // Both streams start from the same seed. Randomizer(seed) wraps System.Random(seed), so structural picks (array
-    // sizes, value-set codes) are fixed by the seed. The clock is read at each draw, so replacing Clock later applies.
+    // sizes, value-set codes) are fixed by the seed. The clock is read at each draw, so a Clock assigned by an object
+    // initializer, which runs after this, still applies.
     private (Faker Faker, Randomizer StructureRandom) CreateRandomness(int seed) =>
         (GenerationEntropy.CreateFaker(seed, () => _clock), new Randomizer(seed));
 
