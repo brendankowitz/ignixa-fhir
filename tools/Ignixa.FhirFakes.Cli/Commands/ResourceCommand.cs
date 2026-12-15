@@ -215,10 +215,8 @@ internal static class ResourceCommand
                     return;
                 }
 
-                // The subject is the patient `resource Patient --seed N` writes with the same patient options: the same
-                // standalone builder gives the same id, which the scenario's patient state keeps because its factory sets it. The builder runs each
-                // state under its own keyed scope, so every state draws its own Observation id rather than all states
-                // sharing the first id of the run. Resolved references keep the subject as Patient/{id} in a standalone file.
+                // Match the standalone Patient id for the same seed and patient options. Scenario scopes give each
+                // Observation state its own id; resolved references keep Patient/{id}.
                 string patientId = StandalonePatient(schemaProvider).Build().Id;
                 var context = new ScenarioBuilder(schemaProvider, new FakeGenerationOptions { Seed = seed, Clock = clock })
                     .WithResolvedReferences()
