@@ -92,6 +92,7 @@ public class GenerationReproducibilityTests
         var context = ScenarioCatalog.Invoke(scenario, _schemaProvider, new FakeGenerationOptions { Clock = FakeClock.At(instant) });
 
         // Assert
+        context.AllResources.Count.ShouldBeGreaterThan(1);
         context.AllResources.ShouldAllBe(resource => LastUpdated(resource) == instant.UtcDateTime.ToString("o"));
     }
 
@@ -178,14 +179,15 @@ public class GenerationReproducibilityTests
     [Fact]
     public void GivenSameGenerator_WhenSimulatingTwice_ThenOutputIsByteIdentical()
     {
-        // Arrange
-        var generator = CreateLifecycle().WithSeed(3);
+        // Arrange: a certain onset, so the condition's draws are part of what must repeat
+        var generator = CreateLifecycle(asthmaProbability: 1.0).WithSeed(3);
 
         // Act
         var first = generator.SimulateUntilAge(17);
         var second = generator.SimulateUntilAge(17);
 
         // Assert
+        first.Conditions.Count.ShouldBe(1);
         Serialize(first.AllResources).ShouldBe(Serialize(second.AllResources));
     }
 
@@ -223,6 +225,7 @@ public class GenerationReproducibilityTests
         var second = WorkflowScenarioCatalog.Invoke(scenario, _schemaProvider, new WorkflowScenarioOptions { Seed = 4 });
 
         // Assert
+        first.Graph.AllResources.Count.ShouldBeGreaterThan(1);
         Serialize(first.Graph.AllResources).ShouldBe(Serialize(second.Graph.AllResources));
     }
 
@@ -253,6 +256,7 @@ public class GenerationReproducibilityTests
         // Assert
         Serialize(unseeded.Graph.AllResources).ShouldBe(Serialize(seedZero.Graph.AllResources));
         unseeded.Manifest.Seed.ShouldBe(0);
+        unseeded.Graph.AllResources.Count.ShouldBeGreaterThan(1);
         unseeded.Graph.AllResources.ShouldAllBe(resource => LastUpdated(resource) == ReferenceTimeText);
     }
 
@@ -270,6 +274,7 @@ public class GenerationReproducibilityTests
             new Dictionary<string, object?> { ["practitionerCount"] = 4 });
 
         // Assert
+        result.Graph.AllResources.Count(r => r.ResourceType == "Practitioner").ShouldBe(4);
         var keys = result.Graph.AllResources.Select(r => $"{r.ResourceType}/{r.Id}").ToList();
         keys.Distinct().Count().ShouldBe(keys.Count);
     }
@@ -401,7 +406,7 @@ public class GenerationReproducibilityTests
             .AddMedicationOrder(FhirCode.Medications.Lisinopril10mg)
             .Build();
 
-    private PatientLifecycleGenerator CreateLifecycle() =>
+    private PatientLifecycleGenerator CreateLifecycle(double asthmaProbability = 0.4) =>
         new PatientLifecycleGenerator(_schemaProvider)
             .WithBirthYear(2000)
             .WithGender("female")
@@ -410,7 +415,7 @@ public class GenerationReproducibilityTests
             .AddProbabilisticCondition(
                 "Asthma",
                 1..17,
-                0.4,
+                asthmaProbability,
                 sp => new ScenarioBuilder(sp)
                     .AddConditionOnset(FhirCode.Conditions.Asthma)
                     .AddMedicationOrder(FhirCode.Medications.Albuterol));

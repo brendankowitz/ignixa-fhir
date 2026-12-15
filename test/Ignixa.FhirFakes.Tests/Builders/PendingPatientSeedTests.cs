@@ -5,6 +5,7 @@
 
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
+using Ignixa.Serialization;
 using Ignixa.Specification.Generated;
 using Shouldly;
 
@@ -53,6 +54,7 @@ public class PendingPatientSeedTests
     public void GivenNestedScopeDisposed_WhenBuilderConstructed_ThenOuterScopeSeedsIt()
     {
         // Arrange
+        string expected = new PatientBuilder(Schema).WithSeed(17).WithAge(40).Build().SerializeToString();
         PatientBuilder builder;
 
         // Act
@@ -63,6 +65,6 @@ public class PendingPatientSeedTests
         }
 
         // Assert
-        builder.IsSeeded.ShouldBeTrue();
+        builder.WithAge(40).Build().SerializeToString().ShouldBe(expected);
     }
 }

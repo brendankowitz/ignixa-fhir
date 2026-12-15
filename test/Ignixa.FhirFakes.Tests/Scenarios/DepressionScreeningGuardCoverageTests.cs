@@ -31,6 +31,8 @@ namespace Ignixa.FhirFakes.Tests.Scenarios;
 public class DepressionScreeningGuardCoverageTests
 {
     private const int MaxAttempts = 50;
+    private const string MajorDepressiveDisorderCode = "370143000";
+    private const string CognitiveBehavioralTherapyCode = "443728008";
 
     private readonly ITestOutputHelper _output;
 
@@ -65,6 +67,12 @@ public class DepressionScreeningGuardCoverageTests
 
             guardPassed = true;
 
+            // The guarded tail must actually have run: diagnosis, SSRI order, CBT procedure and follow-up encounters
+            context.Conditions.ShouldContain(condition => Code(condition, "code") == MajorDepressiveDisorderCode);
+            context.Medications.ShouldNotBeEmpty();
+            context.Procedures.ShouldContain(procedure => Code(procedure, "code") == CognitiveBehavioralTherapyCode);
+            context.Encounters.Count.ShouldBeGreaterThanOrEqualTo(3);
+
             var failures = new List<string>();
             foreach (var resource in context.AllResources)
             {
@@ -87,6 +95,9 @@ public class DepressionScreeningGuardCoverageTests
             "This suggests the probabilistic distribution or the guard's comparison logic is broken, " +
             "not just statistical bad luck.");
     }
+
+    private static string? Code(ResourceJsonNode resource, string element) =>
+        resource.MutableNode()[element]?["coding"]?[0]?["code"]?.GetValue<string>();
 
     private static IReadOnlyList<string> ValidateAndCollectErrors(JsonNode resourceNode, IFhirSchemaProvider schemaProvider)
     {

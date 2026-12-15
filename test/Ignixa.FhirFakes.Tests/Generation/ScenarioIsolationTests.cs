@@ -56,9 +56,10 @@ public class ScenarioIsolationTests
             .AddSubScenario(CommonScenarios.RecordVitalSigns(), "Vitals")
             .Build();
 
-        // Assert
+        // Assert: RecordVitalSigns records five observations per execution
+        context.Observations.Count.ShouldBe(10);
+        context.Observations.Select(o => o.Id).Distinct().Count().ShouldBe(context.Observations.Count);
         var keys = context.AllResources.Select(r => $"{r.ResourceType}/{r.Id}").ToList();
-        keys.Count.ShouldBeGreaterThan(4);
         keys.Distinct().Count().ShouldBe(keys.Count);
     }
 
@@ -70,6 +71,7 @@ public class ScenarioIsolationTests
         var edited = BuildWithGlucoseRange(150m, 250m);
 
         // Assert
+        edited.AllResources.Count.ShouldBe(original.AllResources.Count);
         var changed = original.AllResources
             .Zip(edited.AllResources)
             .Where(pair => Json(pair.First) != Json(pair.Second))
