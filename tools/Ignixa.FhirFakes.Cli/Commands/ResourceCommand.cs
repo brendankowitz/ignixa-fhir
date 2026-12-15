@@ -415,18 +415,18 @@ internal static class ResourceCommand
     }
 
     /// <summary>
-    /// Runs FHIR schema validation and prints results. Sets <c>Environment.ExitCode = 1</c>
-    /// when validation fails, unless <paramref name="includeInvalid"/> is true
-    /// (invalidity was deliberately requested via --include-invalid).
+    /// Runs FHIR schema validation and prints results. Sets <c>Environment.ExitCode = 1</c> when validation fails, unless
+    /// <paramref name="includeInvalid"/> is true (invalidity was deliberately requested via --include-invalid) and the
+    /// failure is about the resource rather than the validator being unable to run.
     /// </summary>
-    private static void RunValidation(ResourceJsonNode resource, IFhirSchemaProvider schemaProvider, string resourceType, string fhirVersion, bool includeInvalid)
+    internal static void RunValidation(ResourceJsonNode resource, IFhirSchemaProvider schemaProvider, string resourceType, string fhirVersion, bool includeInvalid)
     {
         var validationResult = ValidationHelper.ValidateResource(resource, schemaProvider);
         if (!validationResult.IsValid)
         {
             Console.Error.WriteLine($"\n⚠  Validation Issues Detected:");
             ValidationHelper.DisplayResults(validationResult, resourceType, fhirVersion, verbose: false);
-            if (!includeInvalid)
+            if (!includeInvalid || ValidationHelper.IsInfrastructureFailure(validationResult))
                 Environment.ExitCode = 1;
         }
         else
