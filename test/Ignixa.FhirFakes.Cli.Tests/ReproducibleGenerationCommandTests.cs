@@ -5,7 +5,6 @@
 
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cli.Commands;
-using Ignixa.FhirFakes.EdgeCases;
 using Ignixa.FhirFakes.Generation;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
@@ -164,44 +163,6 @@ public class ReproducibleGenerationCommandTests
     }
 
     [Fact]
-    public async Task GivenAnotherRunsManifest_WhenUnseededRunHasNoEdgeCases_ThenTheManifestIsKeptAndTheRunFails()
-    {
-        // Arrange
-        Environment.ExitCode = 0;
-        using var outDir = new TempDirectory("fhir-fakes-tests");
-        Directory.CreateDirectory(outDir.Path);
-        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
-        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
-        await File.WriteAllTextAsync(manifestPath, "other run");
-
-        // Act
-        await ResourceCommand.ReportManifestAsync(resourcePath, manifest: null, replaceExisting: false, CancellationToken.None);
-
-        // Assert
-        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("other run");
-        Environment.ExitCode.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task GivenAnotherRunsManifest_WhenUnseededRunWritesItsManifest_ThenTheManifestIsKeptAndTheRunFails()
-    {
-        // Arrange
-        Environment.ExitCode = 0;
-        using var outDir = new TempDirectory("fhir-fakes-tests");
-        Directory.CreateDirectory(outDir.Path);
-        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
-        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
-        await File.WriteAllTextAsync(manifestPath, "other run");
-
-        // Act
-        await ResourceCommand.ReportManifestAsync(resourcePath, new MutationManifest("x", 1, []), replaceExisting: false, CancellationToken.None);
-
-        // Assert
-        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("other run");
-        Environment.ExitCode.ShouldBe(1);
-    }
-
-    [Fact]
     public async Task GivenSeededRunWithEdgeCasesThenWithout_WhenRunningResourceIntoOneFolder_ThenNoStaleManifestRemains()
     {
         // Arrange
@@ -222,22 +183,6 @@ public class ReproducibleGenerationCommandTests
         manifestsBefore.ShouldBe(1);
         Directory.GetFiles(outDir.Path, "*.manifest.json").ShouldBeEmpty();
         Directory.GetFiles(outDir.Path, "*.json").Length.ShouldBe(1);
-    }
-
-    [Fact]
-    public async Task GivenOnlyAnEarlierManifest_WhenWritingUnseededOutput_ThenFailsAndKeepsTheManifest()
-    {
-        // Arrange
-        using var outDir = new TempDirectory("fhir-fakes-tests");
-        Directory.CreateDirectory(outDir.Path);
-        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
-        var manifestPath = Path.Combine(outDir.Path, "r4-patient-x.manifest.json");
-        await File.WriteAllTextAsync(manifestPath, "earlier");
-
-        // Act and Assert
-        await Should.ThrowAsync<IOException>(() => ResourceCommand.WriteOutputAsync(resourcePath, "{}", replaceExisting: false, CancellationToken.None));
-        File.Exists(resourcePath).ShouldBeFalse();
-        (await File.ReadAllTextAsync(manifestPath)).ShouldBe("earlier");
     }
 
     [Fact]

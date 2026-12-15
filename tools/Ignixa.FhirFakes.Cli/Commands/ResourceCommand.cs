@@ -214,8 +214,6 @@ internal static class ResourceCommand
     {
         try
         {
-            Directory.CreateDirectory(outFolder);
-
             if (density != GenerationDensity.Minimal)
             {
                 var faker = new SchemaBasedFhirResourceFaker(schemaProvider, seed, clock) { Density = density, Theme = theme };
@@ -298,8 +296,8 @@ internal static class ResourceCommand
             return builder;
         }
 
-        // Applies any edge cases to a generated resource, writes it to {fhirVersion}-{fileStem}-{id}{clock suffix}.json,
-        // then writes or clears its manifest and validates it when asked.
+        // Applies any edge cases to a generated resource, publishes it to {fhirVersion}-{fileStem}-{id}{clock suffix}.json
+        // with its manifest sidecar, then validates it when asked.
         async Task WriteResourceAsync(ResourceJsonNode resource, string validationType, string label, string fileStem)
         {
             // Named before edge cases apply: no strategy mutates the id, and a resource without one fails before any write.
@@ -308,11 +306,12 @@ internal static class ResourceCommand
                 ? null
                 : new EdgeCasePipeline(seed, schemaProvider).Apply(resource, edgeCaseStrategies, includeInvalid);
 
-            await WriteOutputAsync(outputPath, resource.SerializeToString(pretty: true), replaceExisting, cancellationToken);
+            Directory.CreateDirectory(outFolder);
+            await PublishAsync(outputPath, resource.SerializeToString(pretty: true), manifest, replaceExisting, cancellationToken);
 
             Console.WriteLine($"✓ Generated {label}: {outputPath}");
-
-            await ReportManifestAsync(outputPath, manifest, replaceExisting, cancellationToken);
+            if (manifest is not null)
+                PrintEdgeCaseSummary(manifest);
 
             if (validate)
                 RunValidation(resource, schemaProvider, validationType, fhirVersion, includeInvalid);
@@ -334,74 +333,120 @@ internal static class ResourceCommand
         return Path.Combine(outFolder, $"{fhirVersion}-{fileStem}-{resource.Id}{GenerationCliOptions.ClockSuffix(clock)}.json");
     }
 
-    // A seeded run overwrites any file at its path. An unseeded run draws a 31-bit seed, so it refuses to replace an existing
-    // resource or manifest.
-    internal static async Task WriteOutputAsync(string path, string json, bool replaceExisting, CancellationToken cancellationToken)
-    {
-        if (replaceExisting)
-        {
-            await File.WriteAllTextAsync(path, json, cancellationToken);
-            return;
-        }
-
-        if (File.Exists(path) || File.Exists(ManifestPath(path)))
-        {
-            throw new IOException($"{path} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
-        }
-
-        await WriteNewFileAsync(path, json, cancellationToken);
-    }
-
-    // Writes UTF-8 text (no BOM, as File.WriteAllTextAsync) to a file that must not exist yet.
-    private static async Task WriteNewFileAsync(string path, string text, CancellationToken cancellationToken)
-    {
-        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(text.AsMemory(), cancellationToken);
-    }
-
-    // Reports a resource's edge cases and writes their manifest beside it. A seeded run replaces the resource, so it also
-    // replaces or deletes any earlier sidecar. An unseeded run created a new resource path, so it only ever creates its
-    // manifest: a sidecar that appeared since its check belongs to another run, so it is left alone and reported.
-    internal static async Task ReportManifestAsync(string resourcePath, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
-    {
-        if (manifest is null)
-        {
-            var manifestPath = ManifestPath(resourcePath);
-
-            // A replaced resource must not keep the sidecar of an earlier run that applied edge cases.
-            if (replaceExisting)
-            {
-                File.Delete(manifestPath);
-            }
-            else if (File.Exists(manifestPath))
-            {
-                await Console.Error.WriteLineAsync($"✗ {resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
-                Environment.ExitCode = 1;
-            }
-
-            return;
-        }
-
-        PrintEdgeCaseSummary(manifest);
-        await WriteManifestSafeAsync(resourcePath, manifest, replaceExisting, cancellationToken);
-    }
-
-    private static async Task WriteManifestSafeAsync(string resourcePath, MutationManifest manifest, bool replaceExisting, CancellationToken cancellationToken)
+    /// <summary>
+    /// Writes a resource and its edge-case manifest sidecar (<c>{stem}.manifest.json</c>). Both are staged beside their
+    /// final paths before either is published, so a failed or cancelled write publishes neither, and any staging file this
+    /// call created is deleted however it ends.
+    /// </summary>
+    /// <remarks>
+    /// A seeded run (<paramref name="replaceExisting"/>) replaces both files, deleting an earlier sidecar when this run
+    /// has no manifest. If its sidecar cannot be published after the resource was replaced, the earlier sidecar is deleted
+    /// so it cannot be read as this resource's. An unseeded run draws a 31-bit seed, so it only creates files: an existing
+    /// resource or sidecar fails the run before anything is written, and a sidecar another run creates meanwhile is left
+    /// in place and reported. Concurrent seeded runs writing the same path are unsupported; the files may then come from
+    /// different runs.
+    /// </remarks>
+    /// <exception cref="IOException">A file is in the way, or the resource was published but its sidecar was not; the
+    /// message names both paths and what was left beside the resource.</exception>
+    /// <exception cref="UnauthorizedAccessException">Staging or publishing the resource was denied; nothing was published.</exception>
+    /// <exception cref="OperationCanceledException">Cancelled while staging; nothing was published.</exception>
+    internal static async Task PublishAsync(string resourcePath, string resourceJson, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         var manifestPath = ManifestPath(resourcePath);
+        if (!replaceExisting && (File.Exists(resourcePath) || File.Exists(manifestPath)))
+        {
+            throw new IOException($"{resourcePath} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
+        }
 
-        // Written beside its final path, then moved into place, so a cancelled or failed write never leaves a partial manifest.
-        var stagingPath = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(manifestPath))!, Path.GetRandomFileName());
+        var staged = new List<string>();
         try
         {
-            await WriteNewFileAsync(stagingPath, manifest.ToJson(), cancellationToken);
-            File.Move(stagingPath, manifestPath, overwrite: replaceExisting);
+            string stagedResource = await StageAsync(resourcePath, resourceJson, staged, cancellationToken);
+            string? stagedManifest = manifest is null ? null : await StageAsync(manifestPath, manifest.ToJson(), staged, cancellationToken);
+
+            // Not cancellable from here: once the resource is published, its sidecar is always settled.
+            File.Move(stagedResource, resourcePath, overwrite: replaceExisting);
+            staged.Remove(stagedResource);
+
+            try
+            {
+                if (stagedManifest is not null)
+                {
+                    File.Move(stagedManifest, manifestPath, overwrite: replaceExisting);
+                    staged.Remove(stagedManifest);
+                }
+                else if (replaceExisting)
+                {
+                    File.Delete(manifestPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                string leftBeside = replaceExisting
+                    ? DeleteEarlierManifest(manifestPath)
+                    : File.Exists(manifestPath) ? "The file already there belongs to another run and was left in place." : "No manifest is beside it.";
+                throw new IOException($"{resourcePath} was written, but its manifest {manifestPath} was not ({ex.Message}). {leftBeside}", ex);
+            }
+
+            if (stagedManifest is null && !replaceExisting && File.Exists(manifestPath))
+            {
+                throw new IOException($"{resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
+            }
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        finally
         {
-            await Console.Error.WriteLineAsync($"✗ Resource written but manifest failed ({manifestPath}): {ex.Message}");
-            Environment.ExitCode = 1;
+            DeleteStagingFiles(staged);
+        }
+    }
+
+    // Writes UTF-8 text (no BOM) to a new file beside finalPath. The file joins `owned` as soon as this call has created it,
+    // so cleanup only ever deletes files this run created.
+    private static async Task<string> StageAsync(string finalPath, string text, List<string> owned, CancellationToken cancellationToken)
+    {
+        var stagingPath = Path.Combine(
+            Path.GetDirectoryName(Path.GetFullPath(finalPath))!,
+            $".{Path.GetFileName(finalPath)}.{Path.GetRandomFileName()}.tmp");
+        await using var stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write);
+        owned.Add(stagingPath);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteAsync(text.AsMemory(), cancellationToken);
+        return stagingPath;
+    }
+
+    // Deletes a sidecar left by an earlier seeded run whose resource has just been replaced, and says what remains.
+    private static string DeleteEarlierManifest(string manifestPath)
+    {
+        if (!File.Exists(manifestPath))
+        {
+            return "No earlier manifest remains beside it.";
+        }
+
+        try
+        {
+            File.Delete(manifestPath);
+            return "The earlier run's manifest was deleted.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"The earlier run's manifest could not be deleted either ({ex.Message}) and does not describe this resource.";
+        }
+    }
+
+    // Reported rather than thrown: a staging file is only left when publication already failed, and that failure must
+    // reach the caller.
+    private static void DeleteStagingFiles(List<string> staged)
+    {
+        foreach (var path in staged)
+        {
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.Error.WriteLine($"⚠  Could not delete staging file {path}: {ex.Message}");
+                Environment.ExitCode = 1;
+            }
         }
     }
 

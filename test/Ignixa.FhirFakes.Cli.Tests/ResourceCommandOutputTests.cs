@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.FhirFakes.Cli.Commands;
+using Ignixa.FhirFakes.EdgeCases;
 using Ignixa.Specification.Generated;
 using Ignixa.Tests.Shared;
 using Shouldly;
@@ -73,6 +74,127 @@ public class ResourceCommandOutputTests
 
         // Assert
         console.Error.ShouldContain("Did you mean 'Condition'?");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenAnotherRunsManifest_WhenPublishingUnseededOutput_ThenThrowsWithoutWritingAndKeepsTheManifest(bool withManifest)
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        await File.WriteAllTextAsync(Path.Combine(outDir.Path, "r4-patient-x.manifest.json"), "other run");
+        var before = Snapshot(outDir.Path);
+
+        // Act
+        await Should.ThrowAsync<IOException>(
+            () => ResourceCommand.PublishAsync(resourcePath, "{}", withManifest ? new MutationManifest("x", 1, []) : null, replaceExisting: false, CancellationToken.None));
+
+        // Assert
+        Snapshot(outDir.Path).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task GivenExistingResource_WhenWritingUnseededOutput_ThenOriginalBytesArePreserved()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        await File.WriteAllTextAsync(resourcePath, "earlier run");
+        var before = Snapshot(outDir.Path);
+
+        // Act
+        var exception = await Should.ThrowAsync<IOException>(
+            () => ResourceCommand.PublishAsync(resourcePath, "{}", new MutationManifest("x", 1, []), replaceExisting: false, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldContain("--seed");
+        Snapshot(outDir.Path).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task GivenSeededOutput_WhenPublishingWithACancelledToken_ThenNothingChangesAndNoStagingFileRemains()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        Directory.CreateDirectory(outDir.Path);
+        var resourcePath = Path.Combine(outDir.Path, "r4-patient-x.json");
+        await File.WriteAllTextAsync(resourcePath, "earlier resource");
+        await File.WriteAllTextAsync(Path.Combine(outDir.Path, "r4-patient-x.manifest.json"), "earlier manifest");
+        var before = Snapshot(outDir.Path);
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+
+        // Act
+        await Should.ThrowAsync<OperationCanceledException>(
+            () => ResourceCommand.PublishAsync(resourcePath, "{}", new MutationManifest("x", 1, []), replaceExisting: true, cancellation.Token));
+
+        // Assert
+        Snapshot(outDir.Path).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task GivenADirectoryAtTheManifestPath_WhenRerunningSeededWithEdgeCases_ThenExitsOneWithoutSuccessOrStagingFiles()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        (await RunResourceAsync("Patient", "--seed", "7", "--edge-cases", "temporal", "--out", outDir.Path)).ShouldBe(0);
+        string manifestPath = Directory.GetFiles(outDir.Path, "*.manifest.json").Single();
+        string resourcePath = Directory.GetFiles(outDir.Path).Single(path => path != manifestPath);
+        File.Delete(manifestPath);
+        Directory.CreateDirectory(manifestPath);
+        using var console = new ConsoleCapture();
+
+        // Act
+        int exitCode = await RunResourceAsync("Patient", "--seed", "7", "--edge-cases", "unicode", "--out", outDir.Path);
+
+        // Assert
+        exitCode.ShouldBe(1);
+        Snapshot(outDir.Path).Keys.ShouldBe([Path.GetFileName(resourcePath), Path.GetFileName(manifestPath)], ignoreOrder: true);
+        console.Out.ShouldNotContain("✓ Generated");
+        console.Error.ShouldContain(resourcePath);
+        console.Error.ShouldContain(manifestPath);
+    }
+
+    [Fact]
+    public async Task GivenAnEarlierManifestThatCannotBeReplaced_WhenRerunningSeeded_ThenNoStaleManifestRemains()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        (await RunResourceAsync("Patient", "--seed", "7", "--edge-cases", "temporal", "--out", outDir.Path)).ShouldBe(0);
+        string manifestPath = Directory.GetFiles(outDir.Path, "*.manifest.json").Single();
+        byte[] earlierManifest = await File.ReadAllBytesAsync(manifestPath);
+        int exitCode;
+        using (var console = new ConsoleCapture())
+        {
+            // On Windows an open handle that allows deletion blocks replacing the file but not deleting it, so publishing
+            // the new manifest fails after the resource is replaced. Other platforms replace it; either way the earlier
+            // manifest must not survive beside the new resource.
+            using var handle = new FileStream(manifestPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+
+            // Act
+            exitCode = await RunResourceAsync("Patient", "--seed", "7", "--edge-cases", "unicode", "--out", outDir.Path);
+        }
+
+        // Assert
+        if (OperatingSystem.IsWindows())
+        {
+            exitCode.ShouldBe(1);
+        }
+
+        if (exitCode == 0)
+        {
+            (await File.ReadAllBytesAsync(manifestPath)).ShouldNotBe(earlierManifest);
+        }
+        else
+        {
+            File.Exists(manifestPath).ShouldBeFalse();
+        }
+
+        Directory.GetFiles(outDir.Path).Length.ShouldBe(exitCode == 0 ? 2 : 1);
     }
 
     internal static async Task<int> RunResourceAsync(params string[] args)
