@@ -297,15 +297,9 @@ public sealed class USCorePatientProfile : IPatientProfile
             _ => throw new ArgumentException($"Patient.birthDate '{birthDate}' is not a FHIR date.", nameof(patient)),
         };
 
-        // A birth after today, or one whose 18th birthday lies past the calendar's end, is not adult; checking first
-        // also keeps AddYears in range.
+        // The year check keeps AddYears from overflowing past 9999; such a birth cannot be adult by any date anyway.
         DateOnly today = DateOnly.FromDateTime(now.UtcDateTime);
-        if (latestBirth > today || latestBirth.Year > DateOnly.MaxValue.Year - AdultAge)
-        {
-            return false;
-        }
-
-        return latestBirth.AddYears(AdultAge) <= today;
+        return latestBirth.Year <= DateOnly.MaxValue.Year - AdultAge && latestBirth.AddYears(AdultAge) <= today;
     }
 
     /// <inheritdoc />

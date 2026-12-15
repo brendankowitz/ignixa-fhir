@@ -236,28 +236,25 @@ public sealed class CarePlanState : ScenarioState
             var activityArray = new JsonArray();
             foreach (var activity in Activities)
             {
-                var activityNode = new JsonObject
+                var detail = new JsonObject
                 {
-                    ["detail"] = new JsonObject
-                    {
-                        ["status"] = activity.Status,
-                        ["code"] = FhirJson.CodeableConcept(activity.Detail, activity.Description ?? activity.Detail.Display)
-                    }
+                    ["status"] = activity.Status,
+                    ["code"] = FhirJson.CodeableConcept(activity.Detail, activity.Description ?? activity.Detail.Display)
                 };
 
                 // Add description if provided
                 if (!string.IsNullOrEmpty(activity.Description))
                 {
-                    activityNode["detail"]!.AsObject()["description"] = activity.Description;
+                    detail["description"] = activity.Description;
                 }
 
                 // Add scheduled timing if provided
                 if (activity.ScheduledStart.HasValue || activity.ScheduledEnd.HasValue)
                 {
-                    activityNode["detail"]!.AsObject()["scheduledPeriod"] = FhirDates.Period(activity.ScheduledStart, activity.ScheduledEnd);
+                    detail["scheduledPeriod"] = FhirDates.Period(activity.ScheduledStart, activity.ScheduledEnd);
                 }
 
-                activityArray.Add(activityNode);
+                activityArray.Add(new JsonObject { ["detail"] = detail });
             }
             node["activity"] = activityArray;
         }

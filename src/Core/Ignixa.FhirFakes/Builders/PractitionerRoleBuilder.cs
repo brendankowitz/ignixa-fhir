@@ -41,8 +41,8 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
     private bool _active = true;
     private string? _practitionerId;
     private string? _organizationId;
-    private readonly List<(string Code, string? System, string? Display)> _roles = [];
-    private readonly List<(string Code, string? System, string? Display)> _specialties = [];
+    private readonly List<(string Code, string System, string? Display)> _roles = [];
+    private readonly List<(string Code, string System, string? Display)> _specialties = [];
     private readonly List<string> _locationIds = [];
     private readonly List<string> _healthcareServiceIds = [];
 
@@ -248,7 +248,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         return JsonSourceNodeFactory.Parse<ResourceJsonNode>(practitionerRoleJson);
     }
 
-    private JsonArray BuildCodeableConcepts(List<(string Code, string? System, string? Display)> items)
+    private JsonArray BuildCodeableConcepts(List<(string Code, string System, string? Display)> items)
     {
         var array = new JsonArray();
 
@@ -256,13 +256,9 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         {
             var coding = new JsonObject
             {
-                ["code"] = code
+                ["code"] = code,
+                ["system"] = system,
             };
-
-            if (system is not null)
-            {
-                coding["system"] = system;
-            }
 
             if (display is not null)
             {

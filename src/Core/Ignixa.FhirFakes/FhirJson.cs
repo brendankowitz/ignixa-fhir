@@ -37,11 +37,7 @@ internal static class FhirJson
         return coding;
     }
 
-    public static JsonObject CodeableConcept(FhirCode code, string? text = null)
-    {
-        ArgumentNullException.ThrowIfNull(code);
-        return CodeableConcept(Coding(code), text);
-    }
+    public static JsonObject CodeableConcept(FhirCode code, string? text = null) => CodeableConcept(Coding(code), text);
 
     public static JsonObject CodeableConcept(string system, string code, string? display = null, string? text = null) =>
         CodeableConcept(Coding(system, code, display), text);

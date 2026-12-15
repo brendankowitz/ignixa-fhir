@@ -18,11 +18,6 @@ internal static class AgeHelper
 
     private static DateTime ReferenceDate => FakeClock.ReferenceTime.UtcDateTime;
 
-    /// <summary>
-    /// Calculates the birth year for a given target age as of <see cref="FakeClock.ReferenceTime"/>, assuming a
-    /// mid-year birthday (July 1).
-    /// </summary>
-    internal static int BirthYearFromAge(int age) => BirthYearFromAge(age, ReferenceDate);
 
     /// <summary>
     /// Calculates the birth year for a given target age as of <paramref name="asOf"/>, assuming a mid-year birthday
