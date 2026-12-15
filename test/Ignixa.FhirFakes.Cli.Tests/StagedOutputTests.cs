@@ -100,7 +100,15 @@ public class StagedOutputTests
             isValid: true,
             issues: [new ValidationIssue(IssueSeverity.Warning, ValidationHelper.TerminologyErrorCode, "Patient.maritalStatus", "terminology service unavailable")]);
 
-        // Act & Assert
-        ValidationHelper.IsInfrastructureFailure(result).ShouldBeTrue();
+        using var console = new ConsoleCapture();
+
+        // Act
+        bool failed = ValidationHelper.IsInfrastructureFailure(result);
+        ValidationHelper.DisplayResults(result, "Patient", "r4");
+
+        // Assert
+        failed.ShouldBeTrue();
+        console.Out.ShouldContain("VALIDATION INCOMPLETE");
+        console.Out.ShouldNotContain("✓ VALID");
     }
 }

@@ -97,7 +97,8 @@ internal static class ValidationHelper
         Console.WriteLine($"  FHIR Validation Results ({fhirVersion.ToUpperInvariant()})");
         Console.WriteLine("═══════════════════════════════════════════════════════════════");
         Console.WriteLine($"  Resource Type: {resourceType}");
-        Console.WriteLine($"  Status: {(result.IsValid ? "✓ VALID" : "✗ INVALID")}");
+        string status = IsInfrastructureFailure(result) ? "✗ VALIDATION INCOMPLETE" : result.IsValid ? "✓ VALID" : "✗ INVALID";
+        Console.WriteLine($"  Status: {status}");
         Console.WriteLine("═══════════════════════════════════════════════════════════════");
         Console.WriteLine();
 

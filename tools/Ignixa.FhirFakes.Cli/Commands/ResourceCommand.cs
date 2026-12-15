@@ -384,15 +384,26 @@ internal static class ResourceCommand
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                string leftBeside = replaceExisting
-                    ? DeleteEarlierManifest(manifestPath)
-                    : PathExists(manifestPath) ? "The file already there belongs to another run and was left in place." : "No manifest is beside it.";
+                string leftBeside = replaceExisting ? DeleteEarlierManifest(manifestPath) : DescribeOtherRunsManifest(manifestPath);
                 throw new IOException($"{resourcePath} was written, but its manifest {manifestPath} was not ({ex.Message}). {leftBeside}", ex);
             }
 
-            if (stagedManifest is null && !replaceExisting && PathExists(manifestPath))
+            if (stagedManifest is null && !replaceExisting)
             {
-                throw new IOException($"{resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
+                bool appeared;
+                try
+                {
+                    appeared = PathExists(manifestPath);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    throw new IOException($"{resourcePath} was written, but whether another run's manifest {manifestPath} is beside it could not be checked ({ex.Message}); inspect it before using either file.", ex);
+                }
+
+                if (appeared)
+                {
+                    throw new IOException($"{resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
+                }
             }
         }
         finally
@@ -413,6 +424,22 @@ internal static class ResourceCommand
         await using var writer = new StreamWriter(stream);
         await writer.WriteAsync(text.AsMemory(), cancellationToken);
         return stagingPath;
+    }
+
+    // Says what an unseeded run left beside its resource after failing to publish its own manifest, without letting a failed
+    // inspection replace that publication failure.
+    private static string DescribeOtherRunsManifest(string manifestPath)
+    {
+        try
+        {
+            return PathExists(manifestPath)
+                ? "The file already there belongs to another run and was left in place."
+                : "No manifest is beside it.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Whether a manifest is beside it could not be checked ({ex.Message}); inspect it before using either file.";
+        }
     }
 
     // Deletes a sidecar left by an earlier seeded run whose resource has just been replaced, and says what remains.
