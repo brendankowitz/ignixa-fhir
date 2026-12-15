@@ -420,12 +420,16 @@ public sealed class CarePlanState : ScenarioState
 
     #region Factory Methods
 
+    // Each predefined plan carries a stable Name, which keys its entropy scope: care plans have no defining code, so
+    // without it every predefined plan would share one key and inserting one would shift the others' ids and values.
+
     /// <summary>
     /// Creates a diabetes management care plan.
     /// </summary>
     /// <returns>A configured CarePlanState for diabetes management.</returns>
     public static CarePlanState DiabetesManagementPlan() => new()
     {
+        Name = "DiabetesManagementPlan",
         Title = "Diabetes Management Plan",
         Description = "Comprehensive care plan for Type 2 Diabetes management including blood glucose control, diet, and exercise.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],
@@ -447,6 +451,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for hypertension management.</returns>
     public static CarePlanState HypertensionManagementPlan() => new()
     {
+        Name = "HypertensionManagementPlan",
         Title = "Hypertension Management Plan",
         Description = "Blood pressure control through medication, lifestyle modifications, and regular monitoring.",
         Categories = [CategoryCodes.AssessPlan],
@@ -468,6 +473,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for cardiac rehabilitation.</returns>
     public static CarePlanState CardiacRehabilitationPlan() => new()
     {
+        Name = "CardiacRehabilitationPlan",
         Title = "Cardiac Rehabilitation Plan",
         Description = "Post-cardiac event rehabilitation program focusing on exercise, education, and lifestyle modification.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Episode],
@@ -490,6 +496,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for weight management.</returns>
     public static CarePlanState WeightLossPlan() => new()
     {
+        Name = "WeightLossPlan",
         Title = "Weight Management Plan",
         Description = "Structured weight loss program through diet, exercise, and behavioral modification.",
         Categories = [CategoryCodes.AssessPlan],
@@ -511,6 +518,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for chronic pain management.</returns>
     public static CarePlanState ChronicPainManagementPlan() => new()
     {
+        Name = "ChronicPainManagementPlan",
         Title = "Chronic Pain Management Plan",
         Description = "Multimodal approach to chronic pain management including medication, therapy, and lifestyle modifications.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],
@@ -532,6 +540,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for post-operative recovery.</returns>
     public static CarePlanState PostSurgicalCarePlan() => new()
     {
+        Name = "PostSurgicalCarePlan",
         Title = "Post-Surgical Recovery Plan",
         Description = "Comprehensive post-operative care plan including wound care, pain management, and rehabilitation.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Episode],
@@ -553,6 +562,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for smoking cessation.</returns>
     public static CarePlanState SmokingCessationPlan() => new()
     {
+        Name = "SmokingCessationPlan",
         Title = "Smoking Cessation Plan",
         Description = "Structured smoking cessation program with counseling and pharmacotherapy support.",
         Categories = [CategoryCodes.AssessPlan],
@@ -574,6 +584,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for mental health management.</returns>
     public static CarePlanState MentalHealthCarePlan() => new()
     {
+        Name = "MentalHealthCarePlan",
         Title = "Mental Health Care Plan",
         Description = "Integrated care plan for mental health management including therapy, medication, and support.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],

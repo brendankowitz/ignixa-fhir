@@ -115,6 +115,48 @@ public class ScenarioIsolationTests
             .ShouldBe(original.Conditions.Single(c => ConditionCode(c) == hypertension).Id);
     }
 
+    [Fact]
+    public void GivenGoalOfAnotherCodeInsertedBefore_WhenBuilding_ThenExistingGoalIsUnchanged()
+    {
+        // Act
+        var original = new ScenarioBuilder(_schemaProvider, seed: 17)
+            .WithPatient(p => p.WithAge(50))
+            .AddGlucoseControlGoal()
+            .Build();
+        var edited = new ScenarioBuilder(_schemaProvider, seed: 17)
+            .WithPatient(p => p.WithAge(50))
+            .AddBloodPressureControlGoal()
+            .AddGlucoseControlGoal()
+            .Build();
+
+        // Assert
+        original.Goals.Count.ShouldBe(1);
+        edited.Goals.Count.ShouldBe(2);
+        Json(edited.Goals[1]).ShouldBe(Json(original.Goals[0]));
+        edited.Goals[0].Id.ShouldNotBe(edited.Goals[1].Id);
+    }
+
+    [Fact]
+    public void GivenPredefinedCarePlanInsertedBefore_WhenBuilding_ThenExistingCarePlanIsUnchanged()
+    {
+        // Act
+        var original = new ScenarioBuilder(_schemaProvider, seed: 19)
+            .WithPatient(p => p.WithAge(50))
+            .AddDiabetesManagementPlan()
+            .Build();
+        var edited = new ScenarioBuilder(_schemaProvider, seed: 19)
+            .WithPatient(p => p.WithAge(50))
+            .AddHypertensionManagementPlan()
+            .AddDiabetesManagementPlan()
+            .Build();
+
+        // Assert
+        original.CarePlans.Count.ShouldBe(1);
+        edited.CarePlans.Count.ShouldBe(2);
+        Json(edited.CarePlans[1]).ShouldBe(Json(original.CarePlans[0]));
+        edited.CarePlans[0].Id.ShouldNotBe(edited.CarePlans[1].Id);
+    }
+
     private ScenarioContext BuildWithComposite(CompositeState composite) =>
         new ScenarioBuilder(_schemaProvider, seed: 13)
             .WithPatient(p => p.WithAge(50))

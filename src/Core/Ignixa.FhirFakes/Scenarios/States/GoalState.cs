@@ -27,8 +27,10 @@ public record GoalTarget(
 /// Goals define measurable objectives that care plans and interventions aim to achieve.
 /// Supports US Core compliance for care coordination scenarios.
 /// </summary>
-public sealed class GoalState : ScenarioState
+public sealed class GoalState : ScenarioState, ICodedScenarioState
 {
+    FhirCode ICodedScenarioState.Code => Description;
+
     /// <summary>
     /// Gets or sets the goal description code (SNOMED CT).
     /// Describes what the goal is trying to achieve.
