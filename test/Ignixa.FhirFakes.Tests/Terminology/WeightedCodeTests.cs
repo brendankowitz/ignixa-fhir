@@ -49,4 +49,24 @@ public class WeightedCodeTests
         copy.ShouldNotBe(weighted);
         (weighted with { }).ShouldBe(weighted);
     }
+
+    [Fact]
+    public void GivenCodesDifferingOnlyInDisplay_WhenCompared_ThenEqualWithEqualHashes()
+    {
+        // Arrange
+        var first = new WeightedCode(new FhirCode("urn:example:codes", "a", "Alpha"), 0.5);
+        var second = new WeightedCode(new FhirCode("urn:example:codes", "a", "Another display"), 0.5);
+
+        // Act / Assert
+        first.ShouldBe(second);
+        first.GetHashCode().ShouldBe(second.GetHashCode());
+    }
+
+    [Theory]
+    [InlineData("urn:example:other", "a", 0.5)]
+    [InlineData("urn:example:codes", "b", 0.5)]
+    [InlineData("urn:example:codes", "a", 0.25)]
+    public void GivenSystemCodeOrWeightDiffering_WhenCompared_ThenNotEqual(string system, string code, double weight) =>
+        new WeightedCode(new FhirCode(system, code, "Alpha"), weight).ShouldNotBe(new WeightedCode(new FhirCode("urn:example:codes", "a", "Alpha"), 0.5));
 }
+

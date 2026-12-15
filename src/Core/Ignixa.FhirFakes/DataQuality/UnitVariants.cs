@@ -33,6 +33,7 @@ public static class UnitVariants
     private static readonly IReadOnlyList<string> Milliliters = Array.AsReadOnly<string>(["ml", "ML", "cc"]);
 
     /// <summary>Returns the variants of <paramref name="unit"/>, in a fixed order; empty when it has none.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="unit"/> is null.</exception>
     public static IReadOnlyList<string> Of(string unit)
     {
         ArgumentNullException.ThrowIfNull(unit);
@@ -64,6 +65,7 @@ public static class UnitVariants
     /// Whether <paramref name="text"/> is a variant spelling of <paramref name="unit"/>: one of its authored variants
     /// (<see cref="Of"/>), or the unit in another letter case. The unit itself is not a variant of itself.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="text"/> or <paramref name="unit"/> is null.</exception>
     public static bool IsVariantOf(string text, string unit)
     {
         ArgumentNullException.ThrowIfNull(text);

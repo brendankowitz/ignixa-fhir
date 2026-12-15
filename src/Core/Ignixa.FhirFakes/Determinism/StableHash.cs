@@ -11,14 +11,16 @@ using System.Text;
 namespace Ignixa.FhirFakes.Determinism;
 
 /// <summary>
-/// Platform-independent, allocation-free hashing built on the SplitMix64 finalizer. Every value is
-/// frozen: generated ids and random draws derive from these functions, so any change to their
-/// output changes generated output and is a breaking change.
+/// Platform-independent hashing built on the SplitMix64 finalizer. Every value is frozen: generated
+/// ids and random draws derive from these functions, so any change to their output changes generated
+/// output and is a breaking change.
 /// </summary>
 /// <remarks>
 /// Input is read as little-endian 8-byte lanes on every platform; a final partial lane is
 /// zero-padded and the input length is folded into the finalization, so inputs that differ only by
-/// trailing zero bytes hash differently. This is not a cryptographic hash.
+/// trailing zero bytes hash differently. Byte spans hash without allocating; the string overloads
+/// encode into stack storage or, for long strings, a buffer rented from <see cref="ArrayPool{T}.Shared"/>.
+/// This is not a cryptographic hash.
 /// </remarks>
 public static class StableHash
 {
@@ -85,13 +87,15 @@ public static class StableHash
     /// <see cref="Hash64(ReadOnlySpan{byte}, ulong)"/> over those bytes. Lone surrogates encode as
     /// U+FFFD, as <see cref="Encoding.UTF8"/> does.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="utf16"/> is null.</exception>
     public static ulong Hash64(string utf16, ulong seed) => (ulong)Hash128(utf16, seed);
 
     /// <summary>
-    /// Hashes the UTF-8 encoding of <paramref name="utf16"/> to 128 bits without allocating: short
-    /// strings encode on the stack, longer ones into a pooled buffer. Lone surrogates encode as
-    /// U+FFFD, as <see cref="Encoding.UTF8"/> does.
+    /// Hashes the UTF-8 encoding of <paramref name="utf16"/> to 128 bits: short strings encode into
+    /// stack storage, longer ones into a buffer rented from <see cref="ArrayPool{T}.Shared"/>. Lone
+    /// surrogates encode as U+FFFD, as <see cref="Encoding.UTF8"/> does.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="utf16"/> is null.</exception>
     public static UInt128 Hash128(string utf16, ulong seed)
     {
         ArgumentNullException.ThrowIfNull(utf16);

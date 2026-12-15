@@ -47,6 +47,7 @@ public sealed class FaultDecisions
     /// resource kind), a <paramref name="scope"/> (such as the owning patient) and a <paramref name="localKey"/> unique
     /// within them, so it is stable across runs and seeds.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="localKey"/> is null.</exception>
     public static ulong ResourceKey(uint discriminator, long scope, string localKey)
     {
         ArgumentNullException.ThrowIfNull(localKey);

@@ -10,6 +10,10 @@ namespace Ignixa.FhirFakes.Terminology;
 /// A code and its relative weight in a table drawn with <see cref="Determinism.WeightedChoice{T}"/>. Weights need not sum
 /// to 1; a table is normalized when it is drawn.
 /// </summary>
+/// <remarks>
+/// Equality compares <see cref="Code"/> by <see cref="FhirCode"/>'s identity (system and code; the display is ignored)
+/// and <see cref="Weight"/> by value, so two entries differing only in display are equal.
+/// </remarks>
 /// <param name="Code">The coded value.</param>
 /// <param name="Weight">The relative weight: finite and at least 0.</param>
 /// <exception cref="ArgumentNullException"><paramref name="Code"/> is null, on construction or in a <c>with</c> expression.</exception>
@@ -20,6 +24,7 @@ public sealed record WeightedCode(FhirCode Code, double Weight)
     private readonly double _weight = Validate(Weight, nameof(Weight));
 
     /// <summary>The coded value.</summary>
+    /// <exception cref="ArgumentNullException">The value initialized is null.</exception>
     public FhirCode Code
     {
         get => _code;
@@ -27,6 +32,7 @@ public sealed record WeightedCode(FhirCode Code, double Weight)
     }
 
     /// <summary>The relative weight: finite and at least 0.</summary>
+    /// <exception cref="ArgumentException">The value initialized is negative or not finite.</exception>
     public double Weight
     {
         get => _weight;

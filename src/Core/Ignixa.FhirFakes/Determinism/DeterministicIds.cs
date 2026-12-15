@@ -22,6 +22,7 @@ public static class DeterministicIds
     /// <param name="discriminator">Separates ids within a family, for example a resource kind.</param>
     /// <param name="scope">The owning entity, for example a patient or facility index.</param>
     /// <param name="localKey">Names the resource within its scope.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="localKey"/> is null.</exception>
     public static string Derive(ulong seed, ulong domain, uint discriminator, long scope, string localKey)
     {
         ArgumentNullException.ThrowIfNull(localKey);
