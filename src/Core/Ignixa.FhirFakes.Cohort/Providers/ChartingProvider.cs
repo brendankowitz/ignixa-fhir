@@ -285,7 +285,7 @@ internal sealed class ChartingProvider : ICohortProvider
     {
         public TextItem(
             string code, string display, double share, ulong scope, (string Code, string Display, double Weight)[] texts, string? Category = null)
-            : this(code, display, share, scope, new WeightedCodes(texts), [.. texts.Select(entry => entry.Display)], Category)
+            : this(code, display, share, scope, new WeightedCodes($"text item {code}", texts), [.. texts.Select(entry => entry.Display)], Category)
         {
         }
 

@@ -18,18 +18,33 @@ internal sealed class WeightedCodes
 {
     private readonly WeightedChoice<CodedValue> _choice;
 
+    /// <param name="table">The table's name, which every validation error names.</param>
     /// <param name="entries">
     /// The codes, their displays and their non-negative weights, which must sum to a positive value; codes must be distinct.
     /// </param>
-    public WeightedCodes(IEnumerable<(string Code, string Display, double Weight)> entries)
+    /// <exception cref="ArgumentException">
+    /// A code repeats, or the weights are invalid (the weight table's own error is the inner exception); the message names
+    /// <paramref name="table"/>.
+    /// </exception>
+    public WeightedCodes(string table, IEnumerable<(string Code, string Display, double Weight)> entries)
     {
         var sorted = entries.OrderBy(entry => entry.Code, StringComparer.Ordinal).ToList();
-        if (sorted.Select(entry => entry.Code).Distinct(StringComparer.Ordinal).Count() != sorted.Count)
+        for (int i = 1; i < sorted.Count; i++)
         {
-            throw new ArgumentException("Codes must be distinct.", nameof(entries));
+            if (string.Equals(sorted[i].Code, sorted[i - 1].Code, StringComparison.Ordinal))
+            {
+                throw new ArgumentException($"Table '{table}' lists code '{sorted[i].Code}' more than once; codes must be distinct.", nameof(entries));
+            }
         }
 
-        _choice = new WeightedChoice<CodedValue>([.. sorted.Select(entry => (new CodedValue(entry.Code, entry.Display), entry.Weight))]);
+        try
+        {
+            _choice = new WeightedChoice<CodedValue>([.. sorted.Select(entry => (new CodedValue(entry.Code, entry.Display), entry.Weight))]);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new ArgumentException($"Table '{table}' has invalid weights: {exception.Message}", nameof(entries), exception);
+        }
     }
 
     /// <summary>
@@ -39,9 +54,12 @@ internal sealed class WeightedCodes
     /// <param name="table">The table's name, for errors.</param>
     /// <param name="system">The code system the provider writes for every code of the table.</param>
     /// <param name="weights">The weighted codes.</param>
-    /// <exception cref="ArgumentException">A code is not of <paramref name="system"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// A code is not of <paramref name="system"/>, a code repeats, or the weights are invalid; the message names
+    /// <paramref name="table"/>.
+    /// </exception>
     public static WeightedCodes Of(string table, string system, IEnumerable<WeightedCode> weights) =>
-        new(weights.Select(weight => weight.Code.System == system
+        new(table, weights.Select(weight => weight.Code.System == system
             ? (weight.Code.Code, weight.Code.Display, weight.Weight)
             : throw new ArgumentException(
                 $"Table '{table}' writes codes of {system}, but its code '{weight.Code.Code}' is of {weight.Code.System}.",
