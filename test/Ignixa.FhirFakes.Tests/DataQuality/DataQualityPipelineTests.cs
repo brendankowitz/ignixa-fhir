@@ -514,10 +514,66 @@ public class DataQualityPipelineTests
     [InlineData(FaultKind.ExactDuplicate)]
     [InlineData(FaultKind.DuplicateIdentifier)]
     [InlineData(FaultKind.BoilerplateNarrative)]
-    [InlineData((FaultKind)15)]
     public void GivenFaultNotApplicableToOneResource_WhenConstructed_ThenThrows(FaultKind fault) =>
         Should.Throw<ArgumentException>(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [fault] = 0.1 }))
             .Message.ShouldContain(fault.ToString());
+
+    [Theory]
+    [InlineData(15)]
+    [InlineData(999)]
+    [InlineData(-1)]
+    public void GivenUndefinedFaultKind_WhenConstructed_ThenThrowsArgumentOutOfRangeNamingItUnknown(int value)
+    {
+        // Act
+        var exception = Should.Throw<ArgumentOutOfRangeException>(
+            () => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [(FaultKind)value] = 0.1 }));
+
+        // Assert
+        exception.ParamName.ShouldBe("rates");
+        exception.ActualValue.ShouldBe((FaultKind)value);
+        exception.Message.ShouldContain("Unknown data-quality fault");
+        exception.Message.ShouldNotContain("cohort engine");
+    }
+
+    [Fact]
+    public void GivenRatesThatCanBeEnumeratedOnce_WhenConstructed_ThenFaultsApply()
+    {
+        // Arrange
+        var rates = new SingleEnumerationRates(new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1, [FaultKind.UnitVariant] = 0 });
+        var pipeline = new DataQualityPipeline(Seed, Schema, rates);
+        ResourceJsonNode resource = ResourceJsonNode.Parse(Observation);
+
+        // Act
+        MutationManifest manifest = pipeline.Apply(resource);
+
+        // Assert
+        rates.Enumerations.ShouldBe(1);
+        manifest.Mutations.ShouldHaveSingleItem().Fault.ShouldBe(FaultKind.CorrectedStatus);
+    }
+
+    [Fact]
+    public void GivenCodeSystemFallbackRatedAtScaleZero_WhenConstructedWithoutLocalSystem_ThenSucceeds() =>
+        Should.NotThrow(() => new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CodeSystemFallback] = 0.5 }, scale: 0));
+
+    [Theory]
+    [InlineData("""{"resourceType":"Observation","id":42,"status":"final"}""", "42")]
+    [InlineData("""{"resourceType":"Observation","id":{"value":"x"},"status":"final"}""", "{\"value\":\"x\"}")]
+    [InlineData("""{"resourceType":"Observation","id":"","status":"final"}""", "\"\"")]
+    public void GivenIdThatIsNotANonEmptyString_WhenApplied_ThenThrowsArgumentExceptionNamingIt(string json, string shown)
+    {
+        // Arrange
+        var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [FaultKind.CorrectedStatus] = 1 });
+        ResourceJsonNode resource = ResourceJsonNode.Parse(json);
+
+        // Act
+        var exception = Should.Throw<ArgumentException>(() => pipeline.Apply(resource));
+
+        // Assert
+        exception.ShouldBeOfType<ArgumentException>();
+        exception.ParamName.ShouldBe("resource");
+        exception.Message.ShouldContain(shown);
+        resource.MutableNode()["status"]!.GetValue<string>().ShouldBe("final");
+    }
 
     [Fact]
     public void GivenEveryFaultKind_WhenClassified_ThenSupportedOrRejected()
@@ -638,4 +694,30 @@ public class DataQualityPipelineTests
 
     private static Dictionary<FaultKind, double> Reversed(Dictionary<FaultKind, double> rates) =>
         rates.Reverse().ToDictionary(rate => rate.Key, rate => rate.Value);
+
+    // Rates whose second enumeration fails, as a lazily computed or one-shot source would.
+    private sealed class SingleEnumerationRates(Dictionary<FaultKind, double> inner) : IReadOnlyDictionary<FaultKind, double>
+    {
+        public int Enumerations { get; private set; }
+
+        public int Count => inner.Count;
+
+        public IEnumerable<FaultKind> Keys => inner.Keys;
+
+        public IEnumerable<double> Values => inner.Values;
+
+        public double this[FaultKind key] => inner[key];
+
+        public bool ContainsKey(FaultKind key) => inner.ContainsKey(key);
+
+        public bool TryGetValue(FaultKind key, out double value) => inner.TryGetValue(key, out value);
+
+        public IEnumerator<KeyValuePair<FaultKind, double>> GetEnumerator()
+        {
+            Enumerations++;
+            return Enumerations == 1 ? inner.GetEnumerator() : throw new InvalidOperationException("The rates were enumerated twice.");
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

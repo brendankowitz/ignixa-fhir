@@ -28,10 +28,15 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// rating another fault never changes which resources a fault is decided for. The element a decided fault lands on is
 /// chosen, with <see cref="FaultDecisions.Choose"/>, among its candidates in the resource as given, in schema-typed
 /// depth-first order; <c>meta</c>, of the resource or of any contained one, is never a candidate. Faults apply in
-/// ascending <see cref="FaultKind"/> order; a fault whose element is, contains or lies within one an earlier fault
-/// changed is skipped (as a unit cannot be both missing and misspelled) and not recorded. Every change is prepared
-/// before the first is written, so a chosen element that cannot take its fault fails the call before anything changes.
-/// Immutable; <see cref="Apply"/> may run concurrently on distinct resources.
+/// ascending <see cref="FaultKind"/> order. A fault decided for a resource applies only when the resource has an
+/// eligible target that does not overlap an earlier change: with no candidate, or when its element is, contains or lies
+/// within one an earlier fault changed (as a unit cannot be both missing and misspelled), it is skipped and not
+/// recorded. Every change is prepared before the first is written, so a chosen element that cannot take its fault fails
+/// the call before anything changes.
+/// </para>
+/// <para>
+/// Thread safety: the pipeline is immutable, so <see cref="Apply"/> may run concurrently, provided concurrent calls are
+/// given distinct resources and the schema provider is safe for concurrent reads.
 /// </para>
 /// </remarks>
 public sealed class DataQualityPipeline
@@ -53,14 +58,18 @@ public sealed class DataQualityPipeline
     /// <param name="scale">A non-negative multiplier of every rate.</param>
     /// <param name="localCodeSystem">
     /// The absolute URI of the local code system <see cref="FaultKind.CodeSystemFallback"/> writes; required when that
-    /// fault has a positive rate.
+    /// fault's effective probability (its rate times <paramref name="scale"/>) is positive.
     /// </param>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> or <paramref name="rates"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="rates"/> contains a fault not in <see cref="SupportedFaults"/> (even at rate 0),
+    /// <paramref name="rates"/> contains a defined fault not in <see cref="SupportedFaults"/> (even at rate 0),
     /// <paramref name="localCodeSystem"/> is not absolute, or <see cref="FaultKind.CodeSystemFallback"/> has a positive
-    /// rate and <paramref name="localCodeSystem"/> is null.
+    /// effective probability and <paramref name="localCodeSystem"/> is null.
     /// </exception>
-    /// <exception cref="ArgumentOutOfRangeException">A rate is outside [0, 1], or <paramref name="scale"/> is negative or not finite.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="rates"/> contains a value that is not a defined <see cref="FaultKind"/>, a rate is outside [0, 1],
+    /// or <paramref name="scale"/> is negative or not finite.
+    /// </exception>
     public DataQualityPipeline(
         int seed,
         IFhirSchemaProvider schemaProvider,
@@ -75,8 +84,16 @@ public sealed class DataQualityPipeline
             throw new ArgumentOutOfRangeException(nameof(scale), scale, "The scale must be a finite non-negative number.");
         }
 
+        // One pass validates and keeps the faults with a positive effective probability, which are then put in ascending
+        // fault order, so the outcome never depends on the dictionary's enumeration order.
+        var faults = new List<(FaultKind Fault, double Probability)>(rates.Count);
         foreach ((FaultKind fault, double rate) in rates)
         {
+            if (!Enum.IsDefined(fault))
+            {
+                throw new ArgumentOutOfRangeException(nameof(rates), fault, "Unknown data-quality fault.");
+            }
+
             if (!SingleResourceFaults.Supported.Contains(fault))
             {
                 throw new ArgumentException($"Fault {fault} is not applied to a single resource; the cohort engine applies it.", nameof(rates));
@@ -86,16 +103,16 @@ public sealed class DataQualityPipeline
             {
                 throw new ArgumentOutOfRangeException(nameof(rates), rate, $"The rate of {fault} must be in [0, 1].");
             }
+
+            double probability = Math.Min(1, rate * scale);
+            if (probability > 0)
+            {
+                faults.Add((fault, probability));
+            }
         }
 
-        // Ascending fault order, so the outcome never depends on the dictionary's enumeration order.
-        _faults =
-        [
-            .. rates
-                .Select(rate => (Fault: rate.Key, Probability: Math.Min(1, rate.Value * scale)))
-                .Where(rate => rate.Probability > 0)
-                .OrderBy(rate => rate.Fault),
-        ];
+        faults.Sort((first, second) => first.Fault.CompareTo(second.Fault));
+        _faults = [.. faults];
 
         if (localCodeSystem is { IsAbsoluteUri: false })
         {
@@ -104,7 +121,7 @@ public sealed class DataQualityPipeline
 
         if (localCodeSystem is null && _faults.Any(rate => rate.Fault == FaultKind.CodeSystemFallback))
         {
-            throw new ArgumentException($"{FaultKind.CodeSystemFallback} is rated, so a local code system is required.", nameof(localCodeSystem));
+            throw new ArgumentException($"{FaultKind.CodeSystemFallback} has a positive effective probability, so a local code system is required.", nameof(localCodeSystem));
         }
 
         _seed = seed;
@@ -117,9 +134,11 @@ public sealed class DataQualityPipeline
     public static IReadOnlyList<FaultKind> SupportedFaults => SingleResourceFaults.Supported;
 
     /// <summary>Injects the decided faults into <paramref name="resource"/> in place and returns a manifest of every change.</summary>
+    /// <exception cref="ArgumentNullException"><paramref name="resource"/> is null.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="resource"/> has no id, which keys its decisions; its <c>resourceType</c> is not a string naming a
-    /// type of the schema provider; or it is tagged with a FHIR version other than the schema provider's.
+    /// <paramref name="resource"/> has no id, or an id that is not a non-empty JSON string (the id keys its decisions);
+    /// its <c>resourceType</c> is not a string naming a type of the schema provider; or it is tagged with a FHIR version
+    /// other than the schema provider's.
     /// </exception>
     /// <exception cref="InvalidOperationException">
     /// A chosen element does not hold what its fault changes; the message names the element, and the resource is unchanged.
@@ -131,10 +150,15 @@ public sealed class DataQualityPipeline
         // The element tree is cached; the caller may have changed the JSON since it was built, and targets in a stale tree
         // would point at detached nodes, reporting changes the resource never receives.
         resource.InvalidateCaches();
-        string id = resource.Id;
+
+        // Read raw, as ResourceJsonNode.Id throws InvalidOperationException on an id that is not a string.
+        JsonNode? idNode = resource.MutableNode["id"];
+        string? id = idNode is JsonValue idValue && idValue.TryGetValue(out string? idText) ? idText : null;
         if (string.IsNullOrEmpty(id))
         {
-            throw new ArgumentException("The resource needs an id: fault decisions are keyed by its type and id.", nameof(resource));
+            throw new ArgumentException(
+                $"The resource needs a non-empty string id, not {idNode?.ToJsonString() ?? "none"}: fault decisions are keyed by its type and id.",
+                nameof(resource));
         }
 
         // Untagged and Unspecified resources are typed by the schema provider as they are.
