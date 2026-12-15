@@ -52,6 +52,10 @@ namespace Ignixa.FhirFakes.Scenarios;
 /// var patient2 = new PatientBuilder(schemaProvider).WithAge(42).Build();
 /// </example>
 /// </summary>
+/// <remarks>
+/// Not thread-safe: configure and build an instance from one thread at a time. Separate instances can build
+/// concurrently.
+/// </remarks>
 public sealed class ScenarioBuilder
 {
     private readonly List<ScenarioState> _states = [];
@@ -95,6 +99,8 @@ public sealed class ScenarioBuilder
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     /// <param name="options">The run seed and clock.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> or <paramref name="options"/> is
+    /// <see langword="null"/>.</exception>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider, FakeGenerationOptions options)
     {
         ArgumentNullException.ThrowIfNull(schemaProvider);

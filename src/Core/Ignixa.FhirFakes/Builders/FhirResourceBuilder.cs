@@ -55,6 +55,8 @@ namespace Ignixa.FhirFakes.Builders;
 ///     .WithProfile("http://example.org/fhir/StructureDefinition/MyProfile")
 ///     .Build();
 /// </code>
+///
+/// Builders are not thread-safe: configure and build an instance from one thread at a time.
 /// </remarks>
 public abstract class FhirResourceBuilder<TBuilder>
     where TBuilder : FhirResourceBuilder<TBuilder>
@@ -183,6 +185,7 @@ public abstract class FhirResourceBuilder<TBuilder>
     /// </summary>
     /// <param name="clock">The clock to use.</param>
     /// <returns>This builder instance for method chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="clock"/> is <see langword="null"/>.</exception>
     public TBuilder WithClock(TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);

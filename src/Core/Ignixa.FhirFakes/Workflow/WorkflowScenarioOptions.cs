@@ -14,7 +14,10 @@ namespace Ignixa.FhirFakes.Workflow;
 /// </summary>
 public sealed record WorkflowScenarioOptions
 {
-    /// <summary>Seed for reproducible generation. Null means seed 0: every run is reproducible.</summary>
+    /// <summary>
+    /// Seed for reproducible generation. Null means seed 0. With a fixed <see cref="Clock"/> and the same library
+    /// version, pack, parameters and seed, runs produce the same output.
+    /// </summary>
     public int? Seed { get; init; }
 
     /// <summary>

@@ -213,12 +213,17 @@ public sealed class USCorePatientProfile : IPatientProfile
     /// <summary>
     /// Adds the US Core birth sex extension (matching administrative gender), and draws a marital status for adults and a
     /// preferred communication language from the cited <see cref="UsCoreDemographics"/> weights. Elements the patient
-    /// already has are kept. Draws: one uniform per element it adds (none when already present), from the builder's
-    /// randomizer. A patient without a birthDate is treated as not adult.
+    /// already has are kept. Birth sex is derived from gender without a draw; marital status and language each consume
+    /// one uniform draw from the builder's randomizer only when added. A patient without a birthDate is treated as not
+    /// adult.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="patient"/> or <paramref name="context"/> is
+    /// <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
     /// Patient.birthDate is not a FHIR date string, or Patient.extension is not an array of JSON objects.
     /// </exception>
+    /// <exception cref="InvalidOperationException">Patient.gender, or the url of an existing extension, is present but
+    /// is not a JSON string.</exception>
     public void ApplyElements(JsonObject patient, PatientProfileContext context)
     {
         ArgumentNullException.ThrowIfNull(patient);

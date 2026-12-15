@@ -12,8 +12,10 @@ namespace Ignixa.FhirFakes.Generation;
 /// <summary>
 /// Keyed entropy for one generation run. Every seed and id is a pure function of
 /// (run seed, scope path, purpose, per-purpose counter), so a scope's draws never depend on how many draws
-/// other scopes made: inserting or changing one scenario state leaves the other states' random draws and ids
-/// unchanged. Values derived from shared context, such as <c>CurrentTime</c>, can still change.
+/// other scopes made. Inserting or changing a scenario state whose key differs from its siblings' therefore leaves
+/// their random draws and ids unchanged; siblings sharing a key are numbered by occurrence, so inserting or reordering
+/// one of them changes the values and ids of those after it. Output derived from shared simulation state, such as
+/// <c>CurrentTime</c>, can also change downstream.
 /// </summary>
 /// <remarks>
 /// Not thread-safe; a run is generated on one thread. Scopes nest (for example a sub-scenario inside a state) and

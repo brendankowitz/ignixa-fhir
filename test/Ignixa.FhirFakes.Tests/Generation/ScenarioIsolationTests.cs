@@ -17,8 +17,10 @@ using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
 namespace Ignixa.FhirFakes.Tests.Generation;
 
 /// <summary>
-/// A state's ids and random values come from sub-streams keyed by its own identity, so editing one state leaves the
-/// output of every other state unchanged.
+/// A state's ids and random values come from sub-streams keyed by its own identity, so inserting or editing a state
+/// with a different key leaves the other states' streams unchanged. Siblings sharing a key are numbered by occurrence,
+/// so inserting or reordering them changes their values and ids, and shared simulation state (such as CurrentTime) can
+/// still change downstream output.
 /// </summary>
 public class ScenarioIsolationTests
 {

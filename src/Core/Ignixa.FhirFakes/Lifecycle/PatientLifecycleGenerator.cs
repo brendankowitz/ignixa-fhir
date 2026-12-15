@@ -47,6 +47,9 @@ namespace Ignixa.FhirFakes.Lifecycle;
 /// executing all applicable lifecycle events at each age. Events determine their
 /// applicability based on age and may be one-time (conditions) or recurring (wellness visits).
 /// </para>
+/// <para>
+/// Not thread-safe: configure and simulate an instance from one thread at a time.
+/// </para>
 /// </remarks>
 /// <param name="schemaProvider">The FHIR schema provider for version-appropriate resource generation.</param>
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
@@ -92,8 +95,9 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     public TimeProvider Clock => _clock;
 
     /// <summary>
-    /// Sets the run seed. The same seed, clock and configuration always simulate the same life; lives with different
-    /// demographics (gender, birth year, names, postal code, area code) get different ids under one seed.
+    /// Sets the run seed. With a fixed clock, the same library version, configuration, seed and sequence of calls
+    /// simulate the same life; lives with different demographics (gender, birth year, names, postal code, area code)
+    /// get different ids under one seed.
     /// </summary>
     /// <param name="seed">The run seed.</param>
     /// <returns>The current generator instance for fluent chaining.</returns>
@@ -130,6 +134,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     /// </summary>
     /// <param name="clock">The clock to use; pass <see cref="TimeProvider.System"/> for wall-clock time.</param>
     /// <returns>The current generator instance for fluent chaining.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="clock"/> is <see langword="null"/>.</exception>
     public PatientLifecycleGenerator WithClock(TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
@@ -447,8 +452,10 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
             context.SetAttribute("age", age);
 
             // Execute all applicable events for this age (in order added), each in its own entropy scope keyed by
-            // age, event name and occurrence, so adding an event does not change the others' random draws and ids
-            // (values derived from shared context, such as CurrentTime, can still change)
+            // age, event name and occurrence. Adding an event with a different name leaves the others' random draws
+            // and ids unchanged; events sharing a name are numbered by occurrence, so inserting or reordering one of
+            // them changes those after it. Output derived from shared simulation state, such as CurrentTime, can also
+            // change downstream.
             var occurrences = new OccurrenceKeys();
             foreach (var evt in _events)
             {

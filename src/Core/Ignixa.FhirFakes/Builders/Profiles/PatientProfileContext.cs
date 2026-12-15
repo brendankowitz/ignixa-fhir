@@ -9,6 +9,10 @@ namespace Ignixa.FhirFakes.Builders.Profiles;
 /// What a profile sees when it adds its own elements to a built patient (see
 /// <see cref="IPatientProfile.ApplyElements"/>). Created by the patient builder.
 /// </summary>
+/// <remarks>
+/// Use it only during <see cref="IPatientProfile.ApplyElements"/>: its randomizer belongs to the builder, so keeping it
+/// and drawing later would shift the builder's subsequent values, and it is not safe to share across threads.
+/// </remarks>
 public sealed class PatientProfileContext
 {
     internal PatientProfileContext(IReadOnlyDictionary<string, object> attributes, Bogus.Randomizer randomizer, DateTimeOffset now)

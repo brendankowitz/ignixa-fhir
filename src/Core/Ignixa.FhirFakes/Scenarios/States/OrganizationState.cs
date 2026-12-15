@@ -33,8 +33,9 @@ public sealed class OrganizationState : ScenarioState
     private readonly DemographicsDataProvider _demographics = DemographicsDataProvider.CreateDefault();
 
     /// <summary>
-    /// Gets the organization name. Factories called without a name set a generic label here and draw the
-    /// organization's actual name from the state's keyed stream when it executes, so it varies with the run seed.
+    /// Gets the organization name. Factories called without a name resolve the default at execution, drawing the
+    /// organization's actual name from the scenario's keyed entropy, so it varies with the run seed; before execution
+    /// (and on the state itself afterwards) this returns only a generic label such as "Hospital".
     /// </summary>
     public required string OrganizationName { get; init; }
 

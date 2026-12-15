@@ -186,7 +186,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// Seeding is opt-in. When set, the builder uses a single seeded <see cref="Bogus.Randomizer"/>
     /// as the sole source of randomness (names, address, BMI, telecom, profile elements such as US Core marital status
     /// and language, and the default id).
-    /// Given the same seed, clock and explicit configuration, <see cref="Build"/> produces byte-identical JSON.
+    /// With a fixed clock and the same library version, configuration, seed and sequence of calls, <see cref="Build"/>
+    /// produces byte-identical JSON. Seed before sampling: values drawn before this call (for example by
+    /// <c>FromCity</c> on an unseeded builder) are not reproducible.
     /// </remarks>
     public PatientBuilder WithSeed(int seed)
     {
@@ -222,8 +224,9 @@ public sealed class PatientBuilder : FhirResourceBuilder<PatientBuilder>
     /// <param name="seed">
     /// Optional seed for the edge-case pipeline. When omitted, the seed is derived from
     /// <see cref="WithSeed"/> if set (using the same base seed value), otherwise a random
-    /// seed is drawn from the builder's randomizer. Providing an explicit seed here or via
-    /// <see cref="WithSeed"/> makes the full build end-to-end reproducible.
+    /// seed is drawn from the builder's randomizer. An explicit seed here controls only the edge-case mutations; the
+    /// build is reproducible end to end only when the builder is also seeded with <see cref="WithSeed"/> before
+    /// sampling, under the conditions described there.
     /// </param>
     /// <param name="selectors">
     /// Optional family or category selectors (e.g., "temporal", "unicode.rtl").

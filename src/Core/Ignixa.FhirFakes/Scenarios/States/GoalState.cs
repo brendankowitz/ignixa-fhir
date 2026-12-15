@@ -62,7 +62,8 @@ public sealed class GoalState : ScenarioState, ICodedScenarioState
     public DateTime? StartDate { get; init; }
 
     /// <summary>
-    /// Gets or sets the target date by which the goal should be achieved.
+    /// Gets or sets the target date by which the goal should be achieved. The predefined goals leave it unset and
+    /// resolve their due date at execution from the scenario clock, so for them this returns <see langword="null"/>.
     /// </summary>
     public DateTime? TargetDate { get; init; }
 

@@ -70,7 +70,8 @@ public sealed class CarePlanState : ScenarioState
     public DateTime? PeriodStart { get; init; }
 
     /// <summary>
-    /// Gets or sets the end date of the care plan period.
+    /// Gets or sets the end date of the care plan period. The predefined plans leave it unset and resolve their end
+    /// date at execution from the scenario clock, so for them this returns <see langword="null"/>.
     /// </summary>
     public DateTime? PeriodEnd { get; init; }
 

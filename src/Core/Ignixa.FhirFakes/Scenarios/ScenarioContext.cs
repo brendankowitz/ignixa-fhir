@@ -16,6 +16,9 @@ namespace Ignixa.FhirFakes.Scenarios;
 /// Holds the state of a scenario during and after generation.
 /// Contains the patient, all generated resources, timeline, and attributes.
 /// </summary>
+/// <remarks>
+/// Not thread-safe: draws and ids advance per-purpose counters, so a context must be used by one thread at a time.
+/// </remarks>
 public sealed class ScenarioContext
 {
     private readonly List<ResourceJsonNode> _encounters = [];
@@ -52,6 +55,10 @@ public sealed class ScenarioContext
     /// <summary>
     /// Creates a context whose ids, random draws and timestamps are determined by <paramref name="options"/>.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The clock's current instant is less than one year after
+    /// <see cref="DateTime.MinValue"/>, so the default <see cref="CurrentTime"/> (one year earlier) cannot be
+    /// represented.</exception>
     public ScenarioContext(FakeGenerationOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -84,18 +91,24 @@ public sealed class ScenarioContext
     /// Creates a randomizer for <paramref name="purpose"/> within the executing state. Each call returns a new
     /// stream keyed by (seed, state, purpose, call count), so draws are reproducible and independent of other states.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="purpose"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="purpose"/> is empty.</exception>
     public Randomizer CreateRandomizer(string purpose) => new(_entropy.NextSeed(purpose));
 
     /// <summary>
     /// Creates a Bogus <see cref="Faker"/> for <paramref name="purpose"/> within the executing state, keyed like
     /// <see cref="CreateRandomizer"/>, whose relative date helpers are anchored to <see cref="Clock"/>.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="purpose"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="purpose"/> is empty.</exception>
     public Faker CreateFaker(string purpose) => GenerationEntropy.CreateFaker(_entropy.NextSeed(purpose), Clock);
 
     /// <summary>
     /// Returns a new id for a <paramref name="resourceType"/> resource created by the executing state. Ids are
     /// UUID version 8 text derived from (seed, state, resource type, call count).
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="resourceType"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="resourceType"/> is empty.</exception>
     public string NewId(string resourceType) => _entropy.NextId(resourceType);
 
     /// <summary>
