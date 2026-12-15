@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Scenarios.Codes;
 
@@ -320,7 +321,7 @@ public sealed class GoalState : ScenarioState, ICodedScenarioState
                 "[lb_av]")
         ],
         TargetMonthsAfterNow = 6,
-        Note = $"Target: Lose {pounds} pounds through diet and exercise"
+        Note = string.Create(CultureInfo.InvariantCulture, $"Target: Lose {pounds} pounds through diet and exercise")
     };
 
     /// <summary>
@@ -364,7 +365,7 @@ public sealed class GoalState : ScenarioState, ICodedScenarioState
                 "%")
         ],
         TargetMonthsAfterNow = 3,
-        Note = $"Target: Maintain HbA1c < {a1c}%"
+        Note = string.Create(CultureInfo.InvariantCulture, $"Target: Maintain HbA1c < {a1c}%")
     };
 
     /// <summary>

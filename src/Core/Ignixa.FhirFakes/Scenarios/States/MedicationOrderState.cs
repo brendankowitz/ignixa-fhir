@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using FhirCode = Ignixa.FhirFakes.Scenarios.Codes.FhirCode;
@@ -237,7 +238,7 @@ public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
             _ => Frequency
         };
 
-        return $"Take {DoseQuantity ?? 1} {DoseUnit ?? "tablet"} {frequencyText}";
+        return string.Create(CultureInfo.InvariantCulture, $"Take {DoseQuantity ?? 1} {DoseUnit ?? "tablet"} {frequencyText}");
     }
 
     /// <summary>

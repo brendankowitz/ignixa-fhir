@@ -97,7 +97,7 @@ public class GenerationIdentityTests
     }
 
     [Fact]
-    public void GivenBinaryBranchUnderDifferentCultures_WhenBuilt_ThenOutputIsIdentical()
+    public void GivenBranchAndFractionalValuesUnderDifferentCultures_WhenBuilt_ThenOutputIsIdentical()
     {
         // Act
         string invariant = BuildBranchScenario(CultureInfo.InvariantCulture);
@@ -105,6 +105,9 @@ public class GenerationIdentityTests
 
         // Assert
         french.ShouldBe(invariant);
+        french.ShouldContain("Maintain HbA1c < 6.5%");
+        french.ShouldContain("Lose 12.5 pounds");
+        french.ShouldContain("Take 0.5 tablet");
     }
 
     [Fact]
@@ -349,6 +352,9 @@ public class GenerationIdentityTests
                     0.25,
                     new ConditionOnsetState { Code = FhirCode.Conditions.Asthma },
                     new ConditionOnsetState { Code = FhirCode.Conditions.HypertensionEssential })
+                .AddGlucoseControlGoal(6.5m)
+                .AddWeightLossGoal(12.5m)
+                .AddMedicationOrder(new MedicationOrderState { Code = FhirCode.Medications.Lisinopril10mg, DoseQuantity = 0.5m })
                 .Build();
             return string.Join("\n", context.AllResources.Select(resource => resource.SerializeToString()));
         }
