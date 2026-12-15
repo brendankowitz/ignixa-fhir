@@ -213,8 +213,8 @@ public sealed class UKCorePatientProfile : IPatientProfile
     /// <returns>One of the <see cref="EthnicCategory"/> codes</returns>
     /// <remarks>
     /// Uses weighted random sampling based on the city's ethnic category distribution from Attributes.
-    /// If no distribution is provided, falls back to <see cref="EthnicCategory.British"/>. Weights are normalized, so
-    /// they need not sum to 1.0.
+    /// If no distribution is provided, falls back to <see cref="EthnicCategory.British"/>.
+    /// If the distribution probabilities don't sum to 1.0, falls back to the first key.
     /// </remarks>
     private static string SampleEthnicCategory(CityDemographics city, Bogus.Randomizer randomizer)
     {
@@ -222,7 +222,7 @@ public sealed class UKCorePatientProfile : IPatientProfile
             && data is Dictionary<string, double> distribution
             && distribution.Count > 0)
         {
-            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer);
+            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer, fallback: distribution.Keys.First());
         }
 
         // Fallback to majority UK ethnic category if no distribution provided

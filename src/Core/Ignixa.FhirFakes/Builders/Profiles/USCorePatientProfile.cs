@@ -340,8 +340,8 @@ public sealed class USCorePatientProfile : IPatientProfile
     /// <returns>Ethnicity value (e.g., "White", "Black", "Hispanic", "Asian")</returns>
     /// <remarks>
     /// Uses weighted random sampling based on the city's ethnicity distribution from Attributes.
-    /// If no distribution is provided, returns a default US ethnicity ("White"). Weights are normalized, so they need
-    /// not sum to 1.0.
+    /// If no distribution is provided, returns a default US ethnicity ("White").
+    /// If the distribution probabilities don't sum to 1.0, falls back to the first key.
     /// </remarks>
     private static string SampleEthnicity(CityDemographics city, Bogus.Randomizer randomizer)
     {
@@ -350,7 +350,7 @@ public sealed class USCorePatientProfile : IPatientProfile
             && data is Dictionary<string, double> distribution
             && distribution.Count > 0)
         {
-            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer);
+            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer, fallback: distribution.Keys.First());
         }
 
         // Fallback to default US ethnicity if no distribution provided

@@ -5,7 +5,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
-using Ignixa.FhirFakes.Determinism;
 using Ignixa.FhirFakes.Population;
 
 namespace Ignixa.FhirFakes.Builders.Profiles;
@@ -35,15 +34,6 @@ public sealed class AUBasePatientProfile : IPatientProfile
     /// Singleton instance of the AU Base profile.
     /// </summary>
     public static readonly AUBasePatientProfile Instance = new();
-
-    // National indigenous status shares (approx 3.2% indigenous), used when a city has no distribution.
-    private static readonly WeightedChoice<string> NationalIndigenousStatuses = new(
-    [
-        ("1", 0.028), // Aboriginal but not Torres Strait Islander
-        ("2", 0.002), // Torres Strait Islander but not Aboriginal
-        ("3", 0.002), // Both Aboriginal and Torres Strait Islander
-        ("4", 0.968), // Neither Aboriginal nor Torres Strait Islander
-    ]);
 
     /// <summary>
     /// Attribute key for indigenous status distribution in city attributes.
@@ -165,10 +155,19 @@ public sealed class AUBasePatientProfile : IPatientProfile
             && data is Dictionary<string, double> distribution
             && distribution.Count > 0)
         {
-            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer);
+            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer, fallback: distribution.Keys.Last());
         }
 
-        // Fall back to national Australian demographics
-        return NationalIndigenousStatuses.Pick(randomizer.Double());
+        // Fall back to national Australian demographics (approx 3.2% indigenous)
+        var randomValue = randomizer.Double();
+
+        if (randomValue < 0.028)
+            return "1"; // Aboriginal but not Torres Strait Islander
+        else if (randomValue < 0.030)
+            return "2"; // Torres Strait Islander but not Aboriginal
+        else if (randomValue < 0.032)
+            return "3"; // Both Aboriginal and Torres Strait Islander
+        else
+            return "4"; // Neither Aboriginal nor Torres Strait Islander
     }
 }

@@ -6,7 +6,6 @@
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Builders.Profiles;
-using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Population;
 
@@ -477,7 +476,7 @@ public class DemographicsDataProvider
     {
         ArgumentNullException.ThrowIfNull(randomizer);
 
-        var ageGroup = SampleFromDistribution(city.AgeGroupDistribution, randomizer);
+        var ageGroup = SampleFromDistribution(city.AgeGroupDistribution, randomizer, fallback: city.AgeGroupDistribution.Keys.Last());
         return ageGroup switch
         {
             "0-17" => randomizer.Int(0, 17),
@@ -566,17 +565,30 @@ public class DemographicsDataProvider
     }
 
     /// <summary>
-    /// Picks a key of <paramref name="distribution"/> with probability proportional to its weight, from one uniform
-    /// draw of <paramref name="randomizer"/>; weights need not sum to 1. Shared by the city samplers of every profile.
+    /// Picks a key of <paramref name="distribution"/> from one uniform draw of <paramref name="randomizer"/>: the first
+    /// key, in enumeration order, whose cumulative weight exceeds the draw. Weights are not normalized, so when they sum
+    /// to less than 1 a draw past the total returns <paramref name="fallback"/>, and keys past a cumulative weight of 1
+    /// are never picked. Shared by the city samplers of every profile, which keep their own historical fallback key.
     /// </summary>
-    /// <exception cref="ArgumentException">A weight is negative or not finite, or the weights do not sum to a positive value.</exception>
-    internal static string SampleFromDistribution(IReadOnlyDictionary<string, double> distribution, Bogus.Randomizer randomizer)
+    internal static string SampleFromDistribution(
+        IReadOnlyDictionary<string, double> distribution,
+        Bogus.Randomizer randomizer,
+        string fallback)
     {
         ArgumentNullException.ThrowIfNull(distribution);
         ArgumentNullException.ThrowIfNull(randomizer);
 
-        // Built per call: distributions are caller-owned mutable dictionaries, so a cached table could go stale.
-        var choice = new WeightedChoice<string>([.. distribution.Select(entry => (entry.Key, entry.Value))]);
-        return choice.Pick(randomizer.Double());
+        var random = randomizer.Double();
+        var cumulative = 0.0;
+        foreach (var (key, weight) in distribution)
+        {
+            cumulative += weight;
+            if (random < cumulative)
+            {
+                return key;
+            }
+        }
+
+        return fallback;
     }
 }
