@@ -28,14 +28,20 @@ internal static class NpiGenerator
     }
 
     /// <summary>
+    /// Returns whether <paramref name="npi"/> is ten ASCII digits ending with a valid check digit, whatever its first
+    /// digit.
+    /// </summary>
+    public static bool HasValidCheckDigit(string? npi) =>
+        npi is { Length: 10 }
+        && npi.All(char.IsAsciiDigit)
+        && npi[9] == CheckDigit(npi[..9]);
+
+    /// <summary>
     /// Returns whether <paramref name="npi"/> is ten ASCII digits starting with 1 or 2 and ending with a valid check
     /// digit.
     /// </summary>
     public static bool Validate(string? npi) =>
-        npi is { Length: 10 }
-        && npi.All(char.IsAsciiDigit)
-        && (npi[0] is '1' or '2')
-        && npi[9] == CheckDigit(npi[..9]);
+        HasValidCheckDigit(npi) && (npi![0] is '1' or '2');
 
     /// <summary>
     /// Computes the check digit for the first nine digits of an NPI.

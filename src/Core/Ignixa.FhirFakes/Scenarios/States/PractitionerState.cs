@@ -223,11 +223,12 @@ public sealed class PractitionerState : ScenarioState, ICodedScenarioState
         NpiGenerator.Generate(isOrganization, new Randomizer(UnseededEntropy.NewSeed()));
 
     /// <summary>
-    /// Validates an NPI: ten digits starting with 1 or 2, with a valid Luhn check digit.
+    /// Validates an NPI's length, digits and Luhn check digit. Unlike <see cref="OrganizationState.ValidateNpi"/>, it
+    /// does not check the leading 1 or 2.
     /// </summary>
     /// <param name="npi">The 10-digit NPI to validate.</param>
-    /// <returns>True if the NPI is valid; otherwise false.</returns>
-    public static bool ValidateNpi(string npi) => NpiGenerator.Validate(npi);
+    /// <returns>True if the NPI is ten digits with a valid Luhn check digit; otherwise false.</returns>
+    public static bool ValidateNpi(string npi) => NpiGenerator.HasValidCheckDigit(npi);
 
     /// <summary>
     /// Infers an appropriate name prefix based on specialty.

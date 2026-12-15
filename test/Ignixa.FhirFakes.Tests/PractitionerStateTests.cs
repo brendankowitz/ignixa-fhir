@@ -208,6 +208,23 @@ public class PractitionerStateTests
         PractitionerState.ValidateNpi(invalidNpi).ShouldBeFalse();
     }
 
+    [Theory]
+    [InlineData("1234567893", true)]
+    [InlineData("2345678900", true)]
+    [InlineData("3000000000", true)]
+    [InlineData("9123456789", true)]
+    [InlineData("1234567890", false)]
+    [InlineData("300000000", false)]
+    [InlineData("300000000A", false)]
+    public void GivenCompatibilityVector_WhenValidated_ThenChecksLengthDigitsAndCheckDigitOnly(string npi, bool expected)
+    {
+        // Act
+        var isValid = PractitionerState.ValidateNpi(npi);
+
+        // Assert
+        isValid.ShouldBe(expected);
+    }
+
     [Fact]
     public void GivenSharedStateInstance_WhenScenariosBuiltConcurrently_ThenEachEqualsItsSerialBaseline()
     {
