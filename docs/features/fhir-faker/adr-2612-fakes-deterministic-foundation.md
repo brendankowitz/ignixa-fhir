@@ -70,7 +70,10 @@ determinism option 2 (breaking, scoped), fault option 1, plus the US Core and AP
 
 `StableHash`, `KeyedRandom` with `DrawKey(Seed, Entity, Stream, Scope, Slot)`, `DeterministicIds` (UUID v8 from seed,
 domain, discriminator, scope and local key), `DeterministicMath` (`Exp`, `Log`, `Erf`, normal CDF and quantile) and
-`WeightedChoice<T>`, moved from the cohort library, renamed and generalised, with bit-identical outputs. Values are
+`WeightedChoice<T>` (binary search over cumulative weights; `PickIndex` returns the selected index and its normalized
+interval so the draw can be rescaled for nested sampling), moved from the cohort library, renamed and generalised, with
+bit-identical outputs. `StableHash` hashes byte spans without allocating; its string overloads encode into stack storage
+or a pooled buffer. Values are
 frozen: a change to any output is a breaking change, pinned by known-answer vectors and a bit-pattern golden of the math
 kernels. The cohort keeps only its two id domains (`ResourceIds`).
 
@@ -91,14 +94,21 @@ where `learn` can fit it.
   `PatientLifecycleGenerator` and workflow packs; the CLI exposes `--seed` and `--reference-time`. Population patient
   *i* depends on `(state, seed, clock, i)`, and its ids and seeds on `(state, seed, i)`. `Generate(state, size, seed)`
   takes the clock of an enclosing `ScenarioCatalog.Invoke`, or else `FakeClock.Reference`.
-- Inside a scenario each state draws Bogus `Randomizer`s and ids from streams keyed by `(seed, scope path, purpose,
-  counter)`. The path starts with the scenario's scope (for a population patient, its state and index), then the state
-  key: its `StateId`, or its type, name and code plus an occurrence index; sub-scenarios, chosen branches and lifecycle
-  events nest further. A `ScenarioBuilder`'s scope is its name, so unnamed builders share `scenario:Unnamed Scenario`;
-  `ScenarioCatalog.Invoke` keys each scenario by its catalog id. Ids are hashed from the whole key, so under one seed
-  differently named scenarios, distinct catalog scenarios and distinct population patients get distinct ids.
-- A state's random draws and ids are isolated: adding or changing one state leaves every other state's draws and ids
-  unchanged. Values derived from shared context, such as `CurrentTime` after a `DelayState`, can still change.
+- Inside a scenario each state draws Bogus `Randomizer`s and ids from streams keyed by the seed and a scope path, in
+  order: the enclosing scope (a population patient's state and index, or `catalog:{Id}` under `ScenarioCatalog.Invoke`);
+  `scenario:{Name}` (unnamed builders share `scenario:Unnamed Scenario`); the state key (its `StateId`, or its type,
+  name and code, with goal and care-plan states keyed by their code), numbered by occurrence among siblings sharing the
+  key; nested scopes for sub-scenarios, chosen branches and lifecycle events; then purpose and counter. Ids are hashed
+  from the whole key, so under one seed distinct catalog scenarios and distinct population patients get distinct ids.
+  Ids a catalog scenario assigns explicitly are not changed, and builders with an explicit seed keep it.
+- Inserting a state whose key differs from its siblings' leaves their streams unchanged. Siblings sharing a key are
+  numbered by occurrence, so inserting or reordering one changes the values and ids of those after it; values derived
+  from shared simulation state, such as `CurrentTime` after a `DelayState`, can change downstream output.
+- `PatientBuilderState` seeds builders its factory or configure callback construct at construction. A replacement
+  returned by configure receives the scenario clock and, unless already set, the seed and patient id; a builder
+  constructed elsewhere is seeded when returned, so draws it made earlier are not reproducible.
+- `ScenarioCatalog` tolerates duplicate ids: the first discovered wins, this library's scenarios first, then registered
+  assemblies in registration order.
 - Lifecycles key ids by their configuration (gender, birth year, names, postal code and area code) and population
   patients by state and index.
 - Standalone builders and the unseeded schema faker keep unique ids and values unless seeded
@@ -113,7 +123,8 @@ where `learn` can fit it.
 ### One fault vocabulary, two appliers (`Ignixa.FhirFakes.DataQuality`)
 
 `FaultKind` (the 15 data-quality faults, frozen numbers), `FaultDecisions` (the stateless keyed decision, choice and draw
-with the cohort's frozen hash domains), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
+with the cohort's frozen hash domains), `FaultValues` (the shared placeholder, sentinel, whitespace and corrected-status
+values and the float-noise transform), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
 single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). The
 cohort keeps its byte-path applier, catalogue, rates and ledger. `EdgeCases` is unchanged and stays the robustness
 family: hostile values for parsers, against realistic mess at a rate.
@@ -131,7 +142,18 @@ family: hostile values for parsers, against realistic mess at a rate.
 ## Compatibility (ADR 2606)
 
 Fakes stays stable and references no pre-release package; the alpha cohort library references stable Fakes, which ADR
-2606 §4 allows. Every API change is additive, but defaults change, which is breaking for callers that relied on them:
+2606 §4 allows.
+
+**Stable package (`Ignixa.FhirFakes`).** The stable surface gains members; changed defaults and new overloads can affect
+existing callers. Callers passing null overrides should name the argument: `parameterOverrides: null`. The new overloads
+also make `new ScenarioBuilder(provider, default)` and a `default` third argument to `PopulationGenerator.Generate`
+ambiguous; pass a typed value (an `int` seed or a `FakeGenerationOptions`). `SchemaBasedFhirResourceFaker.Clock` is
+init-only.
+
+**Cohort package (`Ignixa.FhirFakes.Cohort`, alpha).** Its previously public `FaultKind` moved to
+`Ignixa.FhirFakes.DataQuality`, so code that implements or calls `IFaultLedger.Record` must import the new namespace.
+
+Defaults change, which is breaking for callers that relied on them:
 
 | Change | Was | Now | To keep the old behaviour |
 |---|---|---|---|
@@ -140,8 +162,9 @@ Fakes stays stable and references no pre-release package; the alpha cohort libra
 | `WorkflowScenarioOptions.Clock` default | `TimeProvider.System` | `FakeClock.Reference` | Set `Clock = TimeProvider.System` |
 | US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |
 | Seeded scenarios | Patient seeded with the scenario seed | Patient seeded from the state's own stream | None; the same seed still reproduces |
+| Factory-created `GoalState.TargetDate`, `CarePlanState.PeriodEnd`, `OrganizationState.OrganizationName` | Computed when the factory created the state (from the wall clock for dates) | Resolved at execution from the scenario clock and entropy; before execution the dates are `null` and the name a generic label | Initialize the property explicitly |
 | CLI output names | Random GUID suffix | Seed or content-derived bundle id | None |
-| CLI `resource` onto an existing file | Overwritten; a stale `.manifest.json` kept | With `--seed`: overwritten and a stale `.manifest.json` removed; without: exit code 1 if the resource or its manifest exists | Pass `--seed` |
+| CLI `resource` onto an existing file | Overwritten; a stale `.manifest.json` kept | With `--seed`: the resource replaced and its `.manifest.json` replaced or removed, both staged before publishing (not atomic; not safe to run concurrently on one path); without: exit code 1 if the resource or its manifest exists, and never replaced | Pass `--seed` |
 | CLI `--reference-time` | (new) | ISO 8601 date or date-time; a time without a date is rejected | — |
 
 Every package ships at one version; whether this break takes a major version is a release decision. In-repo callers that
@@ -187,14 +210,16 @@ holds the Fakes folders the cohort consumes to the cohort's portability rules.
 ### Fakes reproducibility
 
 Tests generate each entry point twice and compare serialized output, ids and `meta.lastUpdated` included; different
-seeds differ; adding a state leaves other states' resources unchanged; two catalog scenarios run with one seed get
+seeds differ; inserting a state with a distinct key leaves its siblings' resources unchanged; two catalog scenarios run
+with one seed get
 different patient ids; `NondeterminismGuardTests` keeps unseeded random and GUID sources confined to `UnseededEntropy`
 and bans wall-clock reads.
 
 ## Consequences
 
-- **Reproducible test data.** Fixtures, snapshots and failure reports regenerate exactly; a scenario's output is a
-  function of its arguments, and the cohort and Fakes share one definition of a draw, an id and a fault decision.
+- **Reproducible test data.** With a fixed clock and the same versions, configuration, seed and sequence of generation
+  calls, fixtures, snapshots and failure reports regenerate exactly, and the cohort and Fakes share one definition of a
+  draw, an id and a fault decision.
 - **One source of reference data.** US Core vocabularies and code-system URIs are defined once, with their citations.
 - **Breaking defaults.** Callers that generated several unseeded graphs into one store must pass distinct seeds;
   callers that compared timestamps with "now" must pass a clock.

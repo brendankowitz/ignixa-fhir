@@ -77,8 +77,10 @@ provider's bytes (skeleton dependants aside); messiness decisions are stateless 
 - **Frozen ids and hash.** Ids are a 128-bit seed-derived hash of `(seed, kind, patient, local key)` formatted as a
   UUID v8, from the stable hash in `Ignixa.FhirFakes.Determinism`; no new hashing package.
 - **Frozen math.** The value path uses basic IEEE operations and square root only, with the `Exp`, `Log`, `erf`,
-  normal CDF and normal quantile kernels of `Ignixa.FhirFakes.Determinism`; distributions are closed families sampled in O(1) by inverse transform from one uniform. Decimals are
-  emitted by integer-scaled formatting, so there is no float-to-string path.
+  normal CDF and normal quantile kernels of `Ignixa.FhirFakes.Determinism`; distributions are closed families sampled
+  by inverse transform from one uniform, with weighted categorical and mixture selection by binary search over
+  cumulative weights. Ordinary decimals are emitted by integer-scaled formatting; float-noise faults, and dosing
+  numbers taken from the model, use invariant round-trip double formatting.
 - **Owned time.** No wall clock. Times derive from the encounter timeline, and the `acute-care` flavor uses an owned
   US Eastern DST rule instead of `TimeZoneInfo`, because tzdata and OS handling of far-future dates differ.
 - **No ordering accidents.** A guard test bans from the library, and from the Fakes folders it builds on

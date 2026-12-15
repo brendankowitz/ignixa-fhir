@@ -115,29 +115,33 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 ## Options
 
 - `--out <folder>` - **Required** - Output folder for generated files (will be created if it doesn't exist)
-- `--resolved-references` - Creates a batch bundle instead of references (for scenario and population commands)
-- `--ndjson` - Write ndjson files instead of bundles (implies --resolved-references, only available for population command)
-- `--firstname <name>` - Set patient first name
-- `--surname <name>` - Set patient surname
-- `--from <city>` - Generate from a specific city
+- `--resolved-references` - Write batch bundles with resolved `ResourceType/id` references instead of transaction bundles (`scenario`, `population` and `workflow`)
+- `--ndjson` - Write one LF-delimited ndjson file per resource type instead of bundles (implies --resolved-references, only available for population command)
+- `--firstname <name>` - Set patient first name (`resource`, minimal Patient or Observation subject)
+- `--surname <name>` - Set patient surname (`resource`, minimal Patient or Observation subject)
+- `--from <city|state>` - For `population`, the state to generate from, named directly or through a known city; for a minimal `resource`, configures the Patient or the Observation's subject
 - `--count <number>` - Number of resources/patients to generate
-- `--param <name=value>` - Override a scenario parameter, repeatable (`scenario` command only)
-- `--density <minimal|realistic|maximum>` - Control how many optional elements are populated (`resource` command; default `minimal`)
+- `--param <name=value>` - Override a scenario or workflow parameter, repeatable (`scenario` and `workflow`)
+- `--density <minimal|realistic|maximum>` - Control how many optional elements are populated (`resource` command; default `minimal`). `minimal` supports `Patient` and `Observation <stateName>`; other types need `realistic` or `maximum`
 - `--theme <domain|none>` - Clinical theme for coherent code selection, e.g. `cardiology`, `orthopedic-surgery`, or `none` to disable (`resource` command)
 - `--seed <number>` - Seed for reproducible generation. `scenario`, `population` and `workflow` default to `0`, so their output is reproducible out of the box; `resource` output is new on every run unless a seed is given
 - `--reference-time <iso-8601>` - Instant that generated timestamps (`meta.lastUpdated`, ages, scenario start dates) are computed from; default `2025-01-01T00:00:00Z` (all generating commands)
-- `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command)
+- `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command). An unknown selector exits with code `2` before anything is written
 - `--validate` - Validate generated resources against the FHIR schema
 
-**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value).
+**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure, a validation infrastructure failure even with `--include-invalid`, or an unseeded `resource` run that finds existing output), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value, unsupported resource type, including an unknown type with `--density maximum`).
+
+### `resource` and existing files
+
+A seeded `resource` run replaces the resource at its path and replaces its `.manifest.json`, or removes it when no edge cases apply. Both files are staged before either is published, but publishing the pair is not atomic: do not run seeded runs against the same path concurrently. An unseeded run never replaces an existing resource or manifest; it exits with code `1` if either exists, and if another run's manifest appears while it writes, it keeps that manifest and exits with code `1`.
 
 ## Reproducibility
 
-`scenario`, `population` and `workflow` are pure functions of their arguments: with the same tool version, the same `--seed`, `--reference-time` and other options produce byte-identical files, including resource ids and `meta.lastUpdated`. Pass different seeds to generate different data.
+With the same tool version, a fixed `--reference-time` (the default is fixed), and the same `--seed` and other options, `scenario`, `population` and `workflow` produce byte-identical files, including resource ids and `meta.lastUpdated`; for `workflow` this holds for the built-in packs and custom packs that draw only from the options they are given. Pass different seeds to generate different data.
 
 ## Output
 
-Files are written to the `--out` folder. For example, `ignixa-fakes r4 population --from Massachusetts --count 50 --ndjson --out ./output` writes `r4-population-Massachusetts-Patient-50-seed0.ndjson` and one file for each other resource type; a city in `--from` is named by its state.
+Files are written to the `--out` folder. For example, `ignixa-fakes r4 population --from Massachusetts --count 50 --ndjson --out ./output` writes `r4-population-Massachusetts-Patient-50-seed0.ndjson` and one file for each other resource type; a city in `--from` is named by its state. `workflow` writes a bundle plus a separate workflow manifest; `scenario` writes only the bundle.
 
 The [FHIR Fakes documentation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#cli-tool) is the reference for every command's output file names, overwrite rules and the [reproducibility contract](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation).
 

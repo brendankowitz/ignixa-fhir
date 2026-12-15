@@ -158,7 +158,7 @@ var procedure = faker.Generate("Procedure");
 
 ### Reproducible by Default
 
-Scenarios, populations, lifecycles and workflow packs default to seed 0 and the fixed `FakeClock.Reference` clock; see [Deterministic / Reproducible Generation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation) for the full contract.
+Scenarios, populations, lifecycles and workflow packs default to seed 0 and the fixed `FakeClock.Reference` clock, so with the same library versions, configuration and sequence of calls they produce identical output; see [Deterministic / Reproducible Generation](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes#deterministic--reproducible-generation) for the full contract.
 
 ```csharp
 using Ignixa.FhirFakes.Generation;
@@ -171,9 +171,9 @@ ScenarioContext context = new ScenarioBuilder(schemaProvider, options).WithPatie
 ## Architecture
 
 ### Foundation
-- `Determinism`: frozen, platform-independent hash, keyed random draws, UUID v8 ids and math kernels
+- `Determinism`: frozen, platform-independent hash, keyed random draws, UUID v8 ids, math kernels and `WeightedChoice<T>` (`PickIndex` returns the selected index and its normalized interval, so the draw can be rescaled for nested sampling)
 - `Terminology`: shared code systems and US Core demographic vocabularies with cited weights
-- `DataQuality`: realistic data-quality faults and an opt-in `DataQualityPipeline`
+- `DataQuality`: realistic data-quality faults, an opt-in `DataQualityPipeline`, and `FaultValues` (the shared placeholder, sentinel, whitespace and corrected-status values and the float-noise transform)
 - `Generation`: `FakeGenerationOptions` and `FakeClock`
 
 ### Layer 1: Random Resources

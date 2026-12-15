@@ -434,6 +434,13 @@ match the parameter's declared CLR type. A `[Scenario]`-annotated factory method
 `Id` (to survive a method rename without breaking a published id) and a `Domain` (`ClinicalDomain`, e.g.
 `Cardiology`, `Endocrinology`) distinct from the free-text `Category` UI grouping label.
 
+`ScenarioCatalog.RegisterAssembly` adds an assembly whose scenarios follow the same convention. Duplicate ids are
+tolerated: the first discovered wins, searching this library's scenarios first and then registered assemblies in
+registration order. `Invoke` derives generated ids under the scope `catalog:{Id}`, then `scenario:{Name}`, so distinct
+catalog scenarios get distinct ids under one seed; ids a scenario assigns explicitly are not changed, and builders with
+an explicit seed keep it. A positional `null` third argument to `Invoke` matches both overloads; pass null overrides
+by name (`parameterOverrides: null`).
+
 ## Reusable Scenario Fragments
 
 Compose scenarios from common patterns:
@@ -524,9 +531,10 @@ if (found is not null)
 }
 ```
 
-**Determinism:** `WorkflowScenarioOptions.Seed` (default 0) and `.Clock` (default `FakeClock.Reference`), together with
-`Tag` and the pack's parameters, fully determine a pack's output: the same options produce byte-identical resources, ids
-and timestamps.
+**Determinism:** for the built-in packs, and for custom packs that draw only from the options they are given,
+`WorkflowScenarioOptions.Seed` (default 0) and `.Clock` (default `FakeClock.Reference`), together with `Tag` and the
+pack's parameters, determine the output: with the same library versions, the same options produce byte-identical
+resources, ids and timestamps.
 
 `WorkflowScenarioCatalog.Invoke` throws `ScenarioInvocationException` (wrapping the original exception)
 if the pack's factory method itself throws.
@@ -687,12 +695,14 @@ ignixa-fakes r4 population --from California --count 1000 --out ./output --ndjso
 |--------|--------------|
 | (default) | Single `{version}-bundle-population-{state}-{count}-seed{seed}[-at{instant}].json` transaction bundle |
 | `--resolved-references` | Multiple `{version}-bundle-population-{state}-{count}-{n}-seed{seed}[-at{instant}].json` batch bundles |
-| `--ndjson` | Multiple `{version}-population-{state}-{type}-{count}-seed{seed}[-at{instant}].ndjson` files per resource type |
+| `--ndjson` | One LF-delimited `{version}-population-{state}-{type}-{count}-seed{seed}[-at{instant}].ndjson` file per resource type |
 
 The `-at{instant}` suffix (`-at{yyyyMMddTHHmmssZ}`, or `-at{yyyyMMddTHHmmssfffffffZ}` when the instant has fractional
 seconds) is appended after `seed{seed}` only when `--reference-time` differs from the default.
 
 The `--ndjson` format creates one file per resource type (Patient, Observation, Condition, and so on), with `\n` line endings on every platform, suitable for bulk import.
+
+`--from` takes a state, or a known city that selects its state. The command honours cancellation (Ctrl+C).
 
 ### Resource Command
 
@@ -741,8 +751,10 @@ ignixa-fakes r4 resource Procedure --out ./output --density maximum --theme none
 | Code | Meaning |
 |------|---------|
 | `0` | Success |
-| `1` | Runtime error (generation or I/O failure, or `--validate` failed without `--include-invalid`) |
-| `2` | Usage error (invalid arguments, unknown `--edge-cases` selector, unknown `--density` value, unsupported resource type) |
+| `1` | Runtime error (generation or I/O failure, an unseeded run that finds an existing resource or manifest, `--validate` failing without `--include-invalid`, or a validation infrastructure failure, which exits `1` even with `--include-invalid`) |
+| `2` | Usage error (invalid arguments, unknown `--edge-cases` selector, unknown `--density` value, unsupported resource type, including an unknown type with `--density maximum`) |
+
+An unknown `--edge-cases` selector fails with exit code `2` before anything is written.
 
 When `--edge-cases` is specified without `--seed`, the CLI prints the auto-generated seed so you can replay the run:
 
@@ -750,18 +762,27 @@ When `--edge-cases` is specified without `--seed`, the CLI prints the auto-gener
 Seed: 1234567890  (pass --seed 1234567890 to replay)
 ```
 
+**Supported types:** at `minimal` density (the default) the command generates `Patient` and `Observation <stateName>`
+(a named observation state); every other type needs `--density realistic` or `--density maximum`. `--firstname`,
+`--surname` and `--from` configure the minimal Patient, and the minimal Observation's subject is the Patient that
+`resource Patient` generates with the same seed and the same patient options.
+
 **Output files:**
 
-For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density or other resource types, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`. With `--seed`, each observation state gets its own id, so seeded runs for different states write different files.
+For Patient and Observation (minimal density), the output filename is `{version}-patient-{id}.json` or `{version}-observation-{stateName}-{id}.json`. For non-minimal density, the filename is `{version}-{resourcetype}-{density}-{id}.json`. When `--reference-time` differs from the default, the `-at{instant}` suffix described for `population` is added before `.json`. With `--seed`, each observation state gets its own id, so seeded runs for different states write different files.
 
 When edge cases are applied, a sidecar `.manifest.json` file is written alongside the resource file (see [Edge-Case Manifest](#edge-case-manifest)).
 
-A run with `--seed` overwrites the file at its path and removes a stale `.manifest.json`; a run without `--seed` refuses (exit code `1`) if the resource file or its manifest already exists.
+**Existing files.** A run with `--seed` replaces the resource at its path and replaces its `.manifest.json`, or removes it
+when the run applies no edge cases. Both files are staged before either is published, but publishing the pair is not
+atomic, and seeded runs against the same path must not run concurrently. A run without `--seed` never replaces an
+existing resource or manifest: it exits with code `1` if either exists, and if another run's manifest appears while it
+writes, it keeps that manifest and exits with code `1`.
 
 ### Workflow Command
 
 Generate a predefined [workflow scenario pack](#workflow-scenario-packs) as a transaction or batch
-bundle plus a manifest — the same output shape as the `scenario` command:
+bundle, plus a separate workflow manifest that the `scenario` command does not write:
 
 ```bash
 # Generate the built-in daily-schedule workflow pack (transaction bundle, default)
@@ -793,16 +814,20 @@ type, and per-type resource counts. The bundle id derives from the bundle's cont
 
 ## Deterministic / Reproducible Generation
 
-Generation is reproducible by default. The same inputs and the same `Ignixa.FhirFakes` (and Bogus) version produce
-byte-identical JSON, including resource ids and `meta.lastUpdated`.
+Generation is reproducible by default. With a fixed clock, the same `Ignixa.FhirFakes` (and Bogus) versions, the same
+configuration and seed, and the same sequence of generation calls produce byte-identical JSON, including resource ids
+and `meta.lastUpdated`. A builder must be seeded before it samples: draws made earlier are not reproducible.
 
 | Surface | Default | Reproducible from |
 |---|---|---|
 | `ScenarioBuilder`, predefined scenarios, `ScenarioCatalog.Invoke` | seed `0` | `FakeGenerationOptions` (seed and clock) |
 | `PopulationGenerator` | seed `0`; patient *i* depends on `(state, seed, clock, i)`, its ids and seeds on `(state, seed, i)` | `Generate(state, count, seed)` (clock of an enclosing `ScenarioCatalog.Invoke`, else the reference clock) or `Generate(state, count, options)` |
 | `PatientLifecycleGenerator` | seed `0` | `WithSeed(int)`, `WithClock(TimeProvider)` |
-| Workflow packs (`WorkflowScenarioCatalog`) | seed `0`, reference clock | `WorkflowScenarioOptions.Seed`, `.Clock` |
-| Standalone builders (`PatientBuilder`, `ObservationBuilder`, ...) and `SchemaBasedFhirResourceFaker` | new ids and values on every build | `PatientBuilder.WithSeed(int)`; `SchemaBasedFhirResourceFaker(schemaProvider, seed[, clock])`; other builders: `WithId(...)` (timestamps follow `WithClock`/`WithLastUpdated`) |
+| Workflow packs (`WorkflowScenarioCatalog`) | seed `0`, reference clock | `WorkflowScenarioOptions.Seed`, `.Clock` (built-in packs, and custom packs that draw only from those options) |
+| Standalone builders (`PatientBuilder`, `ObservationBuilder`, ...) and `SchemaBasedFhirResourceFaker` | new ids and values on every build | `PatientBuilder.WithSeed(int)`; `SchemaBasedFhirResourceFaker(schemaProvider, seed[, clock])` (`Clock` is init-only); other builders: `WithId(...)` (timestamps follow `WithClock`/`WithLastUpdated`) |
+
+An `EdgeCasePipeline` seed controls only which mutations apply and their values; the resource being mutated is
+reproducible only if it was itself generated reproducibly.
 
 **No wall clock.** Every timestamp (`meta.lastUpdated`, ages, birth years, scenario start dates, care-plan periods) is
 computed from a `TimeProvider` that defaults to `FakeClock.Reference`, fixed at `2025-01-01T00:00:00Z`. Pass another
@@ -812,7 +837,7 @@ clock to move generated data in time, or `TimeProvider.System` to opt back into 
 using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 
-// Seed 0 and the reference clock: identical output on every run and machine
+// Seed 0 and the reference clock: identical output on every run and machine, for the same library versions
 var first = new ScenarioBuilder(schemaProvider).WithPatient(p => p.WithAge(52)).AddEncounter("Visit").Build();
 
 // Another seed, anchored at another instant
@@ -823,21 +848,41 @@ var second = new ScenarioBuilder(schemaProvider, options).WithPatient(p => p.Wit
 var scenario = ScenarioCatalog.Find("DiabeticPatient")!;
 var context = ScenarioCatalog.Invoke(scenario, schemaProvider, options);
 
-// Standalone builders: unique unless seeded (PatientBuilder.WithSeed) or given an id (WithId); timestamps follow the builder's clock
+// Standalone builders: unique unless seeded (PatientBuilder.WithSeed) or given an id (WithId); timestamps follow the
+// builder's clock. Seed a builder before it samples: draws made before WithSeed are not reproducible.
 var patient = PatientBuilderFactory.Create(schemaProvider, seed: 42)
     .WithClock(TimeProvider.System)
     .WithAge(35)
     .Build();
 ```
 
-**Isolation.** Inside a scenario each state draws from its own stream, keyed by the seed, the scenario's scope, the
-state's key (its `StateId`, or its type, name and code plus an occurrence index) and the purpose of the draw, and its
-ids are derived the same way. A `ScenarioBuilder`'s scope is its name, so unnamed builders share one scope and, under
-one seed, generate the same ids; `ScenarioCatalog.Invoke` keys each scenario by its catalog id, so distinct catalog
-scenarios get distinct ids. Adding or changing one state does not change other states' random draws or ids (apart from
-references to the new resource), but values derived from shared context, such as `CurrentTime` after a `DelayState`,
-can change. Lifecycles key their ids by their configuration (gender, birth year, names, postal code, area code) and
-populations by state and patient index, so different configurations or states under one seed get different ids.
+**Isolation.** Inside a scenario each state draws Bogus randomizers and ids from streams keyed by the seed and a scope
+path, in this order:
+
+1. the enclosing scope, if any: a population patient's state and index, or `catalog:{Id}` under
+   `ScenarioCatalog.Invoke`;
+2. `scenario:{Name}`, the builder's name (unnamed builders share `scenario:Unnamed Scenario`);
+3. the state's key: its `StateId`, or its type, name and code (goal and care-plan states are keyed by their code),
+   numbered by occurrence among siblings that share the key;
+4. nested scopes for sub-scenarios, chosen branches and lifecycle events;
+5. the purpose of the draw and a counter.
+
+Under one seed, unnamed builders therefore generate the same ids, while distinct catalog scenarios and distinct
+population patients get distinct ids. Inserting a state whose key differs from its siblings' leaves their streams
+unchanged (apart from references to the new resource). Siblings that share a key are numbered by occurrence, so
+inserting or reordering one changes the values and ids of those after it. Values derived from shared simulation state,
+such as `CurrentTime` after a `DelayState`, can change downstream output. Lifecycles key their ids by their
+configuration (gender, birth year, names, postal code, area code) and populations by state and patient index, so
+different configurations or states under one seed get different ids.
+
+**Patient builders in scenarios.** A `PatientBuilderState` seeds the builders its factory or configure callback
+construct when they are constructed, so everything they sample is reproducible. The configure callback may return a
+replacement builder; it receives the scenario clock and, unless already set, the state's seed and patient id. A builder
+constructed elsewhere is seeded only when it is returned, so draws it made earlier are not reproducible.
+
+**Values resolved at execution.** `GoalState.TargetDate`, `CarePlanState.PeriodEnd` and
+`OrganizationState.OrganizationName` on states created by the factory methods are resolved from the scenario clock and
+entropy when the state executes. Before then the date getters return `null` and the name getter returns a generic label.
 
 :::warning Breaking change
 Versions before this change generated new values, ids and wall-clock timestamps on every unseeded scenario, population,
@@ -856,11 +901,11 @@ values are frozen, so a change to them is a breaking change.
 
 | Type | Purpose |
 |---|---|
-| `StableHash` | Allocation-free 64/128-bit hashing of bytes and strings, identical on every platform. |
+| `StableHash` | 64/128-bit hashing of bytes and strings, identical on every platform. Byte spans hash without allocating; string overloads encode to UTF-8 in stack storage or a pooled buffer. |
 | `KeyedRandom`, `DrawKey` | Counter-based draws: each value is a hash of `(seed, entity, stream, scope, slot)`, so a draw never depends on earlier draws. |
 | `DeterministicIds` | RFC 9562 UUID version 8 ids derived from a seed, a domain, a discriminator, a scope and a local key. |
 | `DeterministicMath` | `Exp`, `Log`, `Erf`, normal CDF and quantile built from correctly rounded IEEE operations only. |
-| `WeightedChoice<T>` | Picks from a weighted table with one uniform draw. |
+| `WeightedChoice<T>` | Picks from a weighted table with one uniform draw, by binary search over cumulative weights. `PickIndex(u, out lower, out upper)` returns the selected index and its normalized interval `[lower, upper)`, so the draw can be rescaled to sample within the chosen entry. |
 
 ```csharp
 using Ignixa.FhirFakes.Determinism;
@@ -908,10 +953,13 @@ code systems, corrected statuses, dropped links, duplicates, implausible values 
 [edge-case pipeline](#edge-case--fuzz-data-generation), which stresses parsers with hostile values, these reproduce the mess
 of real clinical records, each at a rate.
 
-`DataQualityPipeline` applies the single-resource faults to a generated resource. Whether a resource carries a fault is
-decided from `(seed, resource type and id, fault, rate)` alone, so changing one fault's rate never changes which
-resources another fault is decided for. Faults apply in `FaultKind` order; a fault whose element overlaps one an
-earlier fault changed is skipped and not recorded. Every applied fault is recorded in a `MutationManifest`.
+`DataQualityPipeline` applies the single-resource faults to a generated resource. Each fault is selected independently
+with probability `min(1, rate × scale)`, decided from `(seed, resource type and id, fault, probability)` alone, so
+changing one fault's rate never changes which resources another fault is selected for. A selected fault applies only
+when the resource has an eligible target that does not overlap an element an earlier fault changed; faults apply in
+`FaultKind` order, and a fault with no such target is not recorded. `meta` (of the resource or any contained resource)
+is never targeted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
+positive. Every applied fault is recorded in a `MutationManifest`.
 
 ```csharp
 using Ignixa.FhirFakes.DataQuality;
@@ -930,6 +978,11 @@ MutationManifest manifest = pipeline.Apply(observation);
 `DataQualityPipeline.SupportedFaults` lists the faults it applies. The graph-level faults (`DroppedOptionalLink`,
 `ExactDuplicate`, `DuplicateIdentifier`) and those that need clinical context (`ImplausibleValue`,
 `BoilerplateNarrative`) are rejected; [FHIR Fakes Cohorts](./fhir-fakes-cohorts.md#messiness) applies them.
+
+`FaultValues` holds the values the faults write, shared with the cohort engine: the placeholder text (`Placeholder`),
+the sentinel number (`SentinelValue`), the appended whitespace (`TrailingWhitespace`), the corrected status
+(`CorrectedStatus`) and the float-noise transform (`WithFloatNoise`, the next representable double, written in
+invariant round-trip form). Like the decisions, these values are frozen.
 
 ---
 

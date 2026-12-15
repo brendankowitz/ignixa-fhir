@@ -151,8 +151,9 @@ print it with `ignixa-cohort model show`.
 | `quirks` | The flavor's systematic temporal quirks (see [Systematic quirks](#systematic-quirks)). |
 | `support` | How much data each section rests on, and the `verify` thresholds (`support.verification`). |
 
-Distributions are closed families sampled in O(1) from one uniform number: `const`, `categorical` (`weights`),
-`quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`). Anything a user may tweak is a keyed
+Distributions are closed families sampled by inverse transform from one uniform number: `const`, `categorical`
+(`weights`), `quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`); categorical and mixture
+selection use a binary search over cumulative weights. Anything a user may tweak is a keyed
 object rather than an array, so it can be addressed by a merge patch or a `--set` path.
 
 ### Layers and precedence
@@ -578,7 +579,8 @@ run order. The guarantees, each covered by tests:
 
 How it is achieved: counter-based randomness keyed by `(seed, patient, provider, scope, slot)` instead of a random stream;
 seed-derived ids; no wall clock, `Random`, `Guid.NewGuid`, `GetHashCode` or dictionary-order dependence; arithmetic-only
-value paths with frozen `Exp`/`Log` kernels and integer-scaled decimal formatting; an owned US daylight-saving rule instead
+value paths with frozen `Exp`/`Log` kernels and integer-scaled decimal formatting (float-noise faults, and dosing numbers
+taken from the model, use invariant round-trip double formatting); an owned US daylight-saving rule instead
 of the OS time zone database. The hash, keyed random draws, ids and math kernels are the public, frozen
 `Ignixa.FhirFakes.Determinism` primitives that Fakes' own reproducible generation also uses.
 
