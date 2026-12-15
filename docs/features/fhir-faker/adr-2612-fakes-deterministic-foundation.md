@@ -97,7 +97,7 @@ where `learn` can fit it.
 - Inside a scenario each state draws Bogus `Randomizer`s and ids from streams keyed by the seed and a scope path, in
   order: the enclosing scope (a population patient's state and index, or `catalog:{Id}` under `ScenarioCatalog.Invoke`);
   `scenario:{Name}` (unnamed builders share `scenario:Unnamed Scenario`); the state key (its `StateId`, or its type,
-  name and code, with goal and care-plan states keyed by their code), numbered by occurrence among siblings sharing the
+  name and code, with goal states keyed by their description code and predefined care plans by a stable name per factory; a custom care plan needs its own `Name` or `StateId`), numbered by occurrence among siblings sharing the
   key; nested scopes for sub-scenarios, chosen branches and lifecycle events; then purpose and counter. Ids are hashed
   from the whole key, so under one seed distinct catalog scenarios and distinct population patients get distinct ids.
   Ids a catalog scenario assigns explicitly are not changed, and builders with an explicit seed keep it.

@@ -862,7 +862,7 @@ path, in this order:
 1. the enclosing scope, if any: a population patient's state and index, or `catalog:{Id}` under
    `ScenarioCatalog.Invoke`;
 2. `scenario:{Name}`, the builder's name (unnamed builders share `scenario:Unnamed Scenario`);
-3. the state's key: its `StateId`, or its type, name and code (goal and care-plan states are keyed by their code),
+3. the state's key: its `StateId`, or its type, name and code (goal states are keyed by their description code; predefined care plans by a stable name per factory, and a custom care plan by its `Name` or `StateId`),
    numbered by occurrence among siblings that share the key;
 4. nested scopes for sub-scenarios, chosen branches and lifecycle events;
 5. the purpose of the draw and a counter.

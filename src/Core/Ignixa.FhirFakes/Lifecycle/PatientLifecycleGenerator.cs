@@ -69,9 +69,11 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     private readonly List<ILifecycleEvent> _events = [];
 
     private int? _birthYear;
-    private int _seed = AmbientGenerationOptions.Current?.Seed ?? 0;
+    // One read of the enclosing invocation's options, so the default seed and clock always come from the same invocation.
+    private readonly FakeGenerationOptions _defaults = AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default;
+    private int? _seed;
     private string? _entityScope;
-    private TimeProvider _clock = AmbientGenerationOptions.Current?.Clock ?? FakeClock.Reference;
+    private TimeProvider? _clock;
     private string _gender = "unknown";
     private string? _givenName;
     private string? _familyName;
@@ -81,18 +83,18 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     /// <summary>
     /// Gets the configured birth year for the patient. Defaults to 30 years before the clock's current year.
     /// </summary>
-    public int BirthYear => _birthYear ?? _clock.GetUtcNow().UtcDateTime.Year - 30;
+    public int BirthYear => _birthYear ?? Clock.GetUtcNow().UtcDateTime.Year - 30;
 
     /// <summary>
     /// Gets the run seed. Defaults to the seed of an enclosing <see cref="Scenarios.ScenarioCatalog"/> invocation, else 0.
     /// </summary>
-    public int Seed => _seed;
+    public int Seed => _seed ?? _defaults.Seed;
 
     /// <summary>
     /// Gets the clock behind generated timestamps. Defaults to the clock of an enclosing
     /// <see cref="Scenarios.ScenarioCatalog"/> invocation, else <see cref="FakeClock.Reference"/>.
     /// </summary>
-    public TimeProvider Clock => _clock;
+    public TimeProvider Clock => _clock ?? _defaults.Clock;
 
     /// <summary>
     /// Sets the run seed. With a fixed clock, the same library version, configuration, seed and sequence of calls
@@ -426,7 +428,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         }
 
         // Create context and patient
-        var context = new ScenarioContext(new FakeGenerationOptions { Seed = _seed, Clock = _clock })
+        var context = new ScenarioContext(new FakeGenerationOptions { Seed = Seed, Clock = Clock })
         {
             ScenarioName = $"Lifecycle_{_gender}_{birthYear}",
             Description = $"Patient lifecycle simulation from birth to age {targetAge}"
@@ -481,7 +483,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     {
         using var scope = context.Entropy.Enter("patient");
         var builder = PatientBuilderFactory.Create(_schemaProvider, context.Entropy.NextSeed("patient"))
-            .WithClock(_clock)
+            .WithClock(Clock)
             .WithId(context.NewId("Patient"))
             .WithBirthYear(birthYear)
             .WithGender(_gender);

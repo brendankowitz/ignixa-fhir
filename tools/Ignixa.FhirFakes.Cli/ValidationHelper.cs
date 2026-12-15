@@ -18,12 +18,15 @@ internal static class ValidationHelper
     /// <summary>Issue code reported when the validator itself throws.</summary>
     internal const string ValidatorInternalErrorCode = "validator-internal-error";
 
+    /// <summary>Issue code reported when the terminology service throws; the validator reports it as a warning by default.</summary>
+    internal const string TerminologyErrorCode = "terminology-error";
+
     /// <summary>
     /// Whether <paramref name="result"/> reports that validation could not run, rather than that the resource is invalid.
     /// Such a result never counts as deliberately invalid output.
     /// </summary>
     public static bool IsInfrastructureFailure(ValidationResult result) =>
-        result.Issues.Any(issue => issue.Code is SchemaNotFoundCode or ValidatorInternalErrorCode);
+        result.Issues.Any(issue => issue.Code is SchemaNotFoundCode or ValidatorInternalErrorCode or TerminologyErrorCode);
 
     /// <summary>
     /// Validates a FHIR resource against its schema.

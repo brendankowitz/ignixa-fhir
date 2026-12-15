@@ -353,7 +353,7 @@ internal static class ResourceCommand
     internal static async Task PublishAsync(string resourcePath, string resourceJson, MutationManifest? manifest, bool replaceExisting, CancellationToken cancellationToken)
     {
         var manifestPath = ManifestPath(resourcePath);
-        if (!replaceExisting && (File.Exists(resourcePath) || File.Exists(manifestPath)))
+        if (!replaceExisting && (PathExists(resourcePath) || PathExists(manifestPath)))
         {
             throw new IOException($"{resourcePath} or its manifest already exists; rerun to draw a new seed, or pass that run's --seed to replace it.");
         }
@@ -364,7 +364,9 @@ internal static class ResourceCommand
             string stagedResource = await StageAsync(resourcePath, resourceJson, staged, cancellationToken);
             string? stagedManifest = manifest is null ? null : await StageAsync(manifestPath, manifest.ToJson(), staged, cancellationToken);
 
+            // Disposing a staged writer flushes without the token, so cancellation is checked once more before publishing.
             // Not cancellable from here: once the resource is published, its sidecar is always settled.
+            cancellationToken.ThrowIfCancellationRequested();
             File.Move(stagedResource, resourcePath, overwrite: replaceExisting);
             staged.Remove(stagedResource);
 
@@ -384,11 +386,11 @@ internal static class ResourceCommand
             {
                 string leftBeside = replaceExisting
                     ? DeleteEarlierManifest(manifestPath)
-                    : File.Exists(manifestPath) ? "The file already there belongs to another run and was left in place." : "No manifest is beside it.";
+                    : PathExists(manifestPath) ? "The file already there belongs to another run and was left in place." : "No manifest is beside it.";
                 throw new IOException($"{resourcePath} was written, but its manifest {manifestPath} was not ({ex.Message}). {leftBeside}", ex);
             }
 
-            if (stagedManifest is null && !replaceExisting && File.Exists(manifestPath))
+            if (stagedManifest is null && !replaceExisting && PathExists(manifestPath))
             {
                 throw new IOException($"{resourcePath} was written, but {manifestPath} appeared from another run and does not describe it; it was left in place.");
             }
@@ -416,15 +418,11 @@ internal static class ResourceCommand
     // Deletes a sidecar left by an earlier seeded run whose resource has just been replaced, and says what remains.
     private static string DeleteEarlierManifest(string manifestPath)
     {
-        if (!File.Exists(manifestPath))
-        {
-            return "No earlier manifest remains beside it.";
-        }
-
         try
         {
+            // File.Delete succeeds when there is nothing to delete, so success always means no earlier manifest remains.
             File.Delete(manifestPath);
-            return "The earlier run's manifest was deleted.";
+            return "No earlier manifest remains beside it.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -450,6 +448,21 @@ internal static class ResourceCommand
         }
     }
 
+    // Unlike File.Exists, which reports false when the path cannot be inspected, only a missing file or folder is "absent";
+    // access and I/O errors propagate.
+    internal static bool PathExists(string path)
+    {
+        try
+        {
+            File.GetAttributes(path);
+            return true;
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return false;
+        }
+    }
+
     private static string ManifestPath(string resourcePath) => Path.ChangeExtension(resourcePath, null) + ".manifest.json";
 
     private static void PrintEdgeCaseSummary(MutationManifest manifest)
@@ -462,16 +475,18 @@ internal static class ResourceCommand
     /// <summary>
     /// Runs FHIR schema validation and prints results. Sets <c>Environment.ExitCode = 1</c> when validation fails, unless
     /// <paramref name="includeInvalid"/> is true (invalidity was deliberately requested via --include-invalid) and the
-    /// failure is about the resource rather than the validator being unable to run.
+    /// failure is about the resource rather than the validator being unable to run. A validator that could not run (no
+    /// schema, an internal error, or a terminology service failure the validator reports only as a warning) always fails.
     /// </summary>
     internal static void RunValidation(ResourceJsonNode resource, IFhirSchemaProvider schemaProvider, string resourceType, string fhirVersion, bool includeInvalid)
     {
         var validationResult = ValidationHelper.ValidateResource(resource, schemaProvider);
-        if (!validationResult.IsValid)
+        bool couldNotValidate = ValidationHelper.IsInfrastructureFailure(validationResult);
+        if (!validationResult.IsValid || couldNotValidate)
         {
-            Console.Error.WriteLine($"\n⚠  Validation Issues Detected:");
+            Console.Error.WriteLine(couldNotValidate ? "\n✗ Validation could not run:" : "\n⚠  Validation Issues Detected:");
             ValidationHelper.DisplayResults(validationResult, resourceType, fhirVersion, verbose: false);
-            if (!includeInvalid || ValidationHelper.IsInfrastructureFailure(validationResult))
+            if (!includeInvalid || couldNotValidate)
                 Environment.ExitCode = 1;
         }
         else

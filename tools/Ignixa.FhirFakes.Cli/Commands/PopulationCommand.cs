@@ -148,7 +148,7 @@ internal static class PopulationCommand
 
                     var bundle = context.ToBatchBundle();
                     var json = bundle.SerializeToString(pretty: true);
-                    await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+                    await StagedFile.WriteAsync(outputPath, (writer, ct) => writer.WriteAsync(json.AsMemory(), ct), cancellationToken);
 
                     if ((i + 1) % 10 == 0 || i == contexts.Count - 1)
                     {
@@ -168,6 +168,7 @@ internal static class PopulationCommand
                 // Rewrite all contexts' references to urn:uuid format for transaction bundle
                 foreach (var context in contexts)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     context.RewriteReferences(schemaProvider.ReferenceMetadataProvider, ReferenceFormat.UrnUuid);
                 }
 
@@ -176,7 +177,7 @@ internal static class PopulationCommand
                 var combinedBundle = ResourceBundleComposer.ToTransactionBundle(allResources);
 
                 var json = combinedBundle.SerializeToString(pretty: true);
-                await File.WriteAllTextAsync(outputPath, json, cancellationToken);
+                await StagedFile.WriteAsync(outputPath, (writer, ct) => writer.WriteAsync(json.AsMemory(), ct), cancellationToken);
 
                 Console.WriteLine($"✓ Generated population bundle: {outputPath}");
                 Console.WriteLine($"  Total resources: {allResources.Count}");
@@ -208,6 +209,7 @@ internal static class PopulationCommand
         // Rewrite references for all contexts to resolved format
         foreach (var context in contexts)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             context.RewriteReferences(schemaProvider.ReferenceMetadataProvider, ReferenceFormat.Resolved);
         }
 
@@ -227,17 +229,20 @@ internal static class PopulationCommand
             var outputPath = Path.Combine(outFolder, filename);
 
             // NDJSON separates records with a line feed on every platform, never the platform newline
-            await using (var writer = new StreamWriter(outputPath))
-            {
-                foreach (var resource in resources)
+            await StagedFile.WriteAsync(
+                outputPath,
+                async (writer, ct) =>
                 {
-                    await writer.WriteAsync(resource.SerializeToString().AsMemory(), cancellationToken);
-                    await writer.WriteAsync("\n".AsMemory(), cancellationToken);
-                    totalResources++;
-                }
-            }
+                    foreach (var resource in resources)
+                    {
+                        await writer.WriteAsync(resource.SerializeToString().AsMemory(), ct);
+                        await writer.WriteAsync("\n".AsMemory(), ct);
+                    }
+                },
+                cancellationToken);
+            totalResources += resources.Count;
 
-            // Reported once the writer is disposed, so a failed final flush never follows a success message.
+            // Reported once the file is published, so a failed write never follows a success message.
             Console.WriteLine($"  Written {resources.Count} {resourceType} resources to {Path.GetFileName(outputPath)}");
         }
 

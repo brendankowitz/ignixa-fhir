@@ -64,8 +64,8 @@ public sealed class ScenarioBuilder
     private readonly ResourceRegistry _registry = new();
     private readonly FakeGenerationOptions _options;
 
-    // Captured at construction, like the ambient options: the enclosing catalog invocation's entropy scope, if any.
-    private readonly string? _invocationScope = AmbientGenerationOptions.CurrentScope;
+    // The enclosing catalog invocation's entropy scope, if any, captured with its options at construction.
+    private readonly string? _invocationScope;
     private string _scenarioName = "Unnamed Scenario";
     private string _description = string.Empty;
     private string? _tag;
@@ -79,7 +79,7 @@ public sealed class ScenarioBuilder
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider)
-        : this(schemaProvider, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default)
+        : this(schemaProvider, AmbientGenerationOptions.Capture(), seed: null)
     {
     }
 
@@ -90,7 +90,7 @@ public sealed class ScenarioBuilder
     /// <param name="seed">The run seed. Every id and random value in the scenario derives from it and from the
     /// generating state's key, so the same seed and configuration always produce the same scenario.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider, int seed)
-        : this(schemaProvider, (AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default) with { Seed = seed })
+        : this(schemaProvider, AmbientGenerationOptions.Capture(), seed)
     {
     }
 
@@ -102,11 +102,27 @@ public sealed class ScenarioBuilder
     /// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> or <paramref name="options"/> is
     /// <see langword="null"/>.</exception>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider, FakeGenerationOptions options)
+        : this(schemaProvider, options, AmbientGenerationOptions.CurrentScope)
+    {
+    }
+
+    private ScenarioBuilder(IFhirSchemaProvider schemaProvider, AmbientGenerationOptions.Ambient? ambient, int? seed)
+        : this(
+            schemaProvider,
+            seed is { } runSeed
+                ? (ambient?.Options ?? FakeGenerationOptions.Default) with { Seed = runSeed }
+                : ambient?.Options ?? FakeGenerationOptions.Default,
+            ambient?.ScopeSegment)
+    {
+    }
+
+    private ScenarioBuilder(IFhirSchemaProvider schemaProvider, FakeGenerationOptions options, string? invocationScope)
     {
         ArgumentNullException.ThrowIfNull(schemaProvider);
         ArgumentNullException.ThrowIfNull(options);
         _schemaProvider = schemaProvider;
         _options = options;
+        _invocationScope = invocationScope;
         _faker = new SchemaBasedFhirResourceFaker(schemaProvider, options.Seed, options.Clock);
     }
 

@@ -32,6 +32,12 @@ internal static class AmbientGenerationOptions
     public static string? CurrentScope => CurrentValue.Value?.Ambient?.ScopeSegment;
 
     /// <summary>
+    /// The current invocation's options and scope read together, so a consumer never pairs one invocation's options with
+    /// another's scope (or with none) while a captured holder is being revoked; <see langword="null"/> outside one.
+    /// </summary>
+    public static Ambient? Capture() => CurrentValue.Value?.Ambient;
+
+    /// <summary>
     /// Applies <paramref name="options"/> and, when given, <paramref name="scopeSegment"/> until the returned scope is
     /// disposed.
     /// </summary>
