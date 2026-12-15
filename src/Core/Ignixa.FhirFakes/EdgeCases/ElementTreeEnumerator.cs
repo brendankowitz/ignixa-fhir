@@ -27,11 +27,17 @@ namespace Ignixa.FhirFakes.EdgeCases;
 public static class ElementTreeEnumerator
 {
     /// <summary>Walks the resource and returns every mutable primitive-valued leaf, in stable order.</summary>
+    /// <remarks>
+    /// The resource's cached element tree is rebuilt first: the caller may have changed the JSON since it was built, and a
+    /// stale tree would yield targets backed by nodes no longer in the resource.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="resource"/> or <paramref name="schemaProvider"/> is null.</exception>
     public static IReadOnlyList<MutationTarget> Enumerate(ResourceJsonNode resource, IFhirSchemaProvider schemaProvider)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(schemaProvider);
 
+        resource.InvalidateCaches();
         var targets = new List<MutationTarget>();
         WalkChildren(resource.ToElement(schemaProvider), targets);
         return targets;
