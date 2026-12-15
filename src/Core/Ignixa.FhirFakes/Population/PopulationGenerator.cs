@@ -30,10 +30,12 @@ namespace Ignixa.FhirFakes.Population;
 /// Example:
 /// Generate 1,000 patients from Massachusetts with demographics matching Boston census data.
 /// </remarks>
+/// <param name="schemaProvider">The schema provider for the FHIR version to generate.</param>
+/// <exception cref="ArgumentNullException"><paramref name="schemaProvider"/> is <see langword="null"/>.</exception>
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
 public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
 {
-    private readonly IFhirSchemaProvider _schemaProvider = schemaProvider;
+    private readonly IFhirSchemaProvider _schemaProvider = schemaProvider ?? throw new ArgumentNullException(nameof(schemaProvider));
     private readonly DemographicsDataProvider _demographics = DemographicsDataProvider.CreateDefault();
     private readonly DiseaseRiskCalculator _riskCalculator = new();
 
@@ -57,7 +59,9 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// </summary>
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate (e.g., 100, 1000, 10000)</param>
-    /// <returns>One <see cref="ScenarioContext"/> per patient, holding the patient's complete medical history.</returns>
+    /// <returns>A lazily evaluated sequence of one <see cref="ScenarioContext"/> per patient, each holding the patient's
+    /// complete medical history; each enumeration generates the patients again. A <paramref name="populationSize"/> of
+    /// zero or less yields an empty sequence.</returns>
     /// <example>
     /// var generator = new PopulationGenerator(schemaProvider);
     /// foreach (var patient in generator.Generate("Massachusetts", 1000))
@@ -67,7 +71,7 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// }
     /// </example>
     public IEnumerable<ScenarioContext> Generate(string state, int populationSize) =>
-        Generate(state, populationSize, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default);
+        GeneratePatients(state, populationSize, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default);
 
     /// <summary>
     /// Generates a reproducible population with <paramref name="seed"/> and the clock of an enclosing
@@ -79,6 +83,10 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate</param>
     /// <param name="seed">The run seed.</param>
+    /// <returns>A lazily evaluated sequence of one <see cref="ScenarioContext"/> per patient; each enumeration generates
+    /// the same patients again. A <paramref name="populationSize"/> of zero yields an empty sequence.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="state"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="populationSize"/> is negative.</exception>
     public IEnumerable<ScenarioContext> Generate(string state, int populationSize, int seed) =>
         Generate(state, populationSize, (AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default) with { Seed = seed });
 
@@ -89,10 +97,25 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// <param name="state">US state name (e.g., "Massachusetts", "California", "Texas")</param>
     /// <param name="populationSize">Number of patients to generate</param>
     /// <param name="options">The run seed and clock.</param>
+    /// <returns>A lazily evaluated sequence of one <see cref="ScenarioContext"/> per patient; each enumeration generates
+    /// the same patients again. A <paramref name="populationSize"/> of zero yields an empty sequence.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="state"/> or <paramref name="options"/> is
+    /// <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="populationSize"/> is negative.</exception>
+    /// <remarks>Arguments are validated when this method is called, not when the sequence is enumerated.</remarks>
     public IEnumerable<ScenarioContext> Generate(string state, int populationSize, FakeGenerationOptions options)
     {
+        ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentOutOfRangeException.ThrowIfNegative(populationSize);
 
+        return GeneratePatients(state, populationSize, options);
+    }
+
+    // Unvalidated, so the shipped two-argument overload keeps its original behaviour: a negative size yields nothing and
+    // a missing state fails on enumeration.
+    private IEnumerable<ScenarioContext> GeneratePatients(string state, int populationSize, FakeGenerationOptions options)
+    {
         for (int i = 0; i < populationSize; i++)
         {
             yield return GeneratePatient(state, i, options);
