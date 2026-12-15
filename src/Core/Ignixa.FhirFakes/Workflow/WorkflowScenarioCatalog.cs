@@ -49,7 +49,7 @@ public static class WorkflowScenarioCatalog
     /// Invokes a discovered workflow scenario pack's factory method, applying
     /// <paramref name="parameterOverrides"/> over the method's own defaults.
     /// </summary>
-    /// <exception cref="ScenarioInvocationException">The pack's factory method threw during invocation.</exception>
+    /// <exception cref="ScenarioInvocationException">The pack's factory method threw during invocation, or returned null.</exception>
     public static WorkflowScenarioResult Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
@@ -63,15 +63,24 @@ public static class WorkflowScenarioCatalog
         var args = ScenarioParameterBinder.BuildArguments(
             scenario.Id, scenario.Method, parameterOverrides, "parameterOverrides", schemaProvider, options);
 
+        object? result;
         try
         {
-            return (WorkflowScenarioResult)scenario.Method.Invoke(null, args)!;
+            result = scenario.Method.Invoke(null, args);
         }
         catch (TargetInvocationException ex) when (ex.InnerException != null)
         {
             throw new ScenarioInvocationException(
                 $"Workflow scenario '{scenario.Id}' threw during invocation: {ex.InnerException.Message}", ex.InnerException);
         }
+
+        if (result is not WorkflowScenarioResult workflow)
+        {
+            var message = $"Workflow scenario '{scenario.Id}' returned null instead of a WorkflowScenarioResult.";
+            throw new ScenarioInvocationException(message, new InvalidOperationException(message));
+        }
+
+        return workflow;
     }
 
     private static IReadOnlyList<DiscoveredScenario> Discover()
