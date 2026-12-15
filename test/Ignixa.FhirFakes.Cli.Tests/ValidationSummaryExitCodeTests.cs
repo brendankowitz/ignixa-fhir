@@ -63,10 +63,11 @@ public class ValidationSummaryExitCodeTests
         var command = ScenarioCommand.Create(schemaProvider, "r4");
         var args = new[] { "DiabeticPatient", "--out", tempDir.Path, "--validate" };
 
-        var parseResult = command.Parse(args);
-        await parseResult.InvokeAsync();
+        int returned = await command.Parse(args).InvokeAsync();
 
-        Environment.ExitCode.ShouldBe(0);
+        // Program.Main reports the action's own exit code when invocation itself returned 0.
+        (returned != 0 ? returned : Environment.ExitCode).ShouldBe(0);
+        Directory.GetFiles(tempDir.Path, "*.json").ShouldNotBeEmpty();
     }
 
     [Fact]
@@ -78,9 +79,10 @@ public class ValidationSummaryExitCodeTests
         var command = WorkflowCommand.Create(schemaProvider, "r4");
         var args = new[] { "DailyAppointmentSchedule", "--out", tempDir.Path, "--validate" };
 
-        var parseResult = command.Parse(args);
-        await parseResult.InvokeAsync();
+        int returned = await command.Parse(args).InvokeAsync();
 
-        Environment.ExitCode.ShouldBe(0);
+        // Program.Main reports the action's own exit code when invocation itself returned 0.
+        (returned != 0 ? returned : Environment.ExitCode).ShouldBe(0);
+        Directory.GetFiles(tempDir.Path, "*.json").ShouldNotBeEmpty();
     }
 }

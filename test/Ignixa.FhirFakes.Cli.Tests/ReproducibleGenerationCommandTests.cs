@@ -290,6 +290,53 @@ public class ReproducibleGenerationCommandTests
         result.Files.ShouldBeEmpty();
     }
 
+    [Theory]
+    [InlineData("scenario", "DiabeticPatient")]
+    [InlineData("workflow", "DailyAppointmentSchedule")]
+    [InlineData("resource", "Patient")]
+    public async Task GivenInvalidReferenceTime_WhenRunningScenarioWorkflowOrResource_ThenExitsTwoWithoutOutput(string commandName, string target)
+    {
+        // Act
+        var result = await RunAsync(CreateCommand(commandName), target, "--reference-time", "not-a-date");
+
+        // Assert
+        result.ExitCode.ShouldBe(2);
+        result.Files.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task GivenUnseededEdgeCaseRun_WhenReplayedWithItsPrintedSeed_ThenResourceAndManifestBytesMatch()
+    {
+        // Arrange
+        RunResult unseeded;
+        string printed;
+        using (var console = new ConsoleCapture())
+        {
+            unseeded = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--edge-cases");
+            printed = console.Out;
+        }
+
+        var seed = System.Text.RegularExpressions.Regex.Match(printed, @"Seed: (\d+)").Groups[1].Value;
+
+        // Act
+        var replayed = await RunAsync(ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"), "Patient", "--edge-cases", "--seed", seed);
+
+        // Assert
+        seed.ShouldNotBeEmpty();
+        AssertSucceeded(unseeded);
+        unseeded.Files.Keys.Count(name => name.EndsWith(".manifest.json", StringComparison.Ordinal)).ShouldBe(1);
+        replayed.ExitCode.ShouldBe(0);
+        replayed.Files.ShouldBe(unseeded.Files);
+    }
+
+    private static System.CommandLine.Command CreateCommand(string name) => name switch
+    {
+        "scenario" => ScenarioCommand.Create(new R4CoreSchemaProvider(), "r4"),
+        "workflow" => WorkflowCommand.Create(new R4CoreSchemaProvider(), "r4"),
+        "resource" => ResourceCommand.Create(new R4CoreSchemaProvider(), "r4"),
+        _ => throw new ArgumentOutOfRangeException(nameof(name), name, "Unknown command."),
+    };
+
     private static async Task<RunResult> RunAsync(System.CommandLine.Command command, params string[] args)
     {
         Environment.ExitCode = 0;
