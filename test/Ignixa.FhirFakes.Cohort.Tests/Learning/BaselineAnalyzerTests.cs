@@ -7,7 +7,6 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Learning;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 

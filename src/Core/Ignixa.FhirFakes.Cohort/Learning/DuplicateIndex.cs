@@ -4,7 +4,6 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;

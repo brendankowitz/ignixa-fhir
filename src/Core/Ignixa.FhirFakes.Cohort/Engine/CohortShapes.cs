@@ -5,7 +5,6 @@
 
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.DataQuality;
 using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
