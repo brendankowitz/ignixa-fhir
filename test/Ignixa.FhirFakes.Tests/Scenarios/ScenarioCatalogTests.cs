@@ -304,6 +304,49 @@ public class ScenarioCatalogTests
     private static ScenarioContext ThrowingScenario(IFhirSchemaProvider schemaProvider) =>
         throw new InvalidOperationException("boom");
 
+    private static ScenarioContext NullReturningScenario(IFhirSchemaProvider schemaProvider) => null!;
+
+    [Fact]
+    public void GivenScenarioMethodThatReturnsNull_WhenInvoking_ThenThrowsScenarioInvocationExceptionNamingTheScenario()
+    {
+        // Arrange
+        var method = typeof(ScenarioCatalogTests).GetMethod(
+            nameof(NullReturningScenario), BindingFlags.NonPublic | BindingFlags.Static)!;
+        var scenario = new DiscoveredScenario
+        {
+            Id = "NullReturningScenario",
+            Title = "NullReturningScenario",
+            Parameters = [],
+            Method = method,
+        };
+
+        // Act
+        var exception = Should.Throw<ScenarioInvocationException>(
+            () => ScenarioCatalog.Invoke(scenario, new R4CoreSchemaProvider()));
+
+        // Assert
+        exception.Message.ShouldContain("NullReturningScenario");
+    }
+
+    [Fact]
+    public void GivenAssembliesRegisteredOutOfOrderAndTwice_WhenSnapshotTaken_ThenSeedComesFirstThenRegistrationOrder()
+    {
+        // Arrange
+        Assembly seed = typeof(ScenarioCatalog).Assembly;
+        Assembly first = typeof(ScenarioCatalogTests).Assembly;
+        Assembly second = typeof(Shouldly.Should).Assembly;
+        var registry = new AssemblyRegistry(seed);
+
+        // Act
+        registry.Register(first);
+        registry.Register(second);
+        registry.Register(seed);
+        registry.Register(first);
+
+        // Assert
+        registry.Snapshot().ShouldBe([seed, first, second]);
+    }
+
     [Fact]
     public void GivenExternalAssemblyRegistered_WhenGettingAll_ThenItsScenariosAreDiscovered()
     {
