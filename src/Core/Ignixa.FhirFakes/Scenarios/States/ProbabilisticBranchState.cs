@@ -16,30 +16,37 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// </summary>
 /// <remarks>
 /// Example: Model appendicitis prevalence where 8.6% of patients develop the condition
-/// and 91.4% remain healthy. Probabilities should sum to approximately 1.0.
+/// and 91.4% remain healthy. Validation happens at execution, because <see cref="Branches"/> can be set directly: every
+/// probability must lie in [0, 1] (NaN is rejected), <see cref="ProbabilityTolerance"/> must lie in [0, 1), and the
+/// probabilities must sum to 1.0 within that tolerance. Within the tolerance, the draw treats the probabilities as
+/// relative weights.
 /// </remarks>
 public sealed class ProbabilisticBranchState : ScenarioState
 {
     /// <summary>
     /// Gets or sets the list of branches with their associated probabilities.
-    /// Each tuple contains a probability (0.0-1.0) and the state to execute if selected.
+    /// Each tuple contains a probability in [0.0, 1.0] and the state to execute if selected; at least one branch is
+    /// required. Checked at execution.
     /// </summary>
     public required IReadOnlyList<(double Probability, ScenarioState State)> Branches { get; init; }
 
     /// <summary>
-    /// Gets or sets the tolerance for probability sum validation (default: 0.01).
-    /// Probabilities should sum to approximately 1.0 within this tolerance.
+    /// Gets or sets the tolerance for probability sum validation (default: 0.01): the branch probabilities must sum to
+    /// within this distance of 1.0. Must lie in [0, 1); NaN is rejected. Checked at execution.
     /// </summary>
     public double ProbabilityTolerance { get; init; } = 0.01;
 
     /// <summary>
-    /// Executes weighted random selection using cumulative probability calculation.
-    /// Validates probability sum and selects exactly one branch based on random value.
+    /// Validates the branches, then selects and executes exactly one branch from a single draw of this state's keyed
+    /// stream.
     /// </summary>
     /// <param name="context">The scenario context containing patient state and resources.</param>
     /// <param name="faker">The resource faker for generating realistic FHIR resources.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="context"/> or <paramref name="faker"/> is
+    /// <see langword="null"/>.</exception>
     /// <exception cref="InvalidOperationException">
-    /// Thrown if no branches are defined or if probability sum is outside tolerance range.
+    /// No branches are defined; a branch probability is outside [0, 1] or NaN; <see cref="ProbabilityTolerance"/> is
+    /// outside [0, 1) or NaN; or the probabilities do not sum to 1.0 within <see cref="ProbabilityTolerance"/>.
     /// </exception>
     [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Used for test data generation only")]
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
@@ -87,14 +94,15 @@ public sealed class ProbabilisticBranchState : ScenarioState
 
     /// <summary>
     /// Creates a probabilistic branch state with the specified branches.
-    /// Validates that probabilities are non-negative and sum to approximately 1.0.
+    /// Validates each probability here; the sum (and an empty branch list) is checked at execution, against
+    /// <see cref="ProbabilityTolerance"/>.
     /// </summary>
     /// <param name="branches">
     /// Variable arguments of tuples containing probability and state.
-    /// Each probability must be between 0.0 and 1.0, and the sum should equal 1.0.
+    /// Each probability must be between 0.0 and 1.0, and they must sum to 1.0 within the tolerance.
     /// </param>
     /// <returns>A configured ProbabilisticBranchState.</returns>
-    /// <exception cref="ArgumentException">Thrown if any probability is negative or greater than 1.0.</exception>
+    /// <exception cref="ArgumentException">A probability is negative, greater than 1.0, or NaN.</exception>
     public static ProbabilisticBranchState Create(params (double Probability, ScenarioState State)[] branches)
     {
         // Validate individual probabilities
@@ -122,6 +130,8 @@ public sealed class ProbabilisticBranchState : ScenarioState
     /// <param name="stateA">State to execute with probability A.</param>
     /// <param name="stateB">State to execute with probability (1.0 - A).</param>
     /// <returns>A configured ProbabilisticBranchState with two branches.</returns>
+    /// <exception cref="ArgumentException"><paramref name="probabilityA"/> is negative, greater than 1.0, or
+    /// NaN.</exception>
     public static ProbabilisticBranchState Binary(double probabilityA, ScenarioState stateA, ScenarioState stateB)
     {
         if (!IsProbability(probabilityA))
