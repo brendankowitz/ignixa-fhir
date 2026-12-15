@@ -42,6 +42,39 @@ public class ResourceCommandOutputTests
         }
     }
 
+    [Theory]
+    [InlineData("NotAType", "maximum")]
+    [InlineData("condition", "maximum")]
+    [InlineData("NotAType", "realistic")]
+    public async Task GivenUnknownOrMiscasedResourceType_WhenGeneratingFromTheSchema_ThenExitsTwoWithoutOutput(string resourceType, string density)
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        using var console = new ConsoleCapture();
+
+        // Act
+        int exitCode = await RunResourceAsync(resourceType, "--density", density, "--seed", "1", "--out", outDir.Path);
+
+        // Assert
+        exitCode.ShouldBe(2);
+        Directory.Exists(outDir.Path).ShouldBeFalse();
+        console.Error.ShouldContain($"'{resourceType}' is not a FHIR R4 resource type");
+    }
+
+    [Fact]
+    public async Task GivenMiscasedResourceType_WhenGeneratingFromTheSchema_ThenSuggestsTheFhirName()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        using var console = new ConsoleCapture();
+
+        // Act
+        await RunResourceAsync("condition", "--density", "maximum", "--out", outDir.Path);
+
+        // Assert
+        console.Error.ShouldContain("Did you mean 'Condition'?");
+    }
+
     internal static async Task<int> RunResourceAsync(params string[] args)
     {
         Environment.ExitCode = 0;

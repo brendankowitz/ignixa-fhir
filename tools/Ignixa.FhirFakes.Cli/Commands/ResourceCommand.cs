@@ -92,6 +92,20 @@ internal static class ResourceCommand
                 return;
             }
 
+            // The schema generator takes any resource type, so the name is checked here, with FHIR's case sensitivity:
+            // the provider's own lookup ignores case and would write a resource whose resourceType is misspelt.
+            if (density != GenerationDensity.Minimal)
+            {
+                string? schemaName = schemaProvider.ResourceTypeNames.FirstOrDefault(name => name.Equals(resourceType, StringComparison.OrdinalIgnoreCase));
+                if (!string.Equals(schemaName, resourceType, StringComparison.Ordinal))
+                {
+                    string hint = schemaName is null ? string.Empty : $" Did you mean '{schemaName}'?";
+                    await Console.Error.WriteLineAsync($"✗ '{resourceType}' is not a FHIR {fhirVersion.ToUpperInvariant()} resource type; names are case-sensitive.{hint}");
+                    Environment.ExitCode = 2;
+                    return;
+                }
+            }
+
             // Resolved before anything is generated, so a mistyped selector cannot replace a seeded run's output.
             IReadOnlyList<IEdgeCaseStrategy>? edgeCaseStrategies = null;
             if (edgeCasesEnabled)
