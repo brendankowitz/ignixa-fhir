@@ -18,20 +18,28 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// </summary>
 internal static partial class SingleResourceFaults
 {
-    /// <summary>The supported faults, in ascending order.</summary>
-    public static readonly IReadOnlyList<FaultKind> Supported =
+    // The supported faults, in ascending order, with their manifest categories: the one category<->fault mapping, which
+    // MutationRecord.Fault inverts.
+    private static readonly (FaultKind Fault, string Category)[] Categories =
     [
-        FaultKind.UnitVariant,
-        FaultKind.MissingUnit,
-        FaultKind.SentinelValue,
-        FaultKind.FloatNoise,
-        FaultKind.ReducedDatePrecision,
-        FaultKind.TrailingWhitespace,
-        FaultKind.PlaceholderText,
-        FaultKind.FreeTextCode,
-        FaultKind.CodeSystemFallback,
-        FaultKind.CorrectedStatus,
+        (FaultKind.UnitVariant, "data-quality.unitVariant"),
+        (FaultKind.MissingUnit, "data-quality.missingUnit"),
+        (FaultKind.SentinelValue, "data-quality.sentinelValue"),
+        (FaultKind.FloatNoise, "data-quality.floatNoise"),
+        (FaultKind.ReducedDatePrecision, "data-quality.reducedDatePrecision"),
+        (FaultKind.TrailingWhitespace, "data-quality.trailingWhitespace"),
+        (FaultKind.PlaceholderText, "data-quality.placeholderText"),
+        (FaultKind.FreeTextCode, "data-quality.freeTextCode"),
+        (FaultKind.CodeSystemFallback, "data-quality.codeSystemFallback"),
+        (FaultKind.CorrectedStatus, "data-quality.correctedStatus"),
     ];
+
+    private static readonly Dictionary<FaultKind, string> CategoriesByFault = Categories.ToDictionary(entry => entry.Fault, entry => entry.Category);
+
+    private static readonly Dictionary<string, FaultKind> FaultsByCategory = Categories.ToDictionary(entry => entry.Category, entry => entry.Fault, StringComparer.Ordinal);
+
+    /// <summary>The supported faults, in ascending order.</summary>
+    public static readonly IReadOnlyList<FaultKind> Supported = [.. Categories.Select(entry => entry.Fault)];
 
     // Quantity and the R4 data types and profiles derived from it.
     private static readonly HashSet<string> QuantityTypes =
@@ -41,20 +49,10 @@ internal static partial class SingleResourceFaults
     private static readonly string SentinelLiteral = FaultValues.SentinelValue.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>The manifest category of a supported fault.</summary>
-    public static string Category(FaultKind fault) => fault switch
-    {
-        FaultKind.UnitVariant => "data-quality.unitVariant",
-        FaultKind.MissingUnit => "data-quality.missingUnit",
-        FaultKind.SentinelValue => "data-quality.sentinelValue",
-        FaultKind.FloatNoise => "data-quality.floatNoise",
-        FaultKind.ReducedDatePrecision => "data-quality.reducedDatePrecision",
-        FaultKind.TrailingWhitespace => "data-quality.trailingWhitespace",
-        FaultKind.PlaceholderText => "data-quality.placeholderText",
-        FaultKind.FreeTextCode => "data-quality.freeTextCode",
-        FaultKind.CodeSystemFallback => "data-quality.codeSystemFallback",
-        FaultKind.CorrectedStatus => "data-quality.correctedStatus",
-        _ => throw Unsupported(fault),
-    };
+    public static string Category(FaultKind fault) => CategoriesByFault.TryGetValue(fault, out string? category) ? category : throw Unsupported(fault);
+
+    /// <summary>The supported fault whose manifest category is <paramref name="category"/>; null for any other category.</summary>
+    public static FaultKind? FaultOf(string category) => FaultsByCategory.TryGetValue(category, out FaultKind fault) ? fault : null;
 
     /// <summary>
     /// The elements of <paramref name="resource"/> that <paramref name="fault"/> may target, in depth-first pre-order.
@@ -89,7 +87,7 @@ internal static partial class SingleResourceFaults
             _ => throw Unsupported(fault),
         };
 
-        return (new MutationRecord(Category(fault), target.Location, before, after, description) { Fault = fault }, write);
+        return (new MutationRecord(Category(fault), target.Location, before, after, description), write);
     }
 
     private static ArgumentException Unsupported(FaultKind fault) =>

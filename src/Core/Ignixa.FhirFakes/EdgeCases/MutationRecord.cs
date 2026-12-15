@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text.Json.Serialization;
 using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.EdgeCases;
@@ -11,17 +12,19 @@ namespace Ignixa.FhirFakes.EdgeCases;
 /// A self-describing record of a single applied mutation, suitable for serialization into a manifest.
 /// </summary>
 /// <param name="Category">The hierarchical category of the strategy that produced this mutation (e.g. "unicode.rtl").</param>
-/// <param name="Path">The FHIR element location of the mutated leaf — the manifest's stable path identifier, taken from <see cref="Ignixa.Abstractions.IElement.Location"/>, so it is resource-prefixed (e.g. "Patient.name[0].family").</param>
+/// <param name="Path">The resource-prefixed location of the mutated element (e.g. "Patient.name[0].family"), taken from <see cref="Ignixa.Abstractions.IElement.Location"/>; the manifest's stable path identifier.</param>
 /// <param name="Before">The value before mutation.</param>
 /// <param name="After">The value after mutation.</param>
 /// <param name="Description">A short human-readable description of what the strategy changed.</param>
 public sealed record MutationRecord(string Category, string Path, string? Before, string? After, string Description)
 {
     /// <summary>
-    /// The data-quality fault this mutation injected. Only <see cref="DataQualityPipeline"/> and the cohort engine
-    /// (<c>Ignixa.FhirFakes.Cohort</c>) set it, and when they do <see cref="Category"/> is <c>data-quality.&lt;fault&gt;</c>
-    /// (such as <c>data-quality.unitVariant</c>); null for edge-case strategies. Not part of
-    /// <see cref="MutationManifest.ToJson"/>, whose <see cref="Category"/> already names it.
+    /// The data-quality fault this mutation injected, derived from <see cref="Category"/>: the fault whose
+    /// <see cref="DataQualityPipeline"/> category it is (<c>data-quality.&lt;fault&gt;</c>, such as
+    /// <c>data-quality.unitVariant</c>), or null for an edge-case category or any other category. Computed, so it is
+    /// never a second source of truth and takes no part in equality; not serialized, as <see cref="Category"/> already
+    /// names it.
     /// </summary>
-    public FaultKind? Fault { get; init; }
+    [JsonIgnore]
+    public FaultKind? Fault => SingleResourceFaults.FaultOf(Category);
 }

@@ -83,7 +83,6 @@ Ignixa.FhirFakes.Determinism.WeightedChoice<T>.TryPickPresent(double u, double s
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.Values.get -> System.Collections.Generic.IReadOnlyList<T>!
 Ignixa.FhirFakes.Determinism.WeightedChoice<T>.WeightedChoice(System.Collections.Generic.IReadOnlyList<(T Value, double Weight)>! entries) -> void
 Ignixa.FhirFakes.EdgeCases.MutationRecord.Fault.get -> Ignixa.FhirFakes.DataQuality.FaultKind?
-Ignixa.FhirFakes.EdgeCases.MutationRecord.Fault.init -> void
 Ignixa.FhirFakes.Generation.FakeClock
 Ignixa.FhirFakes.Generation.FakeGenerationOptions
 Ignixa.FhirFakes.Generation.FakeGenerationOptions.<Clone>$() -> Ignixa.FhirFakes.Generation.FakeGenerationOptions!
