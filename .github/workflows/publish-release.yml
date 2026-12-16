@@ -161,15 +161,23 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Trusted Publishing: exchange the GitHub OIDC token for a 1-hour nuget.org API key.
+      # Requires a nuget.org policy for this repo and workflow file (publish-release.yml).
+      - name: NuGet login (OIDC)
+        uses: NuGet/login@v1
+        id: nuget-login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
       - name: Publish Core packages to NuGet.org
         run: |
           echo "Publishing Core packages to NuGet.org..."
           dotnet nuget push ./core-packages/*.nupkg \
-            --api-key ${{ secrets.NUGET_API_KEY }} \
+            --api-key "$NUGET_API_KEY" \
             --source https://api.nuget.org/v3/index.json \
             --skip-duplicate
         env:
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
 
   # =============================================================================
   # Stage 2c: Publish Internal NuGet Packages to GitHub Packages (runs in parallel)

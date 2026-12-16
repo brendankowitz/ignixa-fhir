@@ -21,16 +21,22 @@ This separation allows you to build on every commit but release only when intent
 
 ## Required Secrets
 
-### NuGet Publishing
-- **`NUGET_API_KEY`** (required for `publish-to-nuget` job)
-  - Type: API Key
-  - Source: [NuGet.org Account Settings](https://www.nuget.org/account)
-  - Scope: Publish packages to nuget.org
-  - Instructions:
-    1. Go to nuget.org → Account
-    2. Select "API Keys"
-    3. Create a new API key with "Push new packages and versions" scope
-    4. Add to GitHub secrets as `NUGET_API_KEY`
+### NuGet Publishing (Trusted Publishing)
+The `publish-nuget-core` job uses [nuget.org Trusted Publishing](https://learn.microsoft.com/nuget/nuget-org/trusted-publishing):
+`NuGet/login@v1` exchanges the job's GitHub OIDC token (`id-token: write`) for a short-lived (1 hour) API key.
+No long-lived NuGet API key is stored.
+
+- **`NUGET_USER`** (required for `publish-nuget-core` job)
+  - The nuget.org **profile name** that owns the packages (not an email address)
+  - Add to GitHub secrets as `NUGET_USER`
+- **nuget.org Trusted Publishing policy** (one-time setup)
+  1. Sign in to nuget.org → your username → **Trusted Publishing**
+  2. Add a policy owned by the package owner (`NUGET_USER`) with:
+     - Repository Owner: `brendankowitz`
+     - Repository: `ignixa-fhir`
+     - Workflow File: `publish-release.yml` (file name only)
+     - Environment: leave empty
+  3. Policies for repositories start "temporarily active" for 7 days; the first successful publish makes them permanent
 
 ### Release Notes Generation
 - **`GEMINI_API_KEY`** (required for `ai-release-notes` workflow)
@@ -61,9 +67,9 @@ Docker images are published to **GitHub Container Registry (GHCR)** as public im
 
 You can test if secrets are properly configured by:
 
-1. **NuGet API Key**:
+1. **NuGet Trusted Publishing**:
    - Trigger the **Publish Release** workflow manually
-   - Monitor the `Publish to NuGet.org` step logs
+   - Monitor the `NuGet login (OIDC)` and `Publish Core packages to NuGet.org` step logs
    - Should complete without authentication errors
 
 2. **Gemini API Key**:
@@ -105,10 +111,11 @@ The workflow will:
 - Check Google Cloud quotas/limits
 - Review [Gemini API documentation](https://ai.google.dev/docs)
 
-### "401 Unauthorized" on NuGet publish
-- Verify `NUGET_API_KEY` is set and valid
-- Ensure API key has "Push" permissions
-- Check if API key has expired
+### NuGet login (OIDC) fails or "401/403" on NuGet publish
+- Verify `NUGET_USER` is the nuget.org profile name that owns the policy
+- Verify the Trusted Publishing policy matches `brendankowitz` / `ignixa-fhir` / `publish-release.yml`
+- Check the policy is still active on nuget.org (unused "temporarily active" policies expire after 7 days)
+- Ensure the job keeps `id-token: write` permission
 
 ### "Permission denied" on GitHub release creation
 - Verify workflow has `contents: write` permission

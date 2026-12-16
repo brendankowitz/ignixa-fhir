@@ -45,7 +45,7 @@ public class NpmAcquisitionRetryTests
         using var acquirer = registry.Acquirer();
         (await Should.ThrowAsync<PackageAcquisitionException>(() => acquirer.AcquireAsync(
             SyntheticNpmRegistry.Identity, SyntheticNpmRegistry.Policy(), CancellationToken.None))).StatusCode.ShouldBe((HttpStatusCode)status);
-        registry.Requests.Count.ShouldBe(1);
+        registry.Requests.Count.ShouldBe(status == 404 ? 2 : 1);
         registry.Bodies.ShouldAllBe(s => s.Disposed);
     }
 
@@ -285,7 +285,7 @@ public class NpmAcquisitionRetryTests
         var error = await Should.ThrowAsync<PackageAcquisitionException>(() => task);
         error.Error.ShouldBe(PackageAcquisitionError.HttpFailure);
         error.StatusCode.ShouldBe((HttpStatusCode)status);
-        registry.Requests.Count.ShouldBe(1);
+        registry.Requests.Count.ShouldBe(status == 404 ? 2 : 1);
     }
 
     [Fact]

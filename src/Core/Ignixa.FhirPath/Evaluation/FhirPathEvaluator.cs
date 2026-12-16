@@ -87,6 +87,13 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
         return EvaluateExpression([input], expression, context);
     }
 
+    /// <summary>Starts a separate evaluation without binding an input element to $this or %context.</summary>
+    internal IEnumerable<IElement> EvaluateWithEmptyFocus(Expression expression, EvaluationContext context)
+    {
+        context = context.StartBudget().WithFocus([]).ForkVariableScope();
+        return EvaluateExpression(context.Focus, expression, context);
+    }
+
     private IEnumerable<IElement> EvaluateExpression(IEnumerable<IElement> focus, Expression expr, EvaluationContext context)
     {
         // Every node is dispatched from here. The parser bounds expression depth; this turns a stack
