@@ -4,10 +4,16 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using HotChocolate;
 using Ignixa.Abstractions;
+using Ignixa.Application.Features.Experimental.Configuration;
+using Ignixa.Application.Features.Experimental.GraphQl.Pipeline;
 using Ignixa.Application.Features.Experimental.GraphQl.Resolvers;
+using Ignixa.FhirPath;
 using Ignixa.Specification.Generated;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Shouldly;
 
@@ -147,6 +153,29 @@ public class FieldResolverTests
 
         result.Count.ShouldBe(1);
         result[0].GetProperty("family").GetString().ShouldBe("Jones");
+    }
+
+    [Fact]
+    public void GivenAnOutOfRangeLiteralLongerThanTheDiagnosticExcerpt_WhenFiltering_ThenNoDiagnosticCarriesTheWholeLiteral()
+    {
+        // Arrange - the parser's message quotes the literal it could not read, whatever its length.
+        var literal = new string('9', 3 * LogSafeText.DefaultMaxLength);
+        var items = new[] { JsonSerializer.Deserialize<JsonElement>("""{"a":1}""") };
+        var options = new ExperimentalOptions();
+        var filter = new FhirGraphQlErrorFilter(Substitute.For<ILogger<FhirGraphQlErrorFilter>>(), Options.Create(options));
+
+        // Act
+        var exception = Should.Throw<GraphQLException>(() =>
+            FieldResolver.ApplyFhirPathFilter(items, $"a = {literal}", SchemaProvider, null).ToList());
+        var reported = filter.OnError(exception.Errors[0]);
+
+        // Assert
+        reported.Code.ShouldBe("FHIRPATH_INVALID");
+        reported.Message.ShouldStartWith("Invalid FHIRPath expression");
+        reported.Message.ShouldNotContain(literal);
+        reported.Message.Length.ShouldBeLessThan(3 * LogSafeText.DefaultMaxLength);
+        var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
+        outcome.ToJsonString().ShouldNotContain(literal);
     }
 
     [Fact]

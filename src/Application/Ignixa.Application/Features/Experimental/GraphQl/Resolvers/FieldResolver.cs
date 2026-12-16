@@ -184,7 +184,7 @@ internal static class FieldResolver
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage($"Invalid FHIRPath expression '{expression.SanitizeExpressionForLog()}': {errorMessage}")
+                    .SetMessage($"Invalid FHIRPath expression '{expression.SanitizeExpressionForLog()}': {LogSafeText.Sanitize(errorMessage)}")
                     .SetCode("FHIRPATH_INVALID")
                     .Build());
         }

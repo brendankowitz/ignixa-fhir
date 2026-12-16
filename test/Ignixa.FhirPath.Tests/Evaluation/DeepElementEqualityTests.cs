@@ -61,6 +61,24 @@ public class DeepElementEqualityTests
     }
 
     [Fact]
+    public void GivenAChainOfComplexValueChildrenDeeperThanTheStackAllows_WhenDistinctEvaluatedThroughPublicEvaluator_ThenItCompletesWithoutStackOverflow()
+    {
+        // Arrange
+        var element = Parent(ValueChain(100_000, leaf: 1m));
+        var context = new EvaluationContext().WithEnvironmentVariable("a", element);
+
+        // Act
+        var result = StackSizedThread.Run(
+            () => new FhirPathEvaluator()
+                .Evaluate(new TreeElement("root", "BackboneElement", null, []), new FhirPathParser().Parse("%a.distinct()"), context)
+                .ToList(),
+            maxStackSize: 1024 * 1024);
+
+        // Assert
+        result.Count.ShouldBe(1);
+    }
+
+    [Fact]
     public void GivenAChainOfComplexValueChildren_WhenKeyedUnderASmallBudget_ThenOnlyTheLevelsAboveTheCutoffAreCharged()
     {
         // Arrange

@@ -1201,7 +1201,8 @@ internal static class CollectionFunctions
     /// in the engine - so <c>FhirPathInvariantCheck</c> and every other caller filtering on the type would
     /// classify a mixed-type <c>sort()</c> as an internal fault. Ordering is eager regardless of when it
     /// is enumerated, so materialising here costs nothing but brings the failure back inside a frame that
-    /// can unwrap it.
+    /// can unwrap it. The same wrapper would hide cancellation and memory or stack exhaustion from callers that
+    /// must let those propagate, so they are rethrown as themselves, with their original stack trace.
     /// </remarks>
     private static IEnumerable<IElement> RunSort(IOrderedEnumerable<IElement> ordered)
     {
@@ -1218,6 +1219,13 @@ internal static class CollectionFunctions
         catch (InvalidOperationException ex) when (ex.InnerException is FhirPathResourceLimitExceededException inner)
         {
             throw new FhirPathResourceLimitExceededException(inner.Message, ex);
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is { } critical && ExceptionFilters.IsCritical(critical))
+        {
+            // Memory or stack exhaustion while a comparison read a key's properties. A host tells these from an
+            // ordinary failure by type (ExceptionFilters.IsCritical), which the wrapper would hide.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(critical);
+            throw;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is FhirPathEvaluationException inner)
         {

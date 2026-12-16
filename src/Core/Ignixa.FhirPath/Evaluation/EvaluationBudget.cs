@@ -50,6 +50,9 @@ internal sealed class EvaluationBudget
 
     private const int CheckShift = 10;
 
+    /// <summary>The <see cref="Stopwatch"/> ticks one step stands for; a fraction where the clock is coarser than a nanosecond.</summary>
+    private static readonly double TimestampTicksPerStep = NanosecondsPerStep * (Stopwatch.Frequency / 1_000_000_000d);
+
     private readonly CancellationToken _cancellationToken;
     private readonly long _deadline;
     private long _steps;
@@ -140,14 +143,25 @@ internal sealed class EvaluationBudget
     /// <exception cref="FhirPathResourceLimitExceededException">The string would be too long, or the step budget is exhausted.</exception>
     public void EnsureStringLength(long length, string site)
     {
+        EnsureStringFits(length, site);
+        Charge(length / CharactersPerStep);
+    }
+
+    /// <summary>
+    /// Checks <paramref name="length"/> against <see cref="FhirPathEvaluationLimits.MaxStringLength"/> without
+    /// charging for it, for a running total that <see cref="EnsureStringLength"/> charges once it is complete.
+    /// </summary>
+    /// <param name="length">The length reached so far.</param>
+    /// <param name="site">The operator or function building it, for the message.</param>
+    /// <exception cref="FhirPathResourceLimitExceededException">The string would be too long.</exception>
+    public void EnsureStringFits(long length, string site)
+    {
         if (length > Limits.MaxStringLength)
         {
             throw new FhirPathResourceLimitExceededException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{site} would build a string of {length} characters, more than the evaluation's limit of {Limits.MaxStringLength}."));
         }
-
-        Charge(length / CharactersPerStep);
     }
 
     /// <summary>
@@ -159,6 +173,24 @@ internal sealed class EvaluationBudget
     public void ChargeElapsed(long startTimestamp)
     {
         Charge(ElapsedSteps(startTimestamp));
+    }
+
+    /// <summary>
+    /// Charges the whole steps of time elapsed since <paramref name="mark"/> and advances it past the time charged,
+    /// for work metered in several intervals: each interval is billed once, and the part of a step left over stays
+    /// ahead of <paramref name="mark"/> for the next call rather than being rounded away at every boundary.
+    /// </summary>
+    /// <param name="mark">
+    /// A <see cref="Stopwatch.GetTimestamp"/> reading taken before the work. Advanced before the limits are enforced,
+    /// so a charge that throws is not counted again by a later <see cref="RecordElapsed"/> from the same mark.
+    /// </param>
+    /// <exception cref="FhirPathResourceLimitExceededException">The step budget or the deadline is exhausted.</exception>
+    /// <exception cref="OperationCanceledException">The evaluation was cancelled.</exception>
+    public void ChargeElapsedSince(ref long mark)
+    {
+        var steps = WholeSteps(Stopwatch.GetElapsedTime(mark));
+        mark += (long)(steps * TimestampTicksPerStep);
+        Charge(steps);
     }
 
     /// <summary>
@@ -244,11 +276,10 @@ internal sealed class EvaluationBudget
         }
     }
 
-    private static long ElapsedSteps(long startTimestamp)
-    {
-        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
-        return Math.Max(1, (long)(elapsed.Ticks * (1_000_000_000d / TimeSpan.TicksPerSecond) / NanosecondsPerStep));
-    }
+    private static long ElapsedSteps(long startTimestamp) => Math.Max(1, WholeSteps(Stopwatch.GetElapsedTime(startTimestamp)));
+
+    private static long WholeSteps(TimeSpan elapsed) =>
+        (long)(elapsed.Ticks * (1_000_000_000d / TimeSpan.TicksPerSecond) / NanosecondsPerStep);
 
     /// <summary>
     /// The timestamp <paramref name="timeout"/> from now, or the no-deadline sentinel when that is past the end of

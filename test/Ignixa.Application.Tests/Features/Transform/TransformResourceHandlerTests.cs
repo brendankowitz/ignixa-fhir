@@ -183,6 +183,33 @@ public class TransformResourceHandlerTests
         exception.InnerException.ShouldBeOfType<FormatException>();
     }
 
+    [Fact]
+    public async Task GivenAValidMapAndASourceValueItsCastCannotConvert_WhenTransforming_ThenTheFailureBlamesNeitherFhirPathNorQuotesTheValue()
+    {
+        // Arrange - a regression: every expression in the map parses; cast() fails on the source's id with a
+        // FormatException that quotes it, which used to be reported as an invalid FHIRPath expression, value included.
+        const string SourceValue = "zq-private-9731";
+        var fml = """
+            map 'http://example.org/Cast' = 'Cast'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.id as v -> tgt.multipleBirthInteger = cast(v, 'integer');
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient(SourceValue, "Doe", "John", "male", "1990-01-15"));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FormatException>().Message.ShouldContain(SourceValue);
+        exception.Message.ShouldNotContain("FHIRPath");
+        exception.Message.ShouldNotContain(SourceValue);
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue) && !issue.Diagnostics.Contains("FHIRPath"));
+    }
+
     // A client that disconnects cancels the request: the transform stops at its next rule and the cancellation surfaces as itself,
     // not as a failed transformation.
     [Fact]

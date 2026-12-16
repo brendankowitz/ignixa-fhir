@@ -25,7 +25,7 @@ namespace Ignixa.FhirPath.Evaluation.Functions;
 /// </remarks>
 internal sealed class RegexSubstitution
 {
-    private RegexSubstitution(int literalLength, int matchReferences, int prefixReferences, int suffixReferences, int inputReferences, int groupReferences)
+    private RegexSubstitution(string substitution, int literalLength, int matchReferences, int prefixReferences, int suffixReferences, int inputReferences, int groupReferences)
     {
         LiteralLength = literalLength;
         MatchReferences = matchReferences;
@@ -33,6 +33,9 @@ internal sealed class RegexSubstitution
         SuffixReferences = suffixReferences;
         InputReferences = inputReferences;
         GroupReferences = groupReferences;
+
+        // With no reference, a doubled dollar is the only thing the replacement syntax rewrites.
+        Literal = NeedsCaptures ? null : substitution.Replace("$$", "$", StringComparison.Ordinal);
     }
 
     /// <summary>Characters the substitution contributes on its own, counting each group reference's own text.</summary>
@@ -62,6 +65,13 @@ internal sealed class RegexSubstitution
         GroupReferences + MatchReferences + PrefixReferences + SuffixReferences + InputReferences > 0;
 
     /// <summary>
+    /// The text every match is replaced with when the substitution refers to nothing: the substitution with each
+    /// <c>$$</c> read as one dollar, <see cref="LiteralLength"/> characters long. <see langword="null"/> when
+    /// <see cref="NeedsCaptures"/>, where the text depends on the match.
+    /// </summary>
+    public string? Literal { get; }
+
+    /// <summary>
     /// Parses a .NET replacement pattern.
     /// </summary>
     public static RegexSubstitution Parse(string substitution)
@@ -69,6 +79,7 @@ internal sealed class RegexSubstitution
         ArgumentNullException.ThrowIfNull(substitution);
 
         int literal = 0, match = 0, prefix = 0, suffix = 0, input = 0, group = 0;
+        var noClosingBrace = false;
         var i = 0;
 
         while (i < substitution.Length)
@@ -132,7 +143,7 @@ internal sealed class RegexSubstitution
                 continue;
             }
 
-            if (next == '{')
+            if (next == '{' && !noClosingBrace)
             {
                 var close = substitution.IndexOf('}', i + 2);
                 if (close > 0)
@@ -142,13 +153,15 @@ internal sealed class RegexSubstitution
                     i = close + 1;
                     continue;
                 }
+
+                noClosingBrace = true;
             }
 
             literal++;
             i++;
         }
 
-        return new RegexSubstitution(literal, match, prefix, suffix, input, group);
+        return new RegexSubstitution(substitution, literal, match, prefix, suffix, input, group);
     }
 
     /// <summary>

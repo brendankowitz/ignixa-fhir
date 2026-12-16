@@ -200,6 +200,26 @@ public class RegexBudgetTests
             .Message.ShouldContain("step budget");
     }
 
+    [Fact]
+    public void GivenRepeatedUnterminatedPlaceholdersFollowedByReferences_WhenParsed_ThenParsingStaysLinearAndPreservesReferences()
+    {
+        // Arrange
+        var substitution = string.Concat(Enumerable.Repeat("${", 20_000)) + "$1$&$_";
+        var stopwatch = Stopwatch.StartNew();
+
+        // Act
+        var parsed = RegexSubstitution.Parse(substitution);
+        stopwatch.Stop();
+
+        // Assert
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        parsed.LiteralLength.ShouldBe(40_002);
+        parsed.GroupReferences.ShouldBe(1);
+        parsed.MatchReferences.ShouldBe(1);
+        parsed.InputReferences.ShouldBe(1);
+        parsed.NeedsCaptures.ShouldBeTrue();
+    }
+
     private IEnumerable<IElement> Evaluate(string expression, EvaluationContext context) =>
         _evaluator.Evaluate(FunctionHelpers.CreateInteger(0), _parser.Parse(expression), context);
 }

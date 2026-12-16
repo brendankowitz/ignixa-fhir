@@ -4,6 +4,7 @@
  * Integration tests for FhirPath integration in mapping language.
  */
 
+using System.Diagnostics;
 using Shouldly;
 using Ignixa.FhirMappingLanguage.Evaluation;
 using Ignixa.Abstractions;
@@ -56,6 +57,24 @@ public class FhirPathIntegrationTests
         }
 
         public T? Meta<T>() where T : class => null;
+    }
+
+    /// <summary>
+    /// A string element whose value reads normally until the sort's comparer reads it.
+    /// </summary>
+    private sealed class FailsWhenCompared(string value, Exception failure) : IElement
+    {
+        public string Name => "name";
+        public string InstanceType => "string";
+        public object? Value => IsBeingCompared() ? throw failure : value;
+        public string Location => string.Empty;
+        public IType? Type => null;
+        public bool HasPrimitiveValue => true;
+        public IReadOnlyList<IElement> Children(string? name = null) => [];
+        public T? Meta<T>() where T : class => null;
+
+        private static bool IsBeingCompared() =>
+            new StackTrace().GetFrames().Any(frame => frame.GetMethod()?.DeclaringType?.Name == "SortComparer");
     }
 
     #endregion
@@ -420,6 +439,24 @@ public class FhirPathIntegrationTests
         // longer report it as too costly.
         exception.Message.ShouldBe($"Failed to evaluate FHIRPath expression: {expression}");
         exception.InnerException.ShouldBeOfType<FhirPathResourceLimitExceededException>();
+    }
+
+    [Fact]
+    public void GivenASortWhoseComparisonExhaustsTheStack_WhenEvaluating_ThenTheFailureSurfacesUnwrapped()
+    {
+        // Arrange - a regression: the sort wraps whatever its comparer throws, and the integration tells a critical
+        // failure from an ordinary one by type, so this used to come back as a failed evaluation of the expression.
+        var failure = new InsufficientExecutionStackException("synthetic");
+        var integration = new FhirPathIntegration();
+        var patient = new TestTypedElement("Patient");
+        patient.AddChild(new FailsWhenCompared("b", failure));
+        patient.AddChild(new FailsWhenCompared("a", failure));
+
+        // Act
+        var thrown = Should.Throw<InsufficientExecutionStackException>(() => integration.Evaluate("name.sort()", patient));
+
+        // Assert
+        thrown.ShouldBeSameAs(failure);
     }
 
     [Fact]

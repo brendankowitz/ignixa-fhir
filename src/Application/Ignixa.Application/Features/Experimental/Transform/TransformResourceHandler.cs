@@ -173,12 +173,16 @@ public class TransformResourceHandler(
         }
         catch (FormatException ex)
         {
-            // The FHIRPath parser's contract for an expression it cannot parse or that exceeds its size limits: the
-            // map the request supplied is invalid.
-            logger.LogWarning("A FHIRPath expression in the map is not valid FHIRPath");
+            // A transform (cast(), dateOp(), qty()) was given a value it cannot convert, usually one read from the
+            // source content. An expression that does not parse is reported where it is compiled
+            // (FhirPathEvaluatorWithTimeout), so this is about data; the message can quote the value, and neither the
+            // log nor the response carries it.
+            logger.LogWarning(
+                "A transform in the map was given a value it could not convert ({ExceptionType})",
+                ex.GetType().Name);
 
             throw new Domain.Exceptions.BadRequestException(
-                $"A FHIRPath expression in the map is not valid: {LogSafeText.Sanitize(ex.Message)}",
+                "StructureMap transformation failed: a transform in the map was given a value that is not in the format it requires.",
                 ex);
         }
         catch (MappingExecutionException ex) when (ex.Code == "TRANSFORM_TIMEOUT")

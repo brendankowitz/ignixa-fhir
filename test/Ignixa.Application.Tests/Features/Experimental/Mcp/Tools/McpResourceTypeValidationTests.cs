@@ -124,6 +124,42 @@ public class McpResourceTypeValidationTests
         outcome.ShouldNotBeNull().Length.ShouldBeLessThan(200);
     }
 
+    [Fact]
+    public async Task GivenAResourceTypeWithASurrogatePairAtTheCutAndAControlCharacter_WhenItIsRejected_ThenTheMessageIsWellFormedBoundedAndOneLine()
+    {
+        // Arrange - the line feed is the 63rd character and the emoji's two halves are the 64th and 65th, so a cut
+        // after 64 UTF-16 units keeps the high surrogate without its low one.
+        var resourceType = new string('x', 62) + "\n\U0001F600" + new string('y', 400);
+
+        // Act
+        var outcome = await Invoke("get_fhir_resource", resourceType);
+
+        // Assert
+        var message = outcome.ShouldNotBeNull();
+        message.ShouldContain("not supported");
+        message.Length.ShouldBeLessThan(200);
+        message.Any(char.IsControl).ShouldBeFalse();
+        HasUnpairedSurrogate(message).ShouldBeFalse();
+        _mediator.ReceivedCalls().ShouldBeEmpty();
+    }
+
+    private static bool HasUnpairedSurrogate(string text)
+    {
+        for (var i = 0; i < text.Length; i++)
+        {
+            if (char.IsHighSurrogate(text[i]) && i + 1 < text.Length && char.IsLowSurrogate(text[i + 1]))
+            {
+                i++;
+            }
+            else if (char.IsSurrogate(text[i]))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Calls the tool and returns the rejection message, or null when the call got through to the mediator.
     /// </summary>
