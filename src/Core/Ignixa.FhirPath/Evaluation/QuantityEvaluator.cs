@@ -275,6 +275,11 @@ internal static class QuantityEvaluator
     /// it excludes group separators and admits the exponent a FHIR decimal may carry.
     /// </para>
     /// <para>
+    /// Text is read by <see cref="Functions.ValueOrdering.TryParseNumericText"/>, so text longer than
+    /// <see cref="Functions.ValueOrdering.MaxNumericTextLength"/> is unreadable here exactly as it is to
+    /// <c>ElementEqualityKey</c>: a parent's key treats a <c>value</c> child as a magnitude only if this reads it as one.
+    /// </para>
+    /// <para>
     /// A <see cref="double"/> is narrowed rather than cast. The cast throws
     /// <see cref="OverflowException"/> for a non-finite or out-of-range value, and this method sits on
     /// the path <c>=</c>, <c>~</c>, <c>&lt;</c>, <c>sort()</c> and the aggregates all share, outside the
@@ -301,7 +306,7 @@ internal static class QuantityEvaluator
             case float floatValue:
                 return Functions.ValueOrdering.TryNarrow(floatValue, out value);
             case string text:
-                return decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value);
+                return Functions.ValueOrdering.TryParseNumericText(text, out value);
             default:
                 value = 0m;
                 return false;

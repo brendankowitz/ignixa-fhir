@@ -67,9 +67,7 @@ internal sealed class EvaluationBudget
 
         Limits = limits;
         _cancellationToken = cancellationToken;
-        _deadline = limits.Timeout is { } timeout
-            ? Stopwatch.GetTimestamp() + (long)(timeout.TotalSeconds * Stopwatch.Frequency)
-            : long.MaxValue;
+        _deadline = limits.Timeout is { } timeout ? DeadlineFor(timeout) : long.MaxValue;
     }
 
     /// <summary>The limits being enforced.</summary>
@@ -77,6 +75,24 @@ internal sealed class EvaluationBudget
 
     /// <summary>The steps charged so far.</summary>
     public long StepsTaken => _steps;
+
+    /// <summary>
+    /// The wall-clock time left before <see cref="FhirPathEvaluationLimits.Timeout"/> expires, never negative, or
+    /// <see langword="null"/> when the evaluation has no deadline.
+    /// </summary>
+    public TimeSpan? RemainingTime
+    {
+        get
+        {
+            if (_deadline == long.MaxValue)
+            {
+                return null;
+            }
+
+            var remaining = Stopwatch.GetElapsedTime(Stopwatch.GetTimestamp(), _deadline);
+            return remaining < TimeSpan.Zero ? TimeSpan.Zero : remaining;
+        }
+    }
 
     /// <summary>
     /// The unit converter for this evaluation: UCUM work it does is charged here, and repeated conversions are
@@ -142,9 +158,16 @@ internal sealed class EvaluationBudget
     /// <exception cref="FhirPathResourceLimitExceededException">The step budget or the deadline is exhausted.</exception>
     public void ChargeElapsed(long startTimestamp)
     {
-        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
-        Charge(Math.Max(1, (long)(elapsed.Ticks * (1_000_000_000d / TimeSpan.TicksPerSecond) / NanosecondsPerStep)));
+        Charge(ElapsedSteps(startTimestamp));
     }
+
+    /// <summary>
+    /// Adds the time elapsed since <paramref name="startTimestamp"/> to the count without enforcing any limit, for
+    /// work that ended in an exception: the exception in flight is the outcome, and a charge must not replace it.
+    /// The next charge enforces the limits on the total.
+    /// </summary>
+    /// <param name="startTimestamp">A <see cref="Stopwatch.GetTimestamp"/> reading taken before the work.</param>
+    public void RecordElapsed(long startTimestamp) => _steps += ElapsedSteps(startTimestamp);
 
     /// <summary>
     /// Charges for scanning or transforming <paramref name="length"/> characters of existing text - case mapping,
@@ -221,11 +244,29 @@ internal sealed class EvaluationBudget
         }
     }
 
-    private void CheckCancellationAndDeadline()
+    private static long ElapsedSteps(long startTimestamp)
+    {
+        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+        return Math.Max(1, (long)(elapsed.Ticks * (1_000_000_000d / TimeSpan.TicksPerSecond) / NanosecondsPerStep));
+    }
+
+    /// <summary>
+    /// The timestamp <paramref name="timeout"/> from now, or the no-deadline sentinel when that is past the end of
+    /// the timestamp range: a <see cref="TimeSpan.MaxValue"/> timeout is more stopwatch ticks than a
+    /// <see cref="long"/> holds, and an overflowed deadline would read as already expired.
+    /// </summary>
+    private static long DeadlineFor(TimeSpan timeout)
+    {
+        var now = Stopwatch.GetTimestamp();
+        var ticks = (Int128)timeout.Ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
+        return ticks >= long.MaxValue - now ? long.MaxValue : now + (long)ticks;
+    }
+
+    internal void CheckCancellationAndDeadline()
     {
         _cancellationToken.ThrowIfCancellationRequested();
 
-        if (_deadline != long.MaxValue && Stopwatch.GetTimestamp() > _deadline)
+        if (_deadline != long.MaxValue && Stopwatch.GetTimestamp() >= _deadline)
         {
             throw new FhirPathResourceLimitExceededException(string.Create(
                 CultureInfo.InvariantCulture,

@@ -5,6 +5,7 @@
 
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Evaluation;
+using Ignixa.FhirPath.Evaluation.Functions;
 using Ignixa.FhirPath.Parser;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
@@ -272,6 +273,51 @@ public class EvaluationBudgetTests
     }
 
     [Fact]
+    public void GivenTheLargestTimeout_WhenAnEvaluationSpansSeveralCheckIntervals_ThenItCompletes()
+    {
+        // Arrange - TimeSpan.MaxValue is more stopwatch ticks than a long holds; the deadline must saturate to "none"
+        // rather than overflow into one that reads as already past at the first check.
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { Timeout = TimeSpan.MaxValue });
+        var expression = $"{TwentyItems}.select({TwentyItems}.select({TwentyItems})).count()";
+
+        // Act
+        var result = Evaluate(expression, context);
+
+        // Assert
+        result.Single().Value.ShouldBe(8000);
+    }
+
+    [Fact]
+    public void GivenANewContext_WhenAHostBindsThis_ThenTheBindingIsPushedAndPoppedWithoutAnEvaluation()
+    {
+        // Arrange
+        var context = new EvaluationContext();
+        var element = FunctionHelpers.CreateString("bound");
+
+        // Act
+        var pushed = context.PushThis(element);
+        var popped = pushed.PopThis();
+
+        // Assert
+        pushed.GetThis().ShouldBeSameAs(element);
+        popped.GetThis().ShouldBeNull();
+        context.GetThis().ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenAHostBoundThisAndALoweredStepBudget_WhenWhereIteratesManyItems_ThenEachScopeIsStillCharged()
+    {
+        // Arrange - the collection fits, but the twenty per-item scopes cost another 80 steps.
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { MaxSteps = 540 }).PushThis(Patient);
+        Evaluate($"{TwentyItems}.count()", context).Single().Value.ShouldBe(20);
+        var expression = $"{TwentyItems}.where(true).count()";
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => Evaluate(expression, context))
+            .Message.ShouldContain("step budget");
+    }
+
+    [Fact]
     public void GivenACancelledToken_WhenEvaluating_ThenTheInterpreterThrowsOperationCanceledException()
     {
         // Arrange
@@ -380,6 +426,78 @@ public class EvaluationBudgetTests
     {
         // Act & Assert
         Should.Throw<ArgumentOutOfRangeException>(() => FhirPathEvaluationLimits.Default with { Timeout = TimeSpan.Zero });
+    }
+
+    [Theory]
+    [InlineData("a,b,c", ",", "a|b|c")]
+    [InlineData(",,a,,", ",", "||a||")]
+    [InlineData("a--b----c", "--", "a|b||c")]
+    [InlineData("aaa", "aa", "|a")]
+    [InlineData("abc", "", "abc")]
+    [InlineData("a,b,", ",", "a|b|")]
+    public void GivenAResultExactlyAtTheCollectionLimit_WhenSplitting_ThenEveryFieldIsKept(string text, string delimiter, string expected)
+    {
+        // Arrange
+        var limit = expected.Split('|').Length;
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { MaxCollectionSize = limit })
+            .WithEnvironmentVariable("s", text)
+            .WithEnvironmentVariable("d", delimiter);
+
+        // Act
+        var result = Evaluate("%s.split(%d)", context);
+
+        // Assert
+        string.Join("|", result.Select(element => element.Value)).ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("a,b,c,d", ",")]
+    [InlineData(",,,", ",")]
+    [InlineData("a--b----c--", "--")]
+    public void GivenAResultOneOverTheCollectionLimit_WhenSplitting_ThenItIsRefused(string text, string delimiter)
+    {
+        // Arrange
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { MaxCollectionSize = 3 })
+            .WithEnvironmentVariable("s", text)
+            .WithEnvironmentVariable("d", delimiter);
+
+        // Act
+        var exception = Should.Throw<FhirPathResourceLimitExceededException>(() => Evaluate("%s.split(%d)", context));
+
+        // Assert
+        exception.Message.ShouldContain("split()");
+    }
+
+    [Fact]
+    public void GivenTheLargestCollectionLimit_WhenSplitting_ThenTheLimitIsNotExceeded()
+    {
+        // Arrange
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { MaxCollectionSize = int.MaxValue })
+            .WithEnvironmentVariable("s", "a,,b");
+
+        // Act
+        var result = Evaluate("%s.split(',')", context);
+
+        // Assert
+        result.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public void GivenATextWithFarMoreFieldsThanTheLimit_WhenSplitting_ThenItIsRefusedBeforeTheFieldsAreBuilt()
+    {
+        // Arrange
+        var context = WithLimits(FhirPathEvaluationLimits.Default with { MaxCollectionSize = 10 })
+            .WithEnvironmentVariable("s", new string(',', 200_000));
+        var expression = _parser.Parse("%s.split(',')");
+        _evaluator.Evaluate(Patient, _parser.Parse("'a,b'.split(',')"), new EvaluationContext()).Count().ShouldBe(2);
+
+        // Act
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Should.Throw<FhirPathResourceLimitExceededException>(() => _evaluator.Evaluate(Patient, expression, context).ToList());
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert: splitting would allocate 200,001 strings and an array of them, several megabytes.
+        allocated.ShouldBeLessThan(256 * 1024);
     }
 
     private static EvaluationContext WithLimits(FhirPathEvaluationLimits limits) => new() { Limits = limits };

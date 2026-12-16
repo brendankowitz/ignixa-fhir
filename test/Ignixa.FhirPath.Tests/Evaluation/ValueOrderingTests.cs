@@ -271,6 +271,42 @@ public class ValueOrderingTests
         Should.Throw<FhirPathEvaluationException>(compare);
     }
 
+    /// <summary>
+    /// A <see cref="double"/> operand demotes the comparison to binary floating point, which reads the other
+    /// operand's text itself. It reads the same bounded text the decimal path does.
+    /// </summary>
+    [Theory]
+    [InlineData(3)]
+    [InlineData(ValueOrdering.MaxNumericTextLength)]
+    public void GivenAFloatingPointNumberAndNumericTextWithinTheLengthLimit_WhenComparing_ThenTheyOrderByValue(int textLength)
+    {
+        // Arrange
+        var floating = Element(1.5d, "decimal");
+        var text = Element("2." + new string('5', textLength - 2), "decimal");
+
+        // Act
+        var result = ValueOrdering.CompareValues(floating, text, "min()", QuantityUnitConverter.Instance);
+        var reversed = ValueOrdering.CompareValues(text, floating, "min()", QuantityUnitConverter.Instance);
+
+        // Assert
+        result!.Value.ShouldBeLessThan(0);
+        reversed!.Value.ShouldBeGreaterThan(0);
+    }
+
+    [Fact]
+    public void GivenAFloatingPointNumberAndNumericTextPastTheLengthLimit_WhenComparing_ThenTheTextIsANumberItCannotRead()
+    {
+        // Arrange
+        var floating = Element(1.5d, "decimal");
+        var text = Element("2." + new string('5', ValueOrdering.MaxNumericTextLength - 1), "decimal");
+
+        // Act
+        Action compare = () => ValueOrdering.CompareValues(floating, text, "min()", QuantityUnitConverter.Instance);
+
+        // Assert
+        Should.Throw<FhirPathEvaluationException>(compare);
+    }
+
     private static IElement Temporal(string literal, string instanceType) => Element(literal, instanceType);
 
     private static IElement Quantity(decimal value, string unit) => Element(new FhirQuantity(value, unit), "Quantity");

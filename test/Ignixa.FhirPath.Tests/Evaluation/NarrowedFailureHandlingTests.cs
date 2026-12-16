@@ -91,6 +91,64 @@ public class NarrowedFailureHandlingTests
         converter.Divide(odd, metre).ShouldBeNull();
     }
 
+    /// <summary>
+    /// One of a unit this small underflows UCUM's decimal arithmetic to zero, which the conversion would then
+    /// divide by. That is a conversion the algebra cannot represent, not a <see cref="DivideByZeroException"/>.
+    /// </summary>
+    [Theory]
+    [InlineData("m2", "fm2")]
+    [InlineData("m3", "pm3")]
+    [InlineData("m2", "b")]
+    public void GivenATargetUnitTooSmallForUcumArithmetic_WhenConverting_ThenTheConversionFails(string from, string to)
+    {
+        // Arrange
+        var converter = QuantityUnitConverter.Instance;
+
+        // Act & Assert
+        converter.IsCompatible(from, to).ShouldBeTrue();
+        converter.Convert(2m, from, to).ShouldBeNull();
+        converter.Divide(new FhirQuantity(2m, from), new FhirQuantity(1m, to)).ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenAnOrdinarySmallerTargetUnit_WhenConverting_ThenTheValueIsScaled()
+    {
+        // Arrange
+        var converter = QuantityUnitConverter.Instance;
+
+        // Act & Assert
+        converter.Convert(2m, "m2", "cm2").ShouldBe(20_000m);
+        converter.Divide(new FhirQuantity(2m, "m2"), new FhirQuantity(1m, "cm2"))!.Value.ShouldBe(20_000m);
+    }
+
+    /// <summary>
+    /// A comparison converts its right operand into the left operand's unit, so the unit too small to divide by
+    /// is the left one.
+    /// </summary>
+    [Theory]
+    [InlineData("1 'fm2' < 1 'm2'")]
+    [InlineData("1 'fm2' >= 1 'm2'")]
+    [InlineData("1 'fm2' = 1 'm2'")]
+    [InlineData("1 'pm3' != 1 'm3'")]
+    [InlineData("1 'm3' / 1 'pm3'")]
+    [InlineData("1 'm2' / 1 'b'")]
+    public void GivenAnOperandUnitTooSmallForUcumArithmetic_WhenComparingOrDividing_ThenTheResultIsEmpty(string expression)
+    {
+        // Act & Assert
+        Evaluate(expression).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("(1 'm2' | 1 'fm2').count()", 2)]
+    [InlineData("(1 'fm2' | 1 'm2').count()", 2)]
+    [InlineData("(1 'b' | 1 'm2' | 1 'fm2').distinct().count()", 3)]
+    [InlineData("(1 'm2' | 10000 'cm2').count()", 1)]
+    public void GivenAUnitTooSmallForUcumArithmetic_WhenUnioned_ThenTheQuantitiesStayDistinctItems(string expression, int expected)
+    {
+        // Act & Assert
+        Evaluate(expression).Single().Value.ShouldBe(expected);
+    }
+
     private List<IElement> Evaluate(string expression) =>
         _evaluator.Evaluate(FunctionHelpers.CreateInteger(0), _parser.Parse(expression)).ToList();
 }

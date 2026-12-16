@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.FhirPath.Evaluation.Functions;
@@ -91,6 +92,112 @@ public class RegexBudgetTests
         var charged = budget.StepsTaken - before;
         charged.ShouldBeGreaterThan(100);
         charged.ShouldBeLessThanOrEqualTo((long)(stopwatch.Elapsed.TotalNanoseconds / EvaluationBudget.NanosecondsPerStep) + 1);
+    }
+
+    [Fact]
+    public void GivenNoTimeLimit_WhenARegexIsBuilt_ThenItGetsTheFullMatchTimeout()
+    {
+        // Arrange
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None);
+
+        // Act
+        var regex = FhirPathRegex.Get("no-time-limit", RegexOptions.None, "matches", budget);
+
+        // Assert
+        regex.MatchTimeout.ShouldBe(FhirPathRegex.MatchTimeout);
+    }
+
+    [Fact]
+    public void GivenAShortTimeLimitAndAmpleSteps_WhenARegexIsBuilt_ThenItsMatchTimeoutFitsTheTimeLeft()
+    {
+        // Arrange
+        var limit = TimeSpan.FromMilliseconds(100);
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { Timeout = limit }, CancellationToken.None);
+
+        // Act
+        var regex = FhirPathRegex.Get("short-time-limit", RegexOptions.None, "matches", budget);
+
+        // Assert
+        regex.MatchTimeout.ShouldBeLessThanOrEqualTo(limit);
+    }
+
+    [Fact]
+    public void GivenLessTimeLeftThanTheSmallestFraction_WhenARegexIsBuilt_ThenItsMatchTimeoutIsWholeMillisecondsWithinIt()
+    {
+        // Arrange - the smallest fraction of the one-second cap is 15.6 ms, more than this evaluation has.
+        var limit = TimeSpan.FromMilliseconds(12);
+        FhirPathRegex.Get("warm-up", RegexOptions.None, "matches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { Timeout = limit }, CancellationToken.None);
+
+        // Act
+        var regex = FhirPathRegex.Get("almost-no-time-left", RegexOptions.None, "matches", budget);
+
+        // Assert
+        regex.MatchTimeout.ShouldBeLessThanOrEqualTo(limit);
+        regex.MatchTimeout.ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMilliseconds(1));
+        (regex.MatchTimeout.Ticks % TimeSpan.TicksPerMillisecond).ShouldBe(0);
+    }
+
+    [Fact]
+    public void GivenAnExpiredDeadline_WhenMatching_ThenItStopsBeforeTheCall()
+    {
+        // Arrange - the charge after a short match would not reach a check interval, so only a check before the call
+        // can see the deadline.
+        var regex = FhirPathRegex.Get("a", RegexOptions.None, "matches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { Timeout = TimeSpan.FromTicks(1) }, CancellationToken.None);
+        Thread.Sleep(5);
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => FhirPathRegex.IsMatch(regex, "a", "a", "matches", budget))
+            .Message.ShouldContain("time limit");
+    }
+
+    [Fact]
+    public void GivenACancelledEvaluation_WhenReplacing_ThenTheCancellationPropagatesWithItsToken()
+    {
+        // Arrange - one step short of a check interval, with room for the step but not for the time the scan takes.
+        using var cancellation = new CancellationTokenSource();
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxSteps = EvaluationBudget.CheckInterval + 1 }, cancellation.Token);
+        var regex = FhirPathRegex.Get("b", RegexOptions.None, "replaceMatches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
+        budget.Charge(EvaluationBudget.CheckInterval - 1);
+        cancellation.Cancel();
+
+        // Act
+        var exception = Should.Throw<OperationCanceledException>(
+            () => FhirPathRegex.Replace(regex, "b", new string('a', 100_000) + "b", "c", "replaceMatches", budget));
+
+        // Assert
+        exception.CancellationToken.ShouldBe(cancellation.Token);
+    }
+
+    [Fact]
+    public void GivenAMatchThatTimesOut_WhenItsTimeExceedsTheRemainingSteps_ThenTheTimeoutKeepsItsCause()
+    {
+        // Arrange - a one-millisecond match costs about 4,000 steps, far more than the 100 left; charging that from
+        // the finally used to replace the timeout with a plain step-budget failure.
+        var regex = new Regex("^(?=(a+)+b)", RegexOptions.None, TimeSpan.FromMilliseconds(1));
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxSteps = 100 }, CancellationToken.None);
+
+        // Act
+        var exception = Should.Throw<FhirPathResourceLimitExceededException>(
+            () => FhirPathRegex.IsMatch(regex, "^(?=(a+)+b)", new string('a', 40), "matches", budget));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<RegexMatchTimeoutException>();
+        budget.StepsTaken.ShouldBeGreaterThan(100);
+    }
+
+    [Fact]
+    public void GivenAnExhaustedBudget_WhenAMatchSucceeds_ThenItsElapsedChargeStillStopsTheEvaluation()
+    {
+        // Arrange
+        var regex = FhirPathRegex.Get("a", RegexOptions.None, "matches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxSteps = 10_000 }, CancellationToken.None);
+        budget.Charge(budget.Limits.MaxSteps);
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => FhirPathRegex.IsMatch(regex, "a", "a", "matches", budget))
+            .Message.ShouldContain("step budget");
     }
 
     private IEnumerable<IElement> Evaluate(string expression, EvaluationContext context) =>

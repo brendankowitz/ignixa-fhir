@@ -725,7 +725,7 @@ internal static class ValueOrdering
             case long longValue:
                 result = longValue;
                 return true;
-            case string text when IsNumericInstanceType(element.InstanceType):
+            case string text when IsNumericInstanceType(element.InstanceType) && text.Length <= MaxNumericTextLength:
                 return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
             default:
                 result = 0d;

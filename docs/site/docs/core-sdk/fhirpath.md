@@ -715,7 +715,7 @@ A short expression can ask for exponential work regardless of the resource it ru
 | `MaxCollectionSize` | 1,000,000 | Items in a collection the evaluator builds larger than its inputs: `descendants()`, `combine()`, `\|`, `aggregate()`, `select()`, `repeat()`, `repeatAll()`, `split()`, `toChars()`, and the pairing matrix behind `~`. Navigating the resource is not limited, but `descendants()` is: its input can be a multiplied collection. |
 | `MaxStringLength` | 16,777,216 | Characters in a string built by `&`, `+`, `replace()`, `replaceMatches()`, `join()`, `encode()` or `escape()`, checked before it is allocated; any other engine-built string a function returns is checked as it is returned. That backstop runs at every function an engine-built string passes through (`first()`, `select($this)`, `where(...)`), so a long one is re-checked and re-charged (a step per 16 characters) each time it passes through one. Strings read from the resource are not limited. |
 | `MaxRegexCaptureInputLength` | 16,384 | Input to a `replaceMatches()` whose substitution contains a reference (see Regular Expressions). |
-| `Timeout` | none | Wall-clock time, checked every 1,024 steps. Off by default. The step budget itself is not wholly load-independent: UCUM and regular-expression work is charged by elapsed time, so an evaluation near the limit can fit on an idle machine and exceed it on a loaded one, and search indexing may then skip a parameter that close to the limit. |
+| `Timeout` | none | Wall-clock time, checked every 1,024 steps and before regex calls. Durations too large for the clock, including `TimeSpan.MaxValue`, act as no deadline. The step budget itself is not wholly load-independent: UCUM and regular-expression work is charged by elapsed time, so an evaluation near the limit can fit on an idle machine and exceed it on a loaded one, and search indexing may then skip a parameter that close to the limit. |
 
 Exceeding any limit throws `FhirPathResourceLimitExceededException`, a `FhirPathEvaluationException`. The limits apply to each `FhirPathEvaluator.Evaluate` (and `Select`) call separately and cover all enumeration of the sequence it returns, so a context reused across evaluations never carries one evaluation's count into the next. The defaults leave every shipped search parameter, invariant and conformance test unchanged: the whole suite still passes with the step budget lowered tenfold.
 
@@ -736,7 +736,7 @@ catch (FhirPathResourceLimitExceededException)
 }
 ```
 
-`CancellationToken` is observed when evaluation starts and every 1,024 steps, on both the interpreter and the compiled-delegate path (which checks it on entry and per item of a compiled `where()`); cancellation throws `OperationCanceledException`, not the limit exception, because "the caller gave up" and "the expression asked for too much" need different handling. Neither the token nor `Timeout` interrupts a single regular-expression call, which is bounded by the match timeout and the capture-input limit instead.
+Both engines check `CancellationToken` on entry, every 1,024 steps and before regex calls. Compiled `where()` also checks per item. Cancellation raises `OperationCanceledException`, not a limit exception. A synchronous match cannot observe cancellation mid-call. Its timeout is selected from fixed intervals based on both remaining steps and wall-clock time, with a 1 ms minimum. This is a match timeout, not a guarantee that a whole replacement will finish by the deadline.
 
 ### Quantity Units
 

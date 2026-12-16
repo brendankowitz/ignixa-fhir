@@ -37,6 +37,96 @@ public class CompiledPathBudgetTests
             + "]}]}")
         .ToElement(FhirVersion.R4.GetSchemaProvider());
 
+    // Long Strings of different lengths, so equality answers without reading them; only the operand-text charge
+    // the interpreter makes for every comparison can make these comparisons cost what their text does.
+    private static readonly IElement ObservationWithLongTexts = ResourceJsonNode
+        .Parse("{\"resourceType\":\"Observation\",\"id\":\"o\",\"status\":\"final\",\"code\":{\"text\":\"" + new string('a', 20_000)
+            + "\"},\"component\":[{\"code\":{\"text\":\"" + new string('a', 20_001) + "\"},\"valueString\":\"" + new string('a', 20_000) + "\"}]}")
+        .ToElement(FhirVersion.R4.GetSchemaProvider());
+
+    private static readonly IElement PatientWithTwoHundredGivenNames = ResourceJsonNode
+        .Parse("{\"resourceType\":\"Patient\",\"id\":\"p\",\"name\":[{\"given\":["
+            + string.Join(",", Enumerable.Range(0, 200).Select(i => $"\"g{i}\""))
+            + "]}]}")
+        .ToElement(FhirVersion.R4.GetSchemaProvider());
+
+    public static TheoryData<string> LongTextComparisons => new()
+    {
+        "code.text < component.code.text",
+        "code.text = component.code.text",
+        "component.where(code.text = valueString)",
+    };
+
+    // Five chained where() and ofType() calls: navigation alone costs about 200 steps, the per-item work 1,000 or more.
+    public static TheoryData<string> PerItemFilters => new()
+    {
+        "name.given" + string.Concat(Enumerable.Repeat(".where($this = $this)", 5)),
+        "name.given" + string.Concat(Enumerable.Repeat(".ofType(string)", 5)),
+    };
+
+    [Theory]
+    [MemberData(nameof(LongTextComparisons))]
+    public void GivenALowStepLimit_WhenACompiledComparisonReadsLongText_ThenBothEnginesStop(string expression)
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse(expression);
+        var compiled = Compiler.TryCompile(ast);
+        compiled.ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 1_000 } };
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(ObservationWithLongTexts, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).ToList());
+    }
+
+    [Theory]
+    [MemberData(nameof(LongTextComparisons))]
+    public void GivenTheDefaultLimits_WhenACompiledComparisonReadsLongText_ThenItAnswersAsTheInterpreterDoes(string expression)
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse(expression);
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext();
+
+        // Act
+        var compiledResult = compiled(ObservationWithLongTexts, context).Select(e => e.Value).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).Select(e => e.Value).ToList();
+
+        // Assert
+        compiledResult.ShouldBe(interpretedResult);
+    }
+
+    [Theory]
+    [MemberData(nameof(PerItemFilters))]
+    public void GivenALowStepLimit_WhenCompiledFiltersWalkManyItems_ThenBothEnginesStop(string expression)
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse(expression);
+        var compiled = Compiler.TryCompile(ast);
+        compiled.ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 600 } };
+        var navigation = Compiler.TryCompile(new FhirPathParser().Parse(CompiledNavigation)).ShouldNotBeNull();
+
+        // Act & Assert
+        navigation(PatientWithTwoHundredGivenNames, context).Count().ShouldBe(200);
+        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(PatientWithTwoHundredGivenNames, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(PatientWithTwoHundredGivenNames, ast, context).ToList());
+    }
+
+    [Theory]
+    [MemberData(nameof(PerItemFilters))]
+    public void GivenTheDefaultLimits_WhenCompiledFiltersWalkManyItems_ThenEveryItemIsKept(string expression)
+    {
+        // Arrange
+        var compiled = Compiler.TryCompile(new FhirPathParser().Parse(expression)).ShouldNotBeNull();
+
+        // Act
+        var result = compiled(PatientWithTwoHundredGivenNames, new EvaluationContext()).ToList();
+
+        // Assert
+        result.Count.ShouldBe(200);
+    }
+
     [Fact]
     public void GivenOneContextReusedForManyCompiledEvaluations_WhenEachIsCheap_ThenNoneCarriesAnotherCallsCount()
     {

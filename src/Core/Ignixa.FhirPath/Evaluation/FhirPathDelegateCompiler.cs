@@ -76,9 +76,10 @@ public class FhirPathDelegateCompiler
         // this turns an undersized stack into an exception the filter below lets through.
         RuntimeHelpers.EnsureSufficientExecutionStack();
 
+        Func<IElement, EvaluationContext, IEnumerable<IElement>>? compiled;
         try
         {
-            return expr switch
+            compiled = expr switch
             {
                 // Simple identifier: "name"
                 IdentifierExpression id => CompileIdentifier(id),
@@ -115,6 +116,25 @@ public class FhirPathDelegateCompiler
             // interpreter would hit the same stack limit with less headroom.
             return null;
         }
+
+        if (compiled is null)
+        {
+            return null;
+        }
+
+        // The navigation fast paths fold the scope and sometimes a parent node into one delegate.
+        var nodes = expr switch
+        {
+            ChildExpression child when IsScopeThis(child.Focus) => 2,
+            ChildExpression { Focus: ChildExpression parent } when IsScopeThis(parent.Focus) => 3,
+            PropertyAccessExpression property when IsScopeThis(property.Focus) => 2,
+            _ => 1
+        };
+        return (input, ctx) =>
+        {
+            ctx.Budget.Charge(nodes);
+            return compiled(input, ctx);
+        };
     }
 
     /// <summary>
@@ -292,9 +312,12 @@ public class FhirPathDelegateCompiler
 
             // An indeterminate comparison excludes the item, matching the interpreter's where(), which
             // keeps an element only when its criteria evaluates to a non-empty, true result.
+            // Each item is charged as the interpreter's where() charges it: a $this scope and the criteria node,
+            // then the operands' own nodes and the text the comparison reads.
             return focusResults.Where(item =>
             {
                 ctx.CancellationToken.ThrowIfCancellationRequested();
+                ctx.Budget.Charge(EvaluationContext.ScopeSteps + 1);
 
                 return _fallbackEvaluator.CompareEquality(
                     leftFunc(item, ctx).ToList(),
@@ -383,7 +406,7 @@ public class FhirPathDelegateCompiler
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx);
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx));
             int count = results.Count();
             return new[] { CreateIntegerElement(count) };
         };
@@ -429,7 +452,7 @@ public class FhirPathDelegateCompiler
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx);
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx));
             var last = results.LastOrDefault();
             return last != null ? new[] { last } : Enumerable.Empty<IElement>();
         };
@@ -452,7 +475,7 @@ public class FhirPathDelegateCompiler
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx).ToList();
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx)).ToList();
             if (results.Count == 0)
                 return Enumerable.Empty<IElement>();
             if (results.Count > 1)
@@ -476,7 +499,7 @@ public class FhirPathDelegateCompiler
         if (focusFunc == null)
             return null;
 
-        return (input, ctx) => focusFunc(input, ctx).Skip(1);
+        return (input, ctx) => ctx.Budget.PerItem(focusFunc(input, ctx)).Skip(1);
     }
 
     /// <summary>
@@ -508,7 +531,7 @@ public class FhirPathDelegateCompiler
             // expression must not change meaning because it happened to be compilable. The inline
             // comparison this replaces was exact, so a compiled ofType(Quantity) silently dropped the
             // SimpleQuantity that the interpreted one keeps.
-            return TypeMatcher.FilterByType(focusFunc(input, ctx), typeName, ctx.Schema);
+            return TypeMatcher.FilterByType(ctx.Budget.PerItem(focusFunc(input, ctx)), typeName, ctx.Schema);
         };
     }
 

@@ -10,6 +10,7 @@
  * Uses immutable EvaluationContext pattern - no save/restore needed for $this binding.
  */
 
+using System.Runtime.CompilerServices;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Attributes;
 using Ignixa.FhirPath.Expressions;
@@ -1316,15 +1317,17 @@ internal static class CollectionFunctions
     /// <summary>
     /// Performs deep structural comparison of two complex elements by recursively comparing all children.
     /// </summary>
+    /// <remarks>
+    /// Every child of both elements is charged as it is read, before any early return: a mismatch found after reading
+    /// two wide elements still cost the read. The recursion follows the elements' depth, which a host can make
+    /// arbitrarily deep, so it fails catchably instead of overflowing the stack.
+    /// </remarks>
     private static bool AreElementsStructurallyEqual(IElement left, IElement right, EvaluationBudget budget)
     {
-        // Get all named children
-        var leftChildren = left.Children().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
-        var rightChildren = right.Children().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
+        RuntimeHelpers.EnsureSufficientExecutionStack();
 
-        // Group by name
-        var leftByName = leftChildren.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.ToList());
-        var rightByName = rightChildren.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.ToList());
+        var leftByName = NamedChildren(left, budget);
+        var rightByName = NamedChildren(right, budget);
 
         // Must have same set of child names
         if (leftByName.Count != rightByName.Count)
@@ -1342,7 +1345,6 @@ internal static class CollectionFunctions
                 return false;
 
             // Order matters for repeating elements - compare positionally
-            budget.Charge(leftList.Count);
             for (var i = 0; i < leftList.Count; i++)
             {
                 if (!AreElementsEqual(leftList[i], rightList[i], budget))
@@ -1351,5 +1353,29 @@ internal static class CollectionFunctions
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The named children of <paramref name="element"/>, grouped by name in document order, charging a step for each.
+    /// </summary>
+    private static Dictionary<string, List<IElement>> NamedChildren(IElement element, EvaluationBudget budget)
+    {
+        var byName = new Dictionary<string, List<IElement>>(StringComparer.Ordinal);
+        foreach (var child in element.Children())
+        {
+            budget.Step();
+            if (string.IsNullOrEmpty(child.Name))
+                continue;
+
+            if (!byName.TryGetValue(child.Name, out var list))
+            {
+                list = [];
+                byName.Add(child.Name, list);
+            }
+
+            list.Add(child);
+        }
+
+        return byName;
     }
 }
