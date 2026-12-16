@@ -138,7 +138,7 @@ public class FhirPathEvaluatorWithTimeout
             // The parser's contract for an expression it cannot parse or that exceeds its size limits: the map the
             // request supplied is invalid. The cache has logged it.
             throw new BadRequestException(
-                $"A FHIRPath expression in the map is not valid: {LogSafeText.Sanitize(ex.Message)}",
+                "A FHIRPath expression in the map is not valid.",
                 ex);
         }
     }

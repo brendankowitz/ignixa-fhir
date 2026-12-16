@@ -597,32 +597,33 @@ internal static class StringFunctions
         if (delimiterResult?.Value is not string delimiter)
             return [];
 
-        // Counted before splitting, so a result over the limit is refused without building it.
-        var count = CountSplitParts(str, delimiter, context.Budget.Limits.MaxCollectionSize);
-        context.Budget.EnsureCollectionSize(count, "split()");
-        context.Budget.Charge(count);
+        // Counted and charged before splitting, so a result over the limit or a cancelled scan stops without building it.
+        EnsureSplitFits(str, delimiter, context.Budget);
         var parts = str.Split(delimiter, StringSplitOptions.None);
         return parts.Select(p => FunctionHelpers.CreateString(p));
     }
 
     /// <summary>
-    /// The number of parts <see cref="string.Split(string?, StringSplitOptions)"/> would return, counting no further
-    /// than one past <paramref name="limit"/>.
+    /// Counts the parts <see cref="string.Split(string?, StringSplitOptions)"/> would return, charging each part
+    /// during the scan so cancellation, the deadline, the step budget, and the collection limit are enforced before
+    /// the array is allocated.
     /// </summary>
-    private static long CountSplitParts(string text, string delimiter, long limit)
+    internal static void EnsureSplitFits(string text, string delimiter, EvaluationBudget budget)
     {
-        if (delimiter.Length == 0)
-            return 1;
-
         long parts = 1;
+        budget.EnsureCollectionSize(parts, "split()");
+        budget.Step();
+
+        if (delimiter.Length == 0)
+            return;
+
         var index = 0;
-        while (parts <= limit && (index = text.IndexOf(delimiter, index, StringComparison.Ordinal)) >= 0)
+        while ((index = text.IndexOf(delimiter, index, StringComparison.Ordinal)) >= 0)
         {
-            parts++;
+            budget.EnsureCollectionSize(++parts, "split()");
+            budget.Step();
             index += delimiter.Length;
         }
-
-        return parts;
     }
 
     /// <summary>

@@ -199,21 +199,21 @@ internal static class FhirPathRegex
         var shape = RegexSubstitution.Parse(substitution);
         budget.CheckCancellationAndDeadline();
 
-        // The start of the time not yet charged: every charge moves it on, so no interval is billed twice.
-        var mark = Stopwatch.GetTimestamp();
+        // Cumulative elapsed-time meter for this call: every checkpoint bills only newly completed whole steps.
+        var meter = new EvaluationBudget.ElapsedMeter(Stopwatch.GetTimestamp());
         var completed = false;
 
         try
         {
-            var length = EnsureReplacementFits(regex, input, shape, functionName + "()", budget, ref mark, out var matched);
+            var length = EnsureReplacementFits(regex, input, shape, functionName + "()", budget, ref meter, out var matched);
             var replaced = input;
             if (matched)
             {
                 replaced = shape.Literal is { } literal
-                    ? ReplaceWithLiteral(regex, input, literal, length, budget, ref mark)
+                    ? ReplaceWithLiteral(regex, input, literal, length, budget, ref meter)
                     : regex.Replace(input, match =>
                     {
-                        ChargeInterval(budget, ref mark);
+                        ChargeInterval(budget, ref meter);
                         return match.Result(substitution);
                     });
             }
@@ -227,7 +227,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeElapsed(budget, mark, completed);
+            ChargeElapsed(budget, ref meter, completed);
         }
     }
 
@@ -294,6 +294,19 @@ internal static class FhirPathRegex
         }
     }
 
+    private static void ChargeElapsed(EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter, bool completed)
+    {
+        if (completed)
+        {
+            budget.FinishElapsed(ref meter);
+            budget.CheckCancellationAndDeadline();
+        }
+        else
+        {
+            budget.RecordElapsed(ref meter);
+        }
+    }
+
     /// <summary>
     /// Walks the matches without building anything and returns the most characters the replacement can produce,
     /// having charged for a string of that length.
@@ -305,7 +318,7 @@ internal static class FhirPathRegex
         RegexSubstitution shape,
         string site,
         EvaluationBudget budget,
-        ref long mark,
+        ref EvaluationBudget.ElapsedMeter meter,
         out bool matched)
     {
         var linear = (regex.Options & RegexOptions.NonBacktracking) != 0;
@@ -315,7 +328,7 @@ internal static class FhirPathRegex
         foreach (var match in regex.EnumerateMatches(input))
         {
             budget.Step();
-            ChargeInterval(budget, ref mark);
+            ChargeInterval(budget, ref meter);
 
             var groupBound = linear ? match.Length : input.Length;
             bound.AddMatch(match.Index, match.Length, shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound));
@@ -325,7 +338,7 @@ internal static class FhirPathRegex
 
         bound.AddTail(input.Length);
         budget.EnsureStringLength(bound.Length, site);
-        ChargeInterval(budget, ref mark);
+        ChargeInterval(budget, ref meter);
         return (int)bound.Length;
     }
 
@@ -333,14 +346,14 @@ internal static class FhirPathRegex
     /// Replaces every match with <paramref name="literal"/>, from match bounds alone.
     /// </summary>
     /// <param name="length">The length of the result, which <see cref="EnsureReplacementFits"/> has proved fits.</param>
-    private static string ReplaceWithLiteral(Regex regex, string input, string literal, int length, EvaluationBudget budget, ref long mark)
+    private static string ReplaceWithLiteral(Regex regex, string input, string literal, int length, EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter)
     {
         var builder = new StringBuilder(length);
         var position = 0;
 
         foreach (var match in regex.EnumerateMatches(input))
         {
-            ChargeInterval(budget, ref mark);
+            ChargeInterval(budget, ref meter);
             builder.Append(input, position, match.Index - position).Append(literal);
             position = match.Index + match.Length;
         }
@@ -349,12 +362,12 @@ internal static class FhirPathRegex
     }
 
     /// <summary>
-    /// Charges the time since <paramref name="mark"/> between two matches and enforces the limits on it, in the order
-    /// the charge after a completed call does: the step budget, then cancellation, then the deadline.
+    /// Charges the unbilled time on <paramref name="meter"/> between two matches and enforces the limits on it, in the
+    /// order the charge after a completed call does: the step budget, then cancellation, then the deadline.
     /// </summary>
-    private static void ChargeInterval(EvaluationBudget budget, ref long mark)
+    private static void ChargeInterval(EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter)
     {
-        budget.ChargeElapsedSince(ref mark);
+        budget.ChargeElapsed(ref meter);
         budget.CheckCancellationAndDeadline();
     }
 

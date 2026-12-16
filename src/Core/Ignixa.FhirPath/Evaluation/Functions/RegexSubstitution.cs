@@ -25,17 +25,17 @@ namespace Ignixa.FhirPath.Evaluation.Functions;
 /// </remarks>
 internal sealed class RegexSubstitution
 {
+    private readonly string _substitution;
+
     private RegexSubstitution(string substitution, int literalLength, int matchReferences, int prefixReferences, int suffixReferences, int inputReferences, int groupReferences)
     {
+        _substitution = substitution;
         LiteralLength = literalLength;
         MatchReferences = matchReferences;
         PrefixReferences = prefixReferences;
         SuffixReferences = suffixReferences;
         InputReferences = inputReferences;
         GroupReferences = groupReferences;
-
-        // With no reference, a doubled dollar is the only thing the replacement syntax rewrites.
-        Literal = NeedsCaptures ? null : substitution.Replace("$$", "$", StringComparison.Ordinal);
     }
 
     /// <summary>Characters the substitution contributes on its own, counting each group reference's own text.</summary>
@@ -67,9 +67,11 @@ internal sealed class RegexSubstitution
     /// <summary>
     /// The text every match is replaced with when the substitution refers to nothing: the substitution with each
     /// <c>$$</c> read as one dollar, <see cref="LiteralLength"/> characters long. <see langword="null"/> when
-    /// <see cref="NeedsCaptures"/>, where the text depends on the match.
+    /// <see cref="NeedsCaptures"/>, where the text depends on the match. Decoded on access so a no-match or
+    /// rejected preflight never allocates it.
     /// </summary>
-    public string? Literal { get; }
+    public string? Literal =>
+        NeedsCaptures ? null : _substitution.Replace("$$", "$", StringComparison.Ordinal);
 
     /// <summary>
     /// Parses a .NET replacement pattern.

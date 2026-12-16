@@ -171,11 +171,33 @@ public class FieldResolverTests
 
         // Assert
         reported.Code.ShouldBe("FHIRPATH_INVALID");
-        reported.Message.ShouldStartWith("Invalid FHIRPath expression");
+        reported.Message.ShouldBe("Invalid FHIRPath expression.");
         reported.Message.ShouldNotContain(literal);
         reported.Message.Length.ShouldBeLessThan(3 * LogSafeText.DefaultMaxLength);
         var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
         outcome.ToJsonString().ShouldNotContain(literal);
+    }
+
+    [Fact]
+    public void GivenAShortOutOfRangeLiteral_WhenFiltering_ThenNoDiagnosticEchoesTheLiteral()
+    {
+        // Arrange - shorter than LogSafeText.DefaultMaxLength, so truncation alone cannot hide it.
+        const string Literal = "123456789012";
+        var items = new[] { JsonSerializer.Deserialize<JsonElement>("""{"a":1}""") };
+        var options = new ExperimentalOptions();
+        var filter = new FhirGraphQlErrorFilter(Substitute.For<ILogger<FhirGraphQlErrorFilter>>(), Options.Create(options));
+
+        // Act
+        var exception = Should.Throw<GraphQLException>(() =>
+            FieldResolver.ApplyFhirPathFilter(items, $"a = {Literal}", SchemaProvider, null).ToList());
+        var reported = filter.OnError(exception.Errors[0]);
+
+        // Assert
+        reported.Code.ShouldBe("FHIRPATH_INVALID");
+        reported.Message.ShouldBe("Invalid FHIRPath expression.");
+        reported.Message.ShouldNotContain(Literal);
+        var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
+        outcome.ToJsonString().ShouldNotContain(Literal);
     }
 
     [Fact]

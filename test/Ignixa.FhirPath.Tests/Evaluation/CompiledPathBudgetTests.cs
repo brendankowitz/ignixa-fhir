@@ -191,4 +191,104 @@ public class CompiledPathBudgetTests
         // Assert
         counts.ShouldAllBe(count => count == 1);
     }
+
+    [Fact]
+    public void GivenAStringLimit_WhenCompiledOfTypeReturnsAnOversizedEngineString_ThenBothEnginesRefuseIt()
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse("'abcd'.ofType(string)");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxStringLength = 3 } };
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(Observation, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(Observation, ast, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => Observation.Select("'abcd'.ofType(string)", context).ToList());
+    }
+
+    [Fact]
+    public void GivenAStringLimit_WhenCompiledOfTypeReturnsAnInBoundsEngineString_ThenBothEnginesReturnIt()
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse("'abc'.ofType(string)");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxStringLength = 3 } };
+
+        // Act
+        var compiledResult = compiled(Observation, context).Select(e => e.Value).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(Observation, ast, context).Select(e => e.Value).ToList();
+
+        // Assert
+        compiledResult.ShouldBe(["abc"]);
+        interpretedResult.ShouldBe(["abc"]);
+    }
+
+    [Fact]
+    public void GivenALowStepLimit_WhenCompiledOfTypeReadsALongResourceString_ThenBothEnginesStop()
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse("code.text.ofType(string)");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 1_000 } };
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(ObservationWithLongTexts, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).ToList());
+    }
+
+    [Fact]
+    public void GivenAStringLimit_WhenCompiledFirstReturnsALongResourceString_ThenBothEnginesReturnIt()
+    {
+        // Arrange - resource strings are not subject to MaxStringLength, only engine-built strings are.
+        var ast = new FhirPathParser().Parse("code.text.first()");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxStringLength = 3 } };
+
+        // Act
+        var compiledResult = compiled(ObservationWithLongTexts, context).Select(e => e.Value).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).Select(e => e.Value).ToList();
+
+        // Assert
+        compiledResult.Count.ShouldBe(1);
+        compiledResult.ShouldBe(interpretedResult);
+        compiledResult[0].ShouldBeOfType<string>().Length.ShouldBe(20_000);
+    }
+
+    [Fact]
+    public void GivenALowStepLimit_WhenPlainNavigationReadsALongResourceString_ThenItSucceeds()
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse("code.text");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 100 } };
+
+        // Act
+        var compiledResult = compiled(ObservationWithLongTexts, context).Select(e => e.Value).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).Select(e => e.Value).ToList();
+
+        // Assert
+        compiledResult.ShouldBe(interpretedResult);
+        compiledResult[0].ShouldBeOfType<string>().Length.ShouldBe(20_000);
+    }
+
+    [Theory]
+    [InlineData("name.given.first()")]
+    [InlineData("name.given.exists()")]
+    public void GivenAShortItemFollowedByALongItem_WhenCompiledFunctionShortCircuits_ThenLaterTextIsNotCharged(string expression)
+    {
+        // Arrange - item 0 is short, item 1 is 20,000 chars (1,250 steps). A 100-step budget must succeed.
+        var patient = ResourceJsonNode
+            .Parse("{\"resourceType\":\"Patient\",\"id\":\"p\",\"name\":[{\"given\":[\"ok\",\"" + new string('a', 20_000) + "\"]}]}")
+            .ToElement(FhirVersion.R4.GetSchemaProvider());
+        var ast = new FhirPathParser().Parse(expression);
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 100 } };
+
+        // Act
+        var compiledResult = compiled(patient, context).Select(e => e.Value).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(patient, ast, context).Select(e => e.Value).ToList();
+
+        // Assert
+        compiledResult.ShouldBe(interpretedResult);
+    }
 }

@@ -114,12 +114,14 @@ public class RegexReplacementMeteringTests
     public void GivenAMatchThatTimesOutAfterSpendingTheBudget_WhenReplacing_ThenTheTimeoutKeepsItsCause(string substitution, int scanBeforeTheTimeout)
     {
         // Arrange - the time is charged while the timeout is in flight, and must not replace it.
-        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxSteps = 10_000 }, CancellationToken.None);
+        // 200,000 steps = 50 ms of wall-clock headroom so CI runner pauses during scans 1..12 do not
+        // exhaust the step budget before the scripted timeout scan runs.
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxSteps = 200_000 }, CancellationToken.None);
         var regex = new ScriptedRegex(scan =>
         {
             if (scan == scanBeforeTheTimeout + 1)
             {
-                Spend(TimeSpan.FromMilliseconds(5));
+                Spend(TimeSpan.FromMilliseconds(60));
                 throw new RegexMatchTimeoutException(TenMatches, "a", TimeSpan.FromMilliseconds(1));
             }
         });
@@ -258,6 +260,51 @@ public class RegexReplacementMeteringTests
 
         // Assert
         replaced.ShouldBe("b");
+    }
+
+    [Fact]
+    public void GivenALargeDoubledDollarSubstitutionWithNoMatch_WhenReplaced_ThenDecodedLiteralIsNotAllocated()
+    {
+        // Arrange - 200,000 "$$" pairs would decode to a 200,000-char (~400 KB) string if allocated eagerly.
+        var substitution = new string('$', 400_000);
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None);
+        var regex = FhirPathRegex.Get("z", RegexOptions.None, "replaceMatches", budget);
+
+        // Warm up regex path.
+        FhirPathRegex.NeedsCaptures("$$");
+        FhirPathRegex.Replace(regex, "z", TenMatches, "$$", "replaceMatches", budget);
+
+        // Act
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var needsCaptures = FhirPathRegex.NeedsCaptures(substitution);
+        var replaced = FhirPathRegex.Replace(regex, "z", TenMatches, substitution, "replaceMatches", budget);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert
+        needsCaptures.ShouldBeFalse();
+        replaced.ShouldBeSameAs(TenMatches);
+        allocated.ShouldBeLessThan(64 * 1024);
+    }
+
+    [Fact]
+    public void GivenALargeDoubledDollarSubstitutionThatExceedsStringLimit_WhenMatched_ThenRefusedBeforeDecoding()
+    {
+        // Arrange
+        var substitution = new string('$', 400_000);
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxStringLength = 100 }, CancellationToken.None);
+        var regex = FhirPathRegex.Get("a", RegexOptions.None, "replaceMatches", budget);
+
+        // Warm up.
+        FhirPathRegex.Replace(regex, "a", "a", "$$", "replaceMatches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
+
+        // Act
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Should.Throw<FhirPathResourceLimitExceededException>(() =>
+            FhirPathRegex.Replace(regex, "a", "a", substitution, "replaceMatches", budget));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Assert
+        allocated.ShouldBeLessThan(64 * 1024);
     }
 
     [Fact]

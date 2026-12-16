@@ -500,6 +500,120 @@ public class EvaluationBudgetTests
         allocated.ShouldBeLessThan(256 * 1024);
     }
 
+    [Fact]
+    public void GivenATenMegahertzClock_WhenElapsedMeterIsPolledEveryTwoHundredNanoseconds_ThenFractionalTicksAreNotDoubleBilled()
+    {
+        // Arrange - at 10 MHz, 1 tick = 100 ns and 1 step = 250 ns (2.5 ticks). 1,001 intervals of 200 ns = 200,200 ns = 800 whole steps.
+        const long TenMegahertz = 10_000_000;
+        var meter = new EvaluationBudget.ElapsedMeter(startTimestamp: 1_000, frequency: TenMegahertz);
+        long total = 0;
+
+        // Act
+        for (var i = 1; i <= 1_001; i++)
+        {
+            total += meter.TakeWholeSteps(1_000 + (i * 2L));
+        }
+
+        // Assert
+        total.ShouldBe(800);
+        meter.TakeRemainingSteps(1_000 + (1_001 * 2L)).ShouldBe(0);
+    }
+
+    [Fact]
+    public void GivenSubStepIntervals_WhenElapsedMeterAccumulatesAcrossCheckpoints_ThenTotalMatchesSingleCheckpoint()
+    {
+        // Arrange
+        const long TenMegahertz = 10_000_000;
+        var multi = new EvaluationBudget.ElapsedMeter(startTimestamp: 0, frequency: TenMegahertz);
+        var single = new EvaluationBudget.ElapsedMeter(startTimestamp: 0, frequency: TenMegahertz);
+        long multiTotal = 0;
+
+        // Act - repeated identical timestamps and 100 ns increments across 25 ticks (10 whole steps)
+        multiTotal += multi.TakeWholeSteps(0);
+        for (var tick = 1; tick <= 25; tick++)
+        {
+            multiTotal += multi.TakeWholeSteps(tick);
+            multiTotal += multi.TakeWholeSteps(tick);
+        }
+
+        var singleTotal = single.TakeWholeSteps(25);
+
+        // Assert
+        multiTotal.ShouldBe(10);
+        multiTotal.ShouldBe(singleTotal);
+    }
+
+    [Fact]
+    public void GivenOneGigahertzClockAndFailureRecording_WhenElapsedMeterBillsBeforeThrow_ThenRemainingDoesNotRebill()
+    {
+        // Arrange
+        const long OneGigahertz = 1_000_000_000;
+        var meter = new EvaluationBudget.ElapsedMeter(startTimestamp: 100, frequency: OneGigahertz);
+
+        // Act
+        var charged = meter.TakeWholeSteps(100 + 2_500); // 10 steps
+        var remainingAtSameTime = meter.TakeRemainingSteps(100 + 2_500);
+        var remainingLater = meter.TakeRemainingSteps(100 + 3_000); // +2 steps
+
+        // Assert
+        charged.ShouldBe(10);
+        remainingAtSameTime.ShouldBe(0);
+        remainingLater.ShouldBe(2);
+    }
+
+    [Fact]
+    public void GivenACancelledToken_WhenSplitPreflightCrossesCheckpoint_ThenItCancelsBeforeCollectionLimit()
+    {
+        // Arrange - token cancelled after budget creation; collection limit is above CheckInterval (1024) but below total parts.
+        using var cts = new CancellationTokenSource();
+        var budget = new EvaluationBudget(
+            FhirPathEvaluationLimits.Default with { MaxCollectionSize = 5_000, MaxSteps = 100_000 },
+            cts.Token);
+        var text = new string(',', 10_000);
+        cts.Cancel();
+
+        // Act
+        var exception = Should.Throw<OperationCanceledException>(() =>
+            Ignixa.FhirPath.Evaluation.Functions.StringFunctions.EnsureSplitFits(text, ",", budget));
+
+        // Assert
+        exception.CancellationToken.ShouldBe(cts.Token);
+        budget.StepsTaken.ShouldBeLessThan(2_000);
+    }
+
+    [Fact]
+    public void GivenFewerRemainingStepsThanParts_WhenSplitPreflightScans_ThenStepBudgetStopsItEarly()
+    {
+        // Arrange
+        var budget = new EvaluationBudget(
+            FhirPathEvaluationLimits.Default with { MaxCollectionSize = 5_000, MaxSteps = 50 },
+            CancellationToken.None);
+        var text = new string(',', 1_000);
+
+        // Act
+        var exception = Should.Throw<FhirPathResourceLimitExceededException>(() =>
+            Ignixa.FhirPath.Evaluation.Functions.StringFunctions.EnsureSplitFits(text, ",", budget));
+
+        // Assert
+        exception.Message.ShouldContain("step budget");
+    }
+
+    [Theory]
+    [InlineData("abc", "", 1)]
+    [InlineData("abc", ",", 1)]
+    [InlineData("a,b,c", ",", 3)]
+    public void GivenValidInputs_WhenSplitPreflightCompletes_ThenItChargesOneStepPerPart(string text, string delimiter, long expectedSteps)
+    {
+        // Arrange
+        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None);
+
+        // Act
+        Ignixa.FhirPath.Evaluation.Functions.StringFunctions.EnsureSplitFits(text, delimiter, budget);
+
+        // Assert
+        budget.StepsTaken.ShouldBe(expectedSteps);
+    }
+
     private static EvaluationContext WithLimits(FhirPathEvaluationLimits limits) => new() { Limits = limits };
 
     private static string DefineVariableChain(int length)

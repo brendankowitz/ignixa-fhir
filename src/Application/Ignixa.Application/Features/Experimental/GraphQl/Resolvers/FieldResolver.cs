@@ -180,11 +180,11 @@ internal static class FieldResolver
 
     private static void ValidateFhirPathExpression(string expression)
     {
-        if (!FhirPathExpressionParser.TryParse(expression, out _, out var errorMessage))
+        if (!FhirPathExpressionParser.TryParse(expression, out _, out _))
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage($"Invalid FHIRPath expression '{expression.SanitizeExpressionForLog()}': {LogSafeText.Sanitize(errorMessage)}")
+                    .SetMessage("Invalid FHIRPath expression.")
                     .SetCode("FHIRPATH_INVALID")
                     .Build());
         }

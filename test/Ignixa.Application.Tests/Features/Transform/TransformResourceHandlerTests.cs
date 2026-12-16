@@ -181,6 +181,34 @@ public class TransformResourceHandlerTests
 
         // Assert
         exception.InnerException.ShouldBeOfType<FormatException>();
+        exception.Message.ShouldBe("A FHIRPath expression in the map is not valid.");
+    }
+
+    [Fact]
+    public async Task GivenAMapWithAShortOutOfRangeLiteral_WhenTransforming_ThenNoDiagnosticEchoesTheLiteral()
+    {
+        // Arrange - shorter than LogSafeText.DefaultMaxLength, so truncation alone cannot hide it.
+        const string Literal = "123456789012";
+        var fml = $$"""
+            map 'http://example.org/OutOfRange' = 'OutOfRange'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.id as v where (a = {{Literal}}) -> tgt.id = v;
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient("patient-123", "Doe", "John", "male", "1990-01-15"));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FormatException>();
+        exception.Message.ShouldBe("A FHIRPath expression in the map is not valid.");
+        exception.Message.ShouldNotContain(Literal);
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(Literal, StringComparison.Ordinal));
     }
 
     [Fact]

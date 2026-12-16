@@ -265,7 +265,7 @@ public class FhirPathDelegateCompiler
         string funcName = func.FunctionName.ToLowerInvariant();
 #pragma warning restore CA1308 // Normalize strings to uppercase
 
-        return funcName switch
+        var compiled = funcName switch
         {
             "where" => CompileWhereFunction(func),
             "first" => CompileFirstFunction(func),
@@ -278,6 +278,30 @@ public class FhirPathDelegateCompiler
             "oftype" => CompileOfTypeFunction(func),
             _ => null
         };
+
+        if (compiled is null)
+        {
+            return null;
+        }
+
+        var functionName = func.FunctionName;
+        return (input, ctx) => FhirPathEvaluator.BoundEngineStrings(compiled(input, ctx), ctx.Budget, functionName);
+    }
+
+    private Func<IElement, EvaluationContext, IEnumerable<IElement>>? CompileFunctionFocus(Expression? focus)
+    {
+        if (focus is null)
+        {
+            return null;
+        }
+
+        var focusFunc = CompileNode(focus);
+        if (focusFunc is null)
+        {
+            return null;
+        }
+
+        return (input, ctx) => FhirPathEvaluator.ChargeStringInputs(focusFunc(input, ctx), ctx.Budget);
     }
 
     /// <summary>
@@ -295,7 +319,7 @@ public class FhirPathDelegateCompiler
         if (predicateExpr is not BinaryExpression binary || binary.Operator != "=")
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -339,7 +363,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -376,7 +400,7 @@ public class FhirPathDelegateCompiler
             return (input, ctx) => new[] { CreateBooleanElement(whereFunc(input, ctx).Any()) };
         }
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -400,7 +424,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -423,7 +447,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -446,7 +470,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -469,7 +493,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -495,7 +519,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -515,7 +539,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments[0] is not IdentifierExpression idExpr)
             return null; // Cannot compile dynamic type expressions
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
