@@ -752,7 +752,7 @@ ignixa-fakes r4 resource Procedure --out ./output --density maximum --theme none
 |------|---------|
 | `0` | Success |
 | `1` | Runtime error (generation or I/O failure, an unseeded run that finds an existing resource or manifest, `--validate` failing without `--include-invalid`, or a validation infrastructure failure, which exits `1` even with `--include-invalid`), or a command-line parse error (a missing required option or argument, an unknown option, or a value of the wrong type such as `--seed abc`) |
-| `2` | Usage error (an invalid `--reference-time` value, unknown `--edge-cases` selector, unknown `--density` value, unsupported resource type, including an unknown type with `--density maximum`) |
+| `2` | Usage error (an invalid `--reference-time` or `--theme` value, a missing or unknown state for a minimal-density Observation, unknown `--edge-cases` selector, unknown `--density` value, unsupported resource type, including an unknown type with `--density maximum`) |
 
 An unknown `--edge-cases` selector fails with exit code `2` before anything is written.
 

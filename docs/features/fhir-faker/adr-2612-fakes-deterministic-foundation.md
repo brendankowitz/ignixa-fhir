@@ -163,7 +163,7 @@ Defaults change, which is breaking for callers that relied on them:
 | US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |
 | Seeded scenarios | Patient seeded with the scenario seed | Patient seeded from the state's own stream | None; the same seed still reproduces |
 | Factory-created `GoalState.TargetDate`, `CarePlanState.PeriodEnd`, `OrganizationState.OrganizationName` | Computed when the factory created the state (from the wall clock for dates) | Resolved at execution from the scenario clock and entropy; before execution the dates are `null` and the name a generic label | Initialize the property explicitly |
-| CLI output names | Random GUID suffix | Seed or content-derived bundle id | Pass a different `--seed` per run; identical reruns into one folder now write the same names, so they overwrite earlier output instead of adding to it |
+| CLI output names | Random GUID suffix | Seed or content-derived bundle id | For `scenario`, `workflow` and `population`, identical reruns into one folder write the same names and overwrite earlier output; pass a different `--seed` per run |
 | CLI `resource` onto an existing file | Overwritten; a stale `.manifest.json` kept | With `--seed`: the resource replaced and its `.manifest.json` replaced or removed, both staged before publishing (not atomic; not safe to run concurrently on one path); without: exit code 1 if the resource or its manifest exists, and never replaced | Pass `--seed` |
 | CLI `--reference-time` | (new) | ISO 8601 date or date-time; a time without a date is rejected | — |
 
