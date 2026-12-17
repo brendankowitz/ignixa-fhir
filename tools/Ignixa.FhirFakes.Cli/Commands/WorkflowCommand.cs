@@ -156,7 +156,7 @@ internal static class WorkflowCommand
                 result.Manifest.PrimaryResourceType,
                 result.Manifest.ResourceCountsByType,
             }, jsonOptions);
-            await File.WriteAllTextAsync(manifestPath, manifestJson, cancellationToken);
+            await StagedFile.WriteAsync(manifestPath, (writer, ct) => writer.WriteAsync(manifestJson.AsMemory(), ct), cancellationToken);
             Console.WriteLine($"Generated manifest: {manifestPath}");
 
             if (validate)

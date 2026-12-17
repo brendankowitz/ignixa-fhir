@@ -16,7 +16,8 @@ internal static class BundleFiles
     /// <summary>
     /// Writes <paramref name="bundle"/> as indented JSON to <c>{fhirVersion}-{kind}-{scenarioId}-{bundle id}.json</c> in
     /// <paramref name="outFolder"/> and returns that path. The bundle id hashes the bundle's contents, so a rerun
-    /// overwrites its own file and any other run writes a new one.
+    /// overwrites its own file and any other run writes a new one. The write is staged, so a failed or cancelled
+    /// rerun leaves the earlier file unchanged.
     /// </summary>
     public static async Task<string> WriteAsync(
         Bundle bundle,
@@ -27,7 +28,8 @@ internal static class BundleFiles
         CancellationToken cancellationToken)
     {
         var path = Path.Combine(outFolder, $"{fhirVersion}-{kind}-{scenarioId}-{bundle.Id}.json");
-        await File.WriteAllTextAsync(path, bundle.SerializeToString(pretty: true), cancellationToken);
+        var json = bundle.SerializeToString(pretty: true);
+        await StagedFile.WriteAsync(path, (writer, ct) => writer.WriteAsync(json.AsMemory(), ct), cancellationToken);
         return path;
     }
 }
