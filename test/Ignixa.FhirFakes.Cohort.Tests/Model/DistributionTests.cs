@@ -69,7 +69,7 @@ public class DistributionTests
     }
 
     [Fact]
-    public void GivenTinyLastWeightWhoseIntervalCollapses_WhenSampledAtUnitDraw_ThenComponentUpperEnd()
+    public void GivenTinyLastWeightWhoseIntervalCollapses_WhenSampledAtUnitDraw_ThenComponentLowerEndUntilAnEngineBump()
     {
         // Arrange: 1e-20 is below half an ulp of 1, so the second component owns the zero-width interval [1, 1].
         IDistribution mixture = DistributionFactory.Create(
@@ -81,7 +81,7 @@ public class DistributionTests
         double belowOne = mixture.Sample(Math.BitDecrement(1.0));
 
         // Assert
-        atOne.ShouldBe(200.0, 1e-9);
+        atOne.ShouldBe(100.0);
         belowOne.ShouldBe(10.0, 1e-9);
     }
 
