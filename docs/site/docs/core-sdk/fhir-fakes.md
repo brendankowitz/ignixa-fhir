@@ -765,7 +765,9 @@ Seed: 1234567890  (pass --seed 1234567890 to replay)
 **Supported types:** at `minimal` density (the default) the command generates `Patient` and `Observation <stateName>`
 (a named observation state); every other type needs `--density realistic` or `--density maximum`. `--firstname`,
 `--surname` and `--from` configure the minimal Patient, and the minimal Observation's subject is the Patient that
-`resource Patient` generates with the same seed and the same patient options.
+`resource Patient` generates with the same seed and the same patient options. For `--from`, a known city sets the address
+city, state and postal code and samples that city's demographics; any other value (including a state name) is written
+verbatim as the address city.
 
 **Output files:**
 
