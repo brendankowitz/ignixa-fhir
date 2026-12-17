@@ -27,6 +27,34 @@ public static class SearchIndexerFactory
         ILoggerFactory loggerProvider,
         ISearchParameterDefinitionManager searchParameterDefinitionManager,
         IFhirBaseUriProvider baseUriProvider)
+        => CreateInstance(
+            fhirSchemaProvider,
+            loggerProvider,
+            searchParameterDefinitionManager,
+            baseUriProvider,
+            ReferenceSearchValueParser.DefaultMaxResourceIdLength);
+
+    /// <summary>
+    /// Creates an <see cref="ISearchIndexer"/> with a configurable maximum resource ID length for
+    /// reference parsing.
+    /// </summary>
+    /// <param name="fhirSchemaProvider">The FHIR schema provider.</param>
+    /// <param name="loggerProvider">The logger factory.</param>
+    /// <param name="searchParameterDefinitionManager">Optional search parameter definition manager.</param>
+    /// <param name="baseUriProvider">
+    /// Supplies this server's base URIs so an absolute self-reference is indexed in the same form as the
+    /// equivalent relative one. Pass <see cref="NullFhirBaseUriProvider.Instance"/> to opt out deliberately.
+    /// </param>
+    /// <param name="maxResourceIdLength">
+    /// Maximum allowed length for resource IDs and version IDs in parsed references.
+    /// Must be between 1 and <see cref="ReferenceSearchValueParser.MaxAllowedResourceIdLength"/>.
+    /// </param>
+    public static ISearchIndexer CreateInstance(
+        IFhirSchemaProvider fhirSchemaProvider,
+        ILoggerFactory loggerProvider,
+        ISearchParameterDefinitionManager searchParameterDefinitionManager,
+        IFhirBaseUriProvider baseUriProvider,
+        int maxResourceIdLength)
     {
         ArgumentNullException.ThrowIfNull(baseUriProvider);
 
@@ -34,7 +62,7 @@ public static class SearchIndexerFactory
         var definitionManager = searchParameterDefinitionManager
             ?? new SearchParameterDefinitionManager(fhirSchemaProvider, loggerProvider.CreateLogger<SearchParameterDefinitionManager>());
 
-        var (converterManager, elementResolver) = CreateIndexingComponents(fhirSchemaProvider, baseUriProvider);
+        var (converterManager, elementResolver) = CreateIndexingComponents(fhirSchemaProvider, baseUriProvider, maxResourceIdLength);
 
         return new ElementSearchIndexer(
             new SupportedSearchParameterDefinitionManager(definitionManager),
@@ -47,9 +75,10 @@ public static class SearchIndexerFactory
         IElementToSearchValueConverterManager ConverterManager,
         IReferenceToElementResolver ElementResolver) CreateIndexingComponents(
             IFhirSchemaProvider fhirSchemaProvider,
-            IFhirBaseUriProvider baseUriProvider)
+            IFhirBaseUriProvider baseUriProvider,
+            int maxResourceIdLength = ReferenceSearchValueParser.DefaultMaxResourceIdLength)
     {
-        var referenceParser = new ReferenceSearchValueParser(fhirSchemaProvider, baseUriProvider);
+        var referenceParser = new ReferenceSearchValueParser(fhirSchemaProvider, baseUriProvider, maxResourceIdLength);
         var elementResolver = new LightweightReferenceToElementResolver(referenceParser, fhirSchemaProvider);
 
         return (
