@@ -28,7 +28,36 @@ public static class SearchIndexerFactory
         ISearchParameterDefinitionManager searchParameterDefinitionManager,
         IFhirBaseUriProvider baseUriProvider)
     {
+        return CreateInstance(
+            fhirSchemaProvider,
+            loggerProvider,
+            searchParameterDefinitionManager,
+            baseUriProvider,
+            SearchIndexerOptions.Default);
+    }
+
+    /// <summary>
+    /// Creates an <see cref="ISearchIndexer"/> instance with explicit <see cref="SearchIndexerOptions"/>.
+    /// </summary>
+    /// <param name="fhirSchemaProvider">The FHIR schema provider.</param>
+    /// <param name="loggerProvider">The logger factory.</param>
+    /// <param name="searchParameterDefinitionManager">The search parameter definition manager, or <c>null</c> to create a default instance.</param>
+    /// <param name="baseUriProvider">
+    /// Supplies this server's base URIs so an absolute self-reference is indexed in the same form as the
+    /// equivalent relative one. Must be the same provider the query path uses; if the two disagree, a
+    /// reference stored under one form will not be found by a search issued in the other. Required for that
+    /// reason — pass <see cref="NullFhirBaseUriProvider.Instance"/> to opt out deliberately.
+    /// </param>
+    /// <param name="options">Options controlling indexing behavior such as failure handling.</param>
+    public static ISearchIndexer CreateInstance(
+        IFhirSchemaProvider fhirSchemaProvider,
+        ILoggerFactory loggerProvider,
+        ISearchParameterDefinitionManager searchParameterDefinitionManager,
+        IFhirBaseUriProvider baseUriProvider,
+        SearchIndexerOptions options)
+    {
         ArgumentNullException.ThrowIfNull(baseUriProvider);
+        ArgumentNullException.ThrowIfNull(options);
 
         // If no manager provided, create new instance (backward compatibility)
         var definitionManager = searchParameterDefinitionManager
@@ -40,7 +69,8 @@ public static class SearchIndexerFactory
             new SupportedSearchParameterDefinitionManager(definitionManager),
             converterManager,
             elementResolver,
-            loggerProvider.CreateLogger<ElementSearchIndexer>());
+            loggerProvider.CreateLogger<ElementSearchIndexer>(),
+            options);
     }
 
     internal static (
