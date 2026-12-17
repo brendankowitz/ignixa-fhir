@@ -183,7 +183,18 @@ internal static class ValueOrdering
         ArgumentNullException.ThrowIfNull(right);
 
         leftValue = left.Value;
-        return TryExpressIn(right, left.Unit, units, out rightValue);
+        if (TryExpressIn(right, left.Unit, units, out rightValue))
+        {
+            return true;
+        }
+
+        if (TryExpressIn(left, right.Unit, units, out leftValue))
+        {
+            rightValue = right.Value;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>

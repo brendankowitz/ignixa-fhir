@@ -133,18 +133,35 @@ public class NarrowedFailureHandlingTests
 
         // Act & Assert
         converter.Convert(1m, from, to).ShouldBeNull();
+        converter.Convert(1m, to, from).ShouldBeNull();
         converter.Convert(0m, from, to).ShouldBe(0m);
+        converter.Convert(0m, to, from).ShouldBe(0m);
+    }
+
+    [Theory]
+    [InlineData("0 'fm2' = 0 'm2'", true)]
+    [InlineData("0 'm2' = 0 'fm2'", true)]
+    [InlineData("0 'pm3' = 0 'm3'", true)]
+    [InlineData("0 'm3' = 0 'pm3'", true)]
+    [InlineData("0 'b' = 0 'm2'", true)]
+    [InlineData("0 'm2' = 0 'b'", true)]
+    [InlineData("0 'fm2' < 0 'm2'", false)]
+    [InlineData("0 'm2' < 0 'fm2'", false)]
+    [InlineData("1 'fm2' = 0 'm2'", false)]
+    [InlineData("0 'm2' = 1 'fm2'", false)]
+    [InlineData("0 'm3' < 1 'pm3'", true)]
+    [InlineData("1 'pm3' > 0 'm3'", true)]
+    public void GivenZeroQuantitiesWithAUnitTooSmallForUcumArithmetic_WhenComparing_ThenBothOrdersAgree(string expression, bool expected)
+    {
+        // Act & Assert
+        Evaluate(expression).Single().Value.ShouldBe(expected);
     }
 
     /// <summary>
-    /// A comparison converts its right operand into the left operand's unit. A left unit too small to divide by
-    /// fails that conversion; so does a nonzero right operand too small to canonicalise, which would otherwise read
-    /// as zero and make the answer depend on operand order.
+    /// A comparison tries aligning units in either direction. When both nonzero operands require dividing by or
+    /// canonicalising a unit too small for UCUM's decimal arithmetic, both directions fail and the result is empty.
     /// </summary>
     [Theory]
-    [InlineData("1 'fm2' = 0 'm2'")]
-    [InlineData("0 'm2' = 1 'fm2'")]
-    [InlineData("0 'm3' < 1 'pm3'")]
     [InlineData("1 'fm2' < 1 'm2'")]
     [InlineData("1 'm2' > 1 'fm2'")]
     [InlineData("1 'fm2' >= 1 'm2'")]

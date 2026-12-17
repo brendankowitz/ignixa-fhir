@@ -258,4 +258,29 @@ public class FieldResolverTests
         var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
         outcome.ToJsonString().ShouldNotContain(SourceValue);
     }
+
+    [Fact]
+    public void GivenARegexTimeoutReadingAPatternFromAResourceField_WhenFilteringWithExceptionDetails_ThenNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - lookahead forces the backtracking engine, which times out on the repeated 'a's and embeds the
+        // pattern read from the resource field in the FhirPathResourceLimitExceededException message.
+        const string Pattern = "(?=(a+)+b)|private";
+        var input = new string('a', 40) + "!";
+        var items = new[] { JsonSerializer.Deserialize<JsonElement>($$"""{"family":"{{Pattern}}","text":"{{input}}"}""") };
+        var options = new ExperimentalOptions();
+        options.Features.GraphQl.IncludeExceptionDetails = true;
+        var filter = new FhirGraphQlErrorFilter(Substitute.For<ILogger<FhirGraphQlErrorFilter>>(), Options.Create(options));
+
+        // Act
+        var exception = Should.Throw<GraphQLException>(() =>
+            FieldResolver.ApplyFhirPathFilter(items, "text.matches(family)", SchemaProvider, "HumanName").ToList());
+        var reported = filter.OnError(exception.Errors[0]);
+
+        // Assert
+        reported.Code.ShouldBe("FHIRPATH_TOO_COSTLY");
+        reported.Message.ShouldBe("FHIRPath expression exceeded an evaluation limit.");
+        reported.Exception.ShouldBeNull();
+        var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
+        outcome.ToJsonString().ShouldNotContain("private");
+    }
 }

@@ -19,6 +19,7 @@ using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
 using Ignixa.Validation.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -79,13 +80,15 @@ public class TransformResourceHandlerTests
         _handler = CreateHandler(TimeSpan.FromSeconds(30));
     }
 
-    private TransformResourceHandler CreateHandler(TimeSpan timeout)
+    private TransformResourceHandler CreateHandler(
+        TimeSpan timeout,
+        ILogger<FhirPathExpressionCache> cacheLogger = null)
     {
         // FhirPathEvaluatorWithTimeout needs real instances (can't mock due to constructor)
         var fhirPathParser = new Ignixa.FhirPath.Parser.FhirPathParser();
         var expressionCache = new FhirPathExpressionCache(
             fhirPathParser,
-            NullLogger<FhirPathExpressionCache>.Instance);
+            cacheLogger ?? NullLogger<FhirPathExpressionCache>.Instance);
         var fhirPathEvaluator = new Ignixa.FhirPath.Evaluation.FhirPathEvaluator();
         var fhirPathEvaluatorWithTimeout = new FhirPathEvaluatorWithTimeout(
             expressionCache,
@@ -199,10 +202,12 @@ public class TransformResourceHandlerTests
             }
             """;
         var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient("patient-123", "Doe", "John", "male", "1990-01-15"));
+        var cacheLogger = new RecordingLogger<FhirPathExpressionCache>();
+        var handler = CreateHandler(TimeSpan.FromSeconds(30), cacheLogger);
 
         // Act
         var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
-            async () => await _handler.HandleAsync(command, CancellationToken.None));
+            async () => await handler.HandleAsync(command, CancellationToken.None));
 
         // Assert
         exception.InnerException.ShouldBeOfType<FormatException>();
@@ -210,6 +215,8 @@ public class TransformResourceHandlerTests
         exception.Message.ShouldNotContain(Literal);
         exception.Issues.ShouldNotBeEmpty();
         exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(Literal, StringComparison.Ordinal));
+        cacheLogger.Entries.ShouldNotBeEmpty();
+        cacheLogger.Entries.ShouldAllBe(entry => !entry.Contains(Literal, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -310,6 +317,34 @@ public class TransformResourceHandlerTests
         // Act & Assert
         await Should.ThrowAsync<Ignixa.Domain.Exceptions.RequestTooCostlyException>(
             async () => await handler.HandleAsync(command, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GivenAMapRegexTimeoutReadingAPatternFromSource_WhenTransforming_ThenNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - lookahead forces backtracking; timeout message quotes the pattern read from the source field.
+        const string Pattern = "(?=(a+)+b)|private";
+        var fml = """
+            map 'http://example.org/RegexTimeout' = 'RegexTimeout'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.name as vn where (given.first().matches(family)) -> tgt.name = vn;
+            }
+            """;
+        var command = new TransformResourceCommand(
+            SrcMaps: [fml],
+            Content: CreatePatient("patient-123", Pattern, new string('a', 40) + "!", "male", "1990-01-15"));
+        var handler = CreateHandler(TimeSpan.FromMilliseconds(100));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.RequestTooCostlyException>(
+            async () => await handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldNotContain("private");
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains("private", StringComparison.Ordinal));
     }
 
     #endregion
@@ -627,6 +662,18 @@ public class TransformResourceHandlerTests
             """;
 
         return JsonSourceNodeFactory.Parse<ResourceJsonNode>(patientJson);
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter) =>
+            Entries.Add(formatter(state, exception));
     }
 
     #endregion

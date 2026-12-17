@@ -157,13 +157,14 @@ internal static class FieldResolver
             {
                 throw;
             }
-            catch (FhirPathResourceLimitExceededException ex)
+            catch (FhirPathResourceLimitExceededException)
             {
+                // A regex timeout message can quote a pattern read from a resource field, so neither it nor the
+                // exception, which IncludeExceptionDetails would echo, reaches the client.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage($"FHIRPath expression '{expression.SanitizeExpressionForLog()}' exceeded an evaluation limit: {LogSafeText.Sanitize(ex.Message)}")
+                        .SetMessage("FHIRPath expression exceeded an evaluation limit.")
                         .SetCode(TooCostlyErrorCode)
-                        .SetException(ex)
                         .Build());
             }
             catch (Exception ex) when (!ExceptionFilters.IsCritical(ex))

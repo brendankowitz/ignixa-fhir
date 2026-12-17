@@ -187,9 +187,9 @@ public class QuantityUnitConverter : IQuantityUnitConverter
         }
 
         // One of a target such as fm2, pm3 or b is too small for UCUM's decimal arithmetic and reads as zero, so
-        // there is nothing to divide by: the conversion fails like any other the algebra cannot represent.
+        // there is nothing to divide by: zero is exact in any such linear unit, while a nonzero conversion fails.
         if (HasZeroMagnitude(to.CanonicalOne))
-            return null;
+            return value == 0m ? 0m : null;
 
         try
         {

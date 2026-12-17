@@ -167,9 +167,12 @@ public class TransformResourceHandler(
         catch (FhirPathResourceLimitExceededException ex)
         {
             // An expression in the map asked for more than an evaluation allows: too costly, like a timeout.
+            // A regex timeout message can quote a pattern read from the source resource, so the response uses a fixed message.
             logger.LogWarning("A FHIRPath expression in the map exceeded an evaluation limit");
 
-            throw new Domain.Exceptions.RequestTooCostlyException(LogSafeText.Sanitize(ex.Message)!, ex);
+            throw new Domain.Exceptions.RequestTooCostlyException(
+                "StructureMap transformation failed: a FHIRPath expression in the map exceeded an evaluation limit.",
+                ex);
         }
         catch (FhirPathEvaluationException ex)
         {
