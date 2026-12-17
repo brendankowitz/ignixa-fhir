@@ -118,18 +118,39 @@ public class NarrowedFailureHandlingTests
 
         // Act & Assert
         converter.Convert(2m, "m2", "cm2").ShouldBe(20_000m);
+        converter.Convert(0m, "cm2", "m2").ShouldBe(0m);
         converter.Divide(new FhirQuantity(2m, "m2"), new FhirQuantity(1m, "cm2"))!.Value.ShouldBe(20_000m);
     }
 
+    [Theory]
+    [InlineData("fm2", "m2")]
+    [InlineData("pm3", "m3")]
+    [InlineData("b", "m2")]
+    public void GivenANonzeroSourceTooSmallForUcumArithmetic_WhenConverting_ThenTheConversionFails(string from, string to)
+    {
+        // Arrange
+        var converter = QuantityUnitConverter.Instance;
+
+        // Act & Assert
+        converter.Convert(1m, from, to).ShouldBeNull();
+        converter.Convert(0m, from, to).ShouldBe(0m);
+    }
+
     /// <summary>
-    /// A comparison converts its right operand into the left operand's unit, so the unit too small to divide by
-    /// is the left one.
+    /// A comparison converts its right operand into the left operand's unit. A left unit too small to divide by
+    /// fails that conversion; so does a nonzero right operand too small to canonicalise, which would otherwise read
+    /// as zero and make the answer depend on operand order.
     /// </summary>
     [Theory]
+    [InlineData("1 'fm2' = 0 'm2'")]
+    [InlineData("0 'm2' = 1 'fm2'")]
+    [InlineData("0 'm3' < 1 'pm3'")]
     [InlineData("1 'fm2' < 1 'm2'")]
+    [InlineData("1 'm2' > 1 'fm2'")]
     [InlineData("1 'fm2' >= 1 'm2'")]
     [InlineData("1 'fm2' = 1 'm2'")]
     [InlineData("1 'pm3' != 1 'm3'")]
+    [InlineData("1 'm3' != 1 'pm3'")]
     [InlineData("1 'm3' / 1 'pm3'")]
     [InlineData("1 'm2' / 1 'b'")]
     public void GivenAnOperandUnitTooSmallForUcumArithmetic_WhenComparingOrDividing_ThenTheResultIsEmpty(string expression)

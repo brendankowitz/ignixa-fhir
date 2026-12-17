@@ -171,6 +171,18 @@ public class TransformResourceHandler(
 
             throw new Domain.Exceptions.RequestTooCostlyException(LogSafeText.Sanitize(ex.Message)!, ex);
         }
+        catch (FhirPathEvaluationException ex)
+        {
+            // An expression in the map failed at runtime, e.g. matches() given a pattern read from the source. The
+            // message can quote source values, so neither the log nor the response carries it.
+            logger.LogWarning(
+                "StructureMap transformation failed evaluating a FHIRPath expression ({ExceptionType})",
+                ex.GetType().Name);
+
+            throw new Domain.Exceptions.BadRequestException(
+                "StructureMap transformation failed: a FHIRPath expression in the map could not be evaluated.",
+                ex);
+        }
         catch (FormatException ex)
         {
             // A transform (cast(), dateOp(), qty()) received a value it cannot convert, or a map target path failed

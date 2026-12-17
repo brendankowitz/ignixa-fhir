@@ -200,7 +200,9 @@ public class QuantityUnitConverter : IQuantityUnitConverter
                 ? null
                 : _ucum.Canonical(new Fhir.Metrics.Quantity(new Exponential((decimal)value), fromMetric));
 
-            if (canonical == null)
+            // A nonzero source too small for UCUM's decimal arithmetic reads as zero too, and converting it would
+            // answer 0: comparisons would then depend on which operand is converted.
+            if (canonical == null || (value != 0m && HasZeroMagnitude(canonical)))
                 return null;
 
             // (source in canonical units) / (one target unit in canonical units) = source in target units

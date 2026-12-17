@@ -13,6 +13,7 @@ using Ignixa.Application.Features.Experimental.Transform;
 using Ignixa.Domain.Abstractions;
 using Ignixa.FhirMappingLanguage.Parser;
 using Ignixa.FhirMappingLanguage.Registry;
+using Ignixa.FhirPath.Evaluation;
 using Ignixa.Models;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -237,6 +238,33 @@ public class TransformResourceHandlerTests
         exception.Message.ShouldNotContain(SourceValue);
         exception.Issues.ShouldNotBeEmpty();
         exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue) && !issue.Diagnostics.Contains("FHIRPath"));
+    }
+
+    [Fact]
+    public async Task GivenAMapConditionWhoseEvaluationQuotesASourceValue_WhenTransforming_ThenTheRequestIsBadAndNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - every expression parses; matches() compiles the source's family as a pattern and fails at runtime
+        // with a FhirPathEvaluationException that quotes it.
+        const string SourceValue = "private[";
+        var fml = """
+            map 'http://example.org/Matches' = 'Matches'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.name as vn where (family.matches(family)) -> tgt.name = vn;
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient("patient-123", SourceValue, "John", "male", "1990-01-15"));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FhirPathEvaluationException>().Message.ShouldContain(SourceValue);
+        exception.Message.ShouldNotContain(SourceValue);
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue, StringComparison.Ordinal));
     }
 
     // A client that disconnects cancels the request: the transform stops at its next rule and the cancellation surfaces as itself,

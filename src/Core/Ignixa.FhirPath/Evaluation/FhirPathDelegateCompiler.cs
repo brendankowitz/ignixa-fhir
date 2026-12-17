@@ -59,13 +59,14 @@ public class FhirPathDelegateCompiler
     /// Returns null if compilation is not supported (will use fallback interpreter).
     /// </summary>
     /// <remarks>
-    /// The delegate meters each call under a budget of its own, started from the context's limits and token, as
-    /// <see cref="FhirPathEvaluator.Evaluate"/> does; starting it observes cancellation first.
+    /// The delegate meters each call under a budget of its own, started from the context's limits and token, and
+    /// binds the input to <c>$this</c> (charging that root scope), as <see cref="FhirPathEvaluator.Evaluate"/> does;
+    /// starting the budget observes cancellation first.
     /// </remarks>
     public Func<IElement, EvaluationContext, IEnumerable<IElement>>? TryCompile(Expression expr)
     {
         var compiled = CompileNode(expr);
-        return compiled is null ? null : (input, ctx) => compiled(input, ctx.StartBudget());
+        return compiled is null ? null : (input, ctx) => compiled(input, ctx.StartBudget().PushThis(input));
     }
 
     private Func<IElement, EvaluationContext, IEnumerable<IElement>>? CompileNode(Expression expr)

@@ -168,11 +168,12 @@ internal static class FieldResolver
             }
             catch (Exception ex) when (!ExceptionFilters.IsCritical(ex))
             {
+                // The message can quote resource values (e.g., a regex built from a field), so neither it nor the
+                // exception, which IncludeExceptionDetails would echo, reaches the client.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage($"Error evaluating FHIRPath expression '{expression.SanitizeExpressionForLog()}': {LogSafeText.Sanitize(ex.Message)}")
+                        .SetMessage("Error evaluating FHIRPath expression.")
                         .SetCode("FHIRPATH_INVALID")
-                        .SetException(ex)
                         .Build());
             }
         });

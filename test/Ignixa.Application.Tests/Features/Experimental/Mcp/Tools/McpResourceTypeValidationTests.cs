@@ -143,6 +143,19 @@ public class McpResourceTypeValidationTests
         _mediator.ReceivedCalls().ShouldBeEmpty();
     }
 
+    [Fact]
+    public async Task GivenAResourceTypeWithIsolatedSurrogates_WhenItIsRejected_ThenTheMessageIsWellFormedUtf16()
+    {
+        // Act - Fact rather than InlineData so xUnit UTF-8 serialization does not pre-replace the lone surrogates.
+        var outcome = await Invoke("get_fhir_resource", "Bad\uD800Type\uDC00");
+
+        // Assert
+        var message = outcome.ShouldNotBeNull();
+        message.ShouldContain("not supported");
+        HasUnpairedSurrogate(message).ShouldBeFalse();
+        _mediator.ReceivedCalls().ShouldBeEmpty();
+    }
+
     private static bool HasUnpairedSurrogate(string text)
     {
         for (var i = 0; i < text.Length; i++)

@@ -193,6 +193,37 @@ public class CompiledPathBudgetTests
     }
 
     [Fact]
+    public void GivenAStepLimitBelowTheRootScopeCharge_WhenEvaluatingThis_ThenBothEnginesStop()
+    {
+        // Arrange - each engine binds its input to $this, charging ScopeSteps before the first node is evaluated.
+        var ast = new FhirPathParser().Parse("$this");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = EvaluationContext.ScopeSteps } };
+
+        // Act & Assert
+        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(Observation, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(Observation, ast, context).ToList());
+        Should.Throw<FhirPathResourceLimitExceededException>(() => Observation.Select("$this", context).ToList());
+    }
+
+    [Fact]
+    public void GivenAStepLimitCoveringTheRootScopeAndOneNode_WhenEvaluatingThis_ThenBothEnginesReturnTheInput()
+    {
+        // Arrange
+        var ast = new FhirPathParser().Parse("$this");
+        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = EvaluationContext.ScopeSteps + 1 } };
+
+        // Act
+        var compiledResult = compiled(Observation, context).ToList();
+        var interpretedResult = new FhirPathEvaluator().Evaluate(Observation, ast, context).ToList();
+
+        // Assert
+        compiledResult.ShouldBe([Observation]);
+        interpretedResult.ShouldBe([Observation]);
+    }
+
+    [Fact]
     public void GivenAStringLimit_WhenCompiledOfTypeReturnsAnOversizedEngineString_ThenBothEnginesRefuseIt()
     {
         // Arrange

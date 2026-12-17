@@ -232,5 +232,30 @@ public class FieldResolverTests
             FieldResolver.ApplyFhirPathFilter(items, "family.exists()", throwingSchema, "HumanName").ToList());
 
         ex.Errors[0].Code.ShouldBe("FHIRPATH_INVALID");
+        ex.Errors[0].Message.ShouldBe("Error evaluating FHIRPath expression.");
+        ex.Errors[0].Exception.ShouldBeNull();
+    }
+
+    [Fact]
+    public void GivenAnExpressionWhoseEvaluationQuotesASourceValue_WhenFilteringWithExceptionDetails_ThenNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - matches() compiles the item's own family as a pattern, and the invalid-pattern message quotes it.
+        const string SourceValue = "private[";
+        var items = new[] { JsonSerializer.Deserialize<JsonElement>($$"""{"family":"{{SourceValue}}"}""") };
+        var options = new ExperimentalOptions();
+        options.Features.GraphQl.IncludeExceptionDetails = true;
+        var filter = new FhirGraphQlErrorFilter(Substitute.For<ILogger<FhirGraphQlErrorFilter>>(), Options.Create(options));
+
+        // Act
+        var exception = Should.Throw<GraphQLException>(() =>
+            FieldResolver.ApplyFhirPathFilter(items, "family.matches(family)", SchemaProvider, "HumanName").ToList());
+        var reported = filter.OnError(exception.Errors[0]);
+
+        // Assert
+        reported.Code.ShouldBe("FHIRPATH_INVALID");
+        reported.Message.ShouldBe("Error evaluating FHIRPath expression.");
+        reported.Exception.ShouldBeNull();
+        var outcome = reported.Extensions.ShouldNotBeNull()["resource"].ShouldBeAssignableTo<JsonNode>().ShouldNotBeNull();
+        outcome.ToJsonString().ShouldNotContain(SourceValue);
     }
 }
