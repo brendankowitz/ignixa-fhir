@@ -168,7 +168,7 @@ public class PopulationCommandTests
         // Assert
         Environment.ExitCode.ShouldBe(0);
         var file = Directory.GetFiles(tempDir.Path).ShouldHaveSingleItem();
-        Path.GetFileName(file).ShouldContain($"-population-{state}-");
+        Path.GetFileName(file).ShouldContain($"-population-{state}-", Case.Sensitive);
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public class PopulationCommandTests
 
         // Act
         int returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
-            .Parse(["--out", tempDir.Path, "--count",             "2", "--from", "Texas"])
+            .Parse(["--out", tempDir.Path, "--count", "2", "--from", "Texas"])
             .InvokeAsync(cancellationToken: cancellation.Token);
 
         // Assert
