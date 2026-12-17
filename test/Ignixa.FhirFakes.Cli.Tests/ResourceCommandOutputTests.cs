@@ -197,6 +197,23 @@ public class ResourceCommandOutputTests
         Directory.GetFiles(outDir.Path).Length.ShouldBe(exitCode == 0 ? 2 : 1);
     }
 
+    [Fact]
+    public async Task GivenUnknownFromLocation_WhenGeneratingAPatient_ThenWritesItVerbatimAsTheAddressCity()
+    {
+        // Arrange
+        using var outDir = new TempDirectory("fhir-fakes-tests");
+        using var console = new ConsoleCapture();
+
+        // Act
+        int exitCode = await RunResourceAsync("Patient", "--from", "Atlantis", "--seed", "1", "--out", outDir.Path);
+
+        // Assert
+        exitCode.ShouldBe(0);
+        var file = Directory.GetFiles(outDir.Path).ShouldHaveSingleItem();
+        using var patient = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(file));
+        patient.RootElement.GetProperty("address")[0].GetProperty("city").GetString().ShouldBe("Atlantis");
+    }
+
     internal static async Task<int> RunResourceAsync(params string[] args)
     {
         Environment.ExitCode = 0;

@@ -702,7 +702,7 @@ seconds) is appended after `seed{seed}` only when `--reference-time` differs fro
 
 The `--ndjson` format creates one file per resource type (Patient, Observation, Condition, and so on), with `\n` line endings on every platform, suitable for bulk import.
 
-`--from` takes a state, or a known city that selects its state. The command honours cancellation (Ctrl+C).
+`--from` takes a state, or a known city that selects its state. Any other value is a usage error (exit code `2`) that lists the valid states, and nothing is written. The command honours cancellation (Ctrl+C).
 
 ### Resource Command
 
@@ -765,7 +765,9 @@ Seed: 1234567890  (pass --seed 1234567890 to replay)
 **Supported types:** at `minimal` density (the default) the command generates `Patient` and `Observation <stateName>`
 (a named observation state); every other type needs `--density realistic` or `--density maximum`. `--firstname`,
 `--surname` and `--from` configure the minimal Patient, and the minimal Observation's subject is the Patient that
-`resource Patient` generates with the same seed and the same patient options.
+`resource Patient` generates with the same seed and the same patient options. For `--from`, a known city sets the address
+city, state and postal code and samples that city's demographics; any other value (including a state name) is written
+verbatim as the address city.
 
 **Output files:**
 
