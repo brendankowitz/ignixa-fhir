@@ -119,7 +119,7 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 - `--ndjson` - Write one LF-delimited ndjson file per resource type instead of bundles (implies --resolved-references, only available for population command)
 - `--firstname <name>` - Set patient first name (`resource`, minimal Patient or Observation subject)
 - `--surname <name>` - Set patient surname (`resource`, minimal Patient or Observation subject)
-- `--from <city|state>` - For `population`, the state to generate from, named directly or through a known city; for a minimal `resource`, configures the Patient or the Observation's subject
+- `--from <city|state>` - For `population`, the state to generate from, named directly or through a known city; any other value exits with code `2` before anything is written, and the error lists the valid states. For a minimal `resource`, configures the Patient or the Observation's subject
 - `--count <number>` - Number of resources/patients to generate
 - `--param <name=value>` - Override a scenario or workflow parameter, repeatable (`scenario` and `workflow`)
 - `--density <minimal|realistic|maximum>` - Control how many optional elements are populated (`resource` command; default `minimal`). `minimal` supports `Patient` and `Observation <stateName>`; other types need `realistic` or `maximum`
@@ -129,7 +129,7 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 - `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command). An unknown selector exits with code `2` before anything is written
 - `--validate` - Validate generated resources against the FHIR schema
 
-**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure, a validation infrastructure failure even with `--include-invalid`, or an unseeded `resource` run that finds existing output), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value, unsupported resource type, including an unknown type with `--density maximum`).
+**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure, a validation infrastructure failure even with `--include-invalid`, or an unseeded `resource` run that finds existing output), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value, unknown `population --from` location, unsupported resource type, including an unknown type with `--density maximum`).
 
 ### `resource` and existing files
 

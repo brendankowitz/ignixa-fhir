@@ -71,18 +71,9 @@ internal static class PopulationCommand
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            // Ensure output directory exists
-            Directory.CreateDirectory(outFolder);
-
-            // ndjson implies resolved references
-            if (ndjson)
-            {
-                resolvedReferences = true;
-            }
-
             var generator = new PopulationGenerator(schemaProvider);
-            
-            // Determine the state to generate from
+
+            // Determine the state to generate from. An unknown location is rejected before anything is written.
             string state;
             if (string.IsNullOrEmpty(from))
             {
@@ -103,11 +94,27 @@ internal static class PopulationCommand
                 }
                 else
                 {
-                    // Try as a state name
-                    state = generator.AvailableStates.FirstOrDefault(s => 
-                        s.Equals(from, StringComparison.OrdinalIgnoreCase)) ?? from;
+                    var knownState = generator.AvailableStates.FirstOrDefault(s => 
+                        s.Equals(from, StringComparison.OrdinalIgnoreCase));
+                    if (knownState == null)
+                    {
+                        await WriteUnknownLocationErrorAsync(from, generator);
+                        Environment.ExitCode = 2;
+                        return;
+                    }
+
+                    state = knownState;
                     Console.WriteLine($"Generating population from {state}");
                 }
+            }
+
+            // Ensure output directory exists
+            Directory.CreateDirectory(outFolder);
+
+            // ndjson implies resolved references
+            if (ndjson)
+            {
+                resolvedReferences = true;
             }
 
             Console.WriteLine($"Generating {count} patients...");
@@ -193,6 +200,16 @@ internal static class PopulationCommand
             Console.WriteLine($"✗ Error: {ex.Message}");
             Console.WriteLine(ex.StackTrace);
             Environment.ExitCode = 1;
+        }
+    }
+
+    private static async Task WriteUnknownLocationErrorAsync(string from, PopulationGenerator generator)
+    {
+        await Console.Error.WriteLineAsync($"✗ Unknown --from location '{from}'. Use a state or a known city in one (e.g. Boston).");
+        await Console.Error.WriteLineAsync("Available states:");
+        foreach (var state in generator.AvailableStates)
+        {
+            await Console.Error.WriteLineAsync($"  - {state}");
         }
     }
 

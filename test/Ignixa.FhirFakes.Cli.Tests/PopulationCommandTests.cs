@@ -21,7 +21,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX" };
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "Texas" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -39,7 +39,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--resolved-references" };
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "Texas", "--resolved-references" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -57,7 +57,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "TX", "--ndjson" };
+        var args = new[] { "--out", tempDir.Path, "--count", "0", "--from", "Texas", "--ndjson" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -75,7 +75,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX" };
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "Texas" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -94,7 +94,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--resolved-references" };
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "Texas", "--resolved-references" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -113,7 +113,7 @@ public class PopulationCommandTests
         using var tempDir = new TempDirectory("fhir-fakes-tests");
         var schemaProvider = new R4CoreSchemaProvider();
         var command = PopulationCommand.Create(schemaProvider, "r4");
-        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "TX", "--ndjson" };
+        var args = new[] { "--out", tempDir.Path, "--count", "1", "--from", "Texas", "--ndjson" };
 
         // Act
         var parseResult = command.Parse(args);
@@ -122,6 +122,53 @@ public class PopulationCommandTests
         // Assert
         Environment.ExitCode.ShouldBe(0);
         Directory.GetFiles(tempDir.Path).ShouldNotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("--ndjson")]
+    [InlineData("--resolved-references")]
+    [InlineData("--seed")]
+    public async Task GivenUnknownFromLocation_WhenGeneratingPopulation_ThenExitsTwoListingStatesWithoutOutput(string mode)
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        using var console = new ConsoleCapture();
+        string[] modeArgs = mode == "--seed" ? ["--seed", "3"] : [mode];
+
+        // Act
+        int returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
+            .Parse(["--out", tempDir.Path, "--count", "1", "--from", "Atlantis", .. modeArgs])
+            .InvokeAsync();
+
+        // Assert
+        (returned != 0 ? returned : Environment.ExitCode).ShouldBe(2);
+        console.Error.ShouldContain("'Atlantis'");
+        console.Error.ShouldContain("city");
+        console.Error.ShouldContain("  - Texas");
+        console.Out.ShouldNotContain("Generating");
+        Directory.Exists(tempDir.Path).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("texas", "Texas")]
+    [InlineData("Boston", "Massachusetts")]
+    public async Task GivenKnownFromLocation_WhenGeneratingPopulation_ThenFilesAreNamedWithTheCanonicalState(string from, string state)
+    {
+        // Arrange
+        Environment.ExitCode = 0;
+        using var tempDir = new TempDirectory("fhir-fakes-tests");
+        using var console = new ConsoleCapture();
+
+        // Act
+        await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
+            .Parse(["--out", tempDir.Path, "--count", "1", "--from", from])
+            .InvokeAsync();
+
+        // Assert
+        Environment.ExitCode.ShouldBe(0);
+        var file = Directory.GetFiles(tempDir.Path).ShouldHaveSingleItem();
+        Path.GetFileName(file).ShouldContain($"-population-{state}-");
     }
 
     [Fact]
@@ -136,7 +183,7 @@ public class PopulationCommandTests
 
         // Act
         int returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
-            .Parse(["--out", tempDir.Path, "--count", "2", "--from", "TX"])
+            .Parse(["--out", tempDir.Path, "--count",             "2", "--from", "Texas"])
             .InvokeAsync(cancellationToken: cancellation.Token);
 
         // Assert
@@ -164,7 +211,7 @@ public class PopulationCommandTests
         {
             // Act
             returned = await PopulationCommand.Create(new R4CoreSchemaProvider(), "r4")
-                .Parse(["--out", tempDir.Path, "--count", "3", "--from", "TX", .. modeArgs])
+                .Parse(["--out", tempDir.Path, "--count", "3", "--from", "Texas", .. modeArgs])
                 .InvokeAsync(cancellationToken: cancellation.Token);
         }
         finally
@@ -200,7 +247,7 @@ public class PopulationCommandTests
         var command = PopulationCommand.Create(new R4CoreSchemaProvider(), "r4");
 
         // Act
-        await command.Parse(["--out", tempDir.Path, "--count", "2", "--from", "TX", "--ndjson"]).InvokeAsync();
+        await command.Parse(["--out", tempDir.Path, "--count", "2", "--from", "Texas", "--ndjson"]).InvokeAsync();
 
         // Assert
         Environment.ExitCode.ShouldBe(0);

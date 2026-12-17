@@ -20,7 +20,7 @@ public class CommandOutputFolderTests
     [InlineData("resource", "Patient", "--seed", "1")]
     [InlineData("scenario", "DiabeticPatient")]
     [InlineData("workflow", "DailyAppointmentSchedule")]
-    [InlineData("population", "--count", "1", "--from", "TX")]
+    [InlineData("population", "--count", "1", "--from", "Texas")]
     public async Task GivenOutputPathIsAFile_WhenGenerating_ThenExitsOneWithoutChangingIt(string commandName, params string[] args)
     {
         // Arrange

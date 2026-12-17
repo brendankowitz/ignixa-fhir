@@ -702,7 +702,7 @@ seconds) is appended after `seed{seed}` only when `--reference-time` differs fro
 
 The `--ndjson` format creates one file per resource type (Patient, Observation, Condition, and so on), with `\n` line endings on every platform, suitable for bulk import.
 
-`--from` takes a state, or a known city that selects its state. The command honours cancellation (Ctrl+C).
+`--from` takes a state, or a known city that selects its state. Any other value is a usage error (exit code `2`) that lists the valid states, and nothing is written. The command honours cancellation (Ctrl+C).
 
 ### Resource Command
 
