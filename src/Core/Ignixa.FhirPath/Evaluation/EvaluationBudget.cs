@@ -190,6 +190,8 @@ internal sealed class EvaluationBudget
         {
             Charge(steps);
         }
+
+        CheckCancellationAndDeadline();
     }
 
     /// <summary>
@@ -200,16 +202,9 @@ internal sealed class EvaluationBudget
         Charge(meter.TakeRemainingSteps(Stopwatch.GetTimestamp()));
 
     /// <summary>
-    /// Adds the time elapsed since <paramref name="startTimestamp"/> to the count without enforcing any limit, for
-    /// work that ended in an exception: the exception in flight is the outcome, and a charge must not replace it.
-    /// The next charge enforces the limits on the total.
-    /// </summary>
-    /// <param name="startTimestamp">A <see cref="Stopwatch.GetTimestamp"/> reading taken before the work.</param>
-    public void RecordElapsed(long startTimestamp) => _steps += ElapsedSteps(startTimestamp);
-
-    /// <summary>
     /// Adds any remaining unbilled elapsed time on <paramref name="meter"/> to the count without enforcing any limit,
-    /// for work that ended in an exception.
+    /// for work that ended in an exception: the exception in flight is the outcome, and a charge must not replace it.
+    /// The next charge enforces the limits on the total.
     /// </summary>
     public void RecordElapsed(ref ElapsedMeter meter) =>
         _steps += meter.TakeRemainingSteps(Stopwatch.GetTimestamp());
@@ -324,22 +319,14 @@ internal sealed class EvaluationBudget
             _frequency = frequency;
         }
 
-        public long TakeWholeSteps(long now)
-        {
-            var total = WholeSteps(now - _startTimestamp, _frequency);
-            var delta = total - _chargedSteps;
-            if (delta <= 0)
-            {
-                return 0;
-            }
+        public long TakeWholeSteps(long now) =>
+            AdvanceTo(WholeSteps(now - _startTimestamp, _frequency));
 
-            _chargedSteps = total;
-            return delta;
-        }
+        public long TakeRemainingSteps(long now) =>
+            AdvanceTo(Math.Max(1, WholeSteps(now - _startTimestamp, _frequency)));
 
-        public long TakeRemainingSteps(long now)
+        private long AdvanceTo(long total)
         {
-            var total = Math.Max(1, WholeSteps(now - _startTimestamp, _frequency));
             var delta = total - _chargedSteps;
             if (delta <= 0)
             {

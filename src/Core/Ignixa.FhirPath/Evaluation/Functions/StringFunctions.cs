@@ -611,7 +611,6 @@ internal static class StringFunctions
     internal static void EnsureSplitFits(string text, string delimiter, EvaluationBudget budget)
     {
         long parts = 1;
-        budget.EnsureCollectionSize(parts, "split()");
         budget.Step();
 
         if (delimiter.Length == 0)

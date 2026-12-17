@@ -242,10 +242,9 @@ public class MappingEvaluator
 
     private static bool IsUnrecoverable(Exception ex) => ex switch
     {
-        _ when ExceptionFilters.IsCritical(ex) => true,
-        MappingExecutionException { Code: "MAX_RECURSION_EXCEEDED" or "MAX_ELEMENTS_EXCEEDED" or "MAX_ERRORS_EXCEEDED" or "TRANSFORM_TIMEOUT" } => true,
         AggregateException aggregate => aggregate.Flatten().InnerExceptions.Any(IsUnrecoverable),
-        _ => false,
+        MappingExecutionException { Code: "MAX_RECURSION_EXCEEDED" or "MAX_ELEMENTS_EXCEEDED" or "MAX_ERRORS_EXCEEDED" or "TRANSFORM_TIMEOUT" } => true,
+        _ => ExceptionFilters.IsCritical(ex),
     };
 
     /// <summary>

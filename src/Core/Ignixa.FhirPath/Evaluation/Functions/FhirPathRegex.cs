@@ -139,7 +139,7 @@ internal static class FhirPathRegex
     public static bool IsMatch(Regex regex, string pattern, string input, string functionName, EvaluationBudget budget)
     {
         budget.CheckCancellationAndDeadline();
-        var start = Stopwatch.GetTimestamp();
+        var meter = new EvaluationBudget.ElapsedMeter(Stopwatch.GetTimestamp());
         var completed = false;
         try
         {
@@ -153,7 +153,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeElapsed(budget, start, completed);
+            ChargeElapsed(budget, ref meter, completed);
         }
     }
 
@@ -213,7 +213,7 @@ internal static class FhirPathRegex
                     ? ReplaceWithLiteral(regex, input, literal, length, budget, ref meter)
                     : regex.Replace(input, match =>
                     {
-                        ChargeInterval(budget, ref meter);
+                        budget.ChargeElapsed(ref meter);
                         return match.Result(substitution);
                     });
             }
@@ -281,19 +281,6 @@ internal static class FhirPathRegex
     /// limits are enforced on it; one that is ending in an exception - a timeout, cancellation, an exhausted limit -
     /// only has its time recorded, so the charge cannot replace the exception in flight.
     /// </summary>
-    private static void ChargeElapsed(EvaluationBudget budget, long start, bool completed)
-    {
-        if (completed)
-        {
-            budget.ChargeElapsed(start);
-            budget.CheckCancellationAndDeadline();
-        }
-        else
-        {
-            budget.RecordElapsed(start);
-        }
-    }
-
     private static void ChargeElapsed(EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter, bool completed)
     {
         if (completed)
@@ -328,7 +315,7 @@ internal static class FhirPathRegex
         foreach (var match in regex.EnumerateMatches(input))
         {
             budget.Step();
-            ChargeInterval(budget, ref meter);
+            budget.ChargeElapsed(ref meter);
 
             var groupBound = linear ? match.Length : input.Length;
             bound.AddMatch(match.Index, match.Length, shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound));
@@ -338,7 +325,7 @@ internal static class FhirPathRegex
 
         bound.AddTail(input.Length);
         budget.EnsureStringLength(bound.Length, site);
-        ChargeInterval(budget, ref meter);
+        budget.ChargeElapsed(ref meter);
         return (int)bound.Length;
     }
 
@@ -353,22 +340,12 @@ internal static class FhirPathRegex
 
         foreach (var match in regex.EnumerateMatches(input))
         {
-            ChargeInterval(budget, ref meter);
+            budget.ChargeElapsed(ref meter);
             builder.Append(input, position, match.Index - position).Append(literal);
             position = match.Index + match.Length;
         }
 
         return builder.Append(input, position, input.Length - position).ToString();
-    }
-
-    /// <summary>
-    /// Charges the unbilled time on <paramref name="meter"/> between two matches and enforces the limits on it, in the
-    /// order the charge after a completed call does: the step budget, then cancellation, then the deadline.
-    /// </summary>
-    private static void ChargeInterval(EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter)
-    {
-        budget.ChargeElapsed(ref meter);
-        budget.CheckCancellationAndDeadline();
     }
 
     private static string Key(char kind, RegexOptions options, TimeSpan timeout, string pattern) =>

@@ -81,7 +81,6 @@ internal sealed class RegexSubstitution
         ArgumentNullException.ThrowIfNull(substitution);
 
         int literal = 0, match = 0, prefix = 0, suffix = 0, input = 0, group = 0;
-        var noClosingBrace = false;
         var i = 0;
 
         while (i < substitution.Length)
@@ -145,18 +144,19 @@ internal sealed class RegexSubstitution
                 continue;
             }
 
-            if (next == '{' && !noClosingBrace)
+            if (next == '{')
             {
-                var close = substitution.IndexOf('}', i + 2);
-                if (close > 0)
+                // A braced reference cannot contain '$'; if '$' precedes '}', .NET treats "${" as literal and
+                // still expands the embedded '$' reference. Stopping at '$' also keeps unclosed "${" scans linear.
+                var stop = substitution.AsSpan(i + 2).IndexOfAny('}', '$');
+                if (stop >= 0 && substitution[i + 2 + stop] == '}')
                 {
+                    var close = i + 2 + stop;
                     group++;
                     literal += close - i + 1;
                     i = close + 1;
                     continue;
                 }
-
-                noClosingBrace = true;
             }
 
             literal++;

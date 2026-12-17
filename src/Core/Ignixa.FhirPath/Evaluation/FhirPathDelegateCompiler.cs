@@ -290,13 +290,7 @@ public class FhirPathDelegateCompiler
 
     private Func<IElement, EvaluationContext, IEnumerable<IElement>>? CompileFunctionFocus(Expression? focus)
     {
-        if (focus is null)
-        {
-            return null;
-        }
-
-        var focusFunc = CompileNode(focus);
-        if (focusFunc is null)
+        if (focus is null || CompileNode(focus) is not { } focusFunc)
         {
             return null;
         }

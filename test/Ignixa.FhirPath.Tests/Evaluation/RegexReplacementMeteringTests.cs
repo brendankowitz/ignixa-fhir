@@ -184,6 +184,10 @@ public class RegexReplacementMeteringTests
     [InlineData("(?<first>b)(c)?", "${first}!")]
     [InlineData(@"(b)(?=c)", "<$1>")]
     [InlineData(@"(\w)\1", "$1$$")]
+    [InlineData("b", "${$_$_}")]
+    [InlineData("(b)", "${1$_}")]
+    [InlineData("(b)", "${x$0}")]
+    [InlineData("b", "${a$$b}")]
     public void GivenASubstitution_WhenReplaced_ThenTheResultIsWhatRegexReplaceProduces(string pattern, string substitution)
     {
         // Arrange
@@ -196,6 +200,27 @@ public class RegexReplacementMeteringTests
 
         // Assert
         replaced.ShouldBe(new Regex(pattern, RegexOptions.CultureInvariant).Replace(Input, substitution));
+    }
+
+    [Theory]
+    [InlineData("b", "${$_$_}")]
+    [InlineData("(b)", "${1$_}")]
+    [InlineData("(b)", "${x$0}")]
+    [InlineData("b", "${$_$_$_$_$_}")]
+    public void GivenAMalformedBracedSubstitutionWithEmbeddedReferences_WhenParsed_ThenMaxExpansionLengthBoundsActualExpansion(string pattern, string substitution)
+    {
+        // Arrange
+        const string Input = "abcab$bb aacc";
+        var regex = new Regex(pattern, RegexOptions.CultureInvariant);
+        var shape = RegexSubstitution.Parse(substitution);
+        var match = regex.Match(Input);
+
+        // Act
+        var actual = match.Result(substitution);
+        var bound = shape.MaxExpansionLength(match.Index, match.Length, Input.Length, match.Length);
+
+        // Assert
+        bound.ShouldBeGreaterThanOrEqualTo(actual.Length);
     }
 
     [Fact]

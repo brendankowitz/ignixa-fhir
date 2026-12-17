@@ -173,16 +173,15 @@ public class TransformResourceHandler(
         }
         catch (FormatException ex)
         {
-            // A transform (cast(), dateOp(), qty()) was given a value it cannot convert, usually one read from the
-            // source content. An expression that does not parse is reported where it is compiled
-            // (FhirPathEvaluatorWithTimeout), so this is about data; the message can quote the value, and neither the
-            // log nor the response carries it.
+            // A transform (cast(), dateOp(), qty()) received a value it cannot convert, or a map target path failed
+            // to parse. The exception message can quote source values or map text, so neither the log nor the response
+            // carries it.
             logger.LogWarning(
-                "A transform in the map was given a value it could not convert ({ExceptionType})",
+                "StructureMap transformation failed due to an invalid value or path format ({ExceptionType})",
                 ex.GetType().Name);
 
             throw new Domain.Exceptions.BadRequestException(
-                "StructureMap transformation failed: a transform in the map was given a value that is not in the format it requires.",
+                "StructureMap transformation failed: a value or path in the map is not in the format it requires.",
                 ex);
         }
         catch (MappingExecutionException ex) when (ex.Code == "TRANSFORM_TIMEOUT")

@@ -122,9 +122,9 @@ public class RegexBudgetTests
     }
 
     [Fact]
-    public void GivenLessTimeLeftThanTheSmallestFraction_WhenARegexIsBuilt_ThenItsMatchTimeoutIsWholeMillisecondsWithinIt()
+    public void GivenTightRemainingTime_WhenARegexIsBuilt_ThenItsMatchTimeoutIsWholeMillisecondsWithinIt()
     {
-        // Arrange - the smallest fraction of the one-second cap is 15.6 ms, more than this evaluation has.
+        // Arrange - 12 ms is below 15.6 ms and selects one of the finer sub-15 ms buckets (4 ms or 1 ms).
         var limit = TimeSpan.FromMilliseconds(12);
         FhirPathRegex.Get("warm-up", RegexOptions.None, "matches", new EvaluationBudget(FhirPathEvaluationLimits.Default, CancellationToken.None));
         var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { Timeout = limit }, CancellationToken.None);

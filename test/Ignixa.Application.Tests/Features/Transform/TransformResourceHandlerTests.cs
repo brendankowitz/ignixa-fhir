@@ -235,6 +235,7 @@ public class TransformResourceHandlerTests
         exception.InnerException.ShouldBeOfType<FormatException>().Message.ShouldContain(SourceValue);
         exception.Message.ShouldNotContain("FHIRPath");
         exception.Message.ShouldNotContain(SourceValue);
+        exception.Issues.ShouldNotBeEmpty();
         exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue) && !issue.Diagnostics.Contains("FHIRPath"));
     }
 
