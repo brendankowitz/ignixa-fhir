@@ -32,7 +32,7 @@ public static class ScenarioCatalog
     private static readonly AssemblyRegistry Registry = new(typeof(DiabeticPatientScenario).Assembly);
 
     /// <summary>
-    /// Attribute-bag key under which <see cref="Invoke"/> records the scenario's
+    /// Attribute-bag key under which <c>Invoke</c> records the scenario's
     /// <see cref="DiscoveredScenario.Domain"/> on the returned <see cref="ScenarioContext"/>.
     /// Read via <c>context.GetAttribute&lt;ClinicalDomain&gt;(ScenarioCatalog.ClinicalDomainAttributeKey)</c>.
     /// </summary>

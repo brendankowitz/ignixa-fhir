@@ -7,7 +7,7 @@ namespace Ignixa.FhirFakes.Determinism;
 
 /// <summary>
 /// Exp, Log, Erf and the standard normal CDF and quantile, built only from correctly rounded IEEE-754
-/// operations (<c>+ − × ÷</c>, <see cref="Math.Sqrt"/>, <see cref="Math.Abs"/>, bit casts and
+/// operations (<c>+ − × ÷</c>, <see cref="Math.Sqrt"/>, <see cref="Math.Abs(double)"/>, bit casts and
 /// comparisons), so every result is bit-identical on any machine and runtime. Platform libm functions
 /// such as <c>Math.Exp</c> may differ in the last bit between platforms and are not used here.
 /// </summary>

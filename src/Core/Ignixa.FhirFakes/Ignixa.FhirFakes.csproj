@@ -13,8 +13,8 @@
     <PackageId>Ignixa.FhirFakes</PackageId>
     <Description>A comprehensive FHIR test data generation library for modeling patient populations and medical histories.</Description>
     <PackageTags>$(PackageTags);test-data;test-generation;fake-data;bogus;demographics</PackageTags>
-    <!-- TODO: Enable after fixing XML documentation errors (CS1570) -->
-    <!-- <GenerateDocumentationFile>true</GenerateDocumentationFile> -->
+    <!-- Ship the XML documentation file so package consumers get IntelliSense. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <ItemGroup>

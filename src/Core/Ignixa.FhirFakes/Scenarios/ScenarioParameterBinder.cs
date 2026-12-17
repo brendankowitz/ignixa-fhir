@@ -120,7 +120,7 @@ internal static class ScenarioParameterBinder
     /// widening/narrowing conversions (e.g. an <see langword="int"/> override for a
     /// <see langword="decimal"/> parameter) rather than rejecting them outright — a common shape for
     /// values arriving from JSON deserialization or other loosely-typed callers. Deliberately does NOT
-    /// coerce strings: string-to-value conversion belongs to <see cref="DiscoveredScenarioParameter.TryParseValue"/>,
+    /// coerce strings: string-to-value conversion belongs to <see cref="DiscoveredScenarioParameter.TryParseValue(string, out object)"/>,
     /// which also enforces Min/Max; routing strings through here would silently bypass that check.
     /// </summary>
     [SuppressMessage("Usage", "CA2208:Instantiate argument exceptions correctly", Justification = "paramName is supplied by the caller via overridesParamName, so it always names that caller's own public parameter.")]

@@ -21,7 +21,7 @@ namespace Ignixa.FhirFakes.EdgeCases;
 /// <c>code</c> is never offered to a free-text strategy, and only true <c>date</c>/<c>dateTime</c>
 /// leaves are offered to temporal strategies. Mutation goes through <see cref="IElement.Meta{T}"/>
 /// to reach the backing value node, then the node's parent (the proven <c>JsonNodeMutator</c>
-/// technique). Walk order is depth-first pre-order over <see cref="IElement.Children()"/>, which is
+/// technique). Walk order is depth-first pre-order over <see cref="IElement.Children(string)"/>, which is
 /// stable for a given input, preserving determinism.
 /// </remarks>
 public static class ElementTreeEnumerator
