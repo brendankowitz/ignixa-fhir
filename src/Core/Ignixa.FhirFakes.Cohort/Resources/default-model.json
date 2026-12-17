@@ -1,0 +1,992 @@
+{
+  "modelVersion": 1,
+  "flavor": "acute-care",
+  "canonicals": {
+    "patientProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/patient",
+    "patientIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/patient",
+    "hospitalEncounterProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/hospital-encounter",
+    "edEncounterProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-encounter",
+    "icuEncounterProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/icu-encounter",
+    "encounterIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/encounter",
+    "specimenProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/lab-specimen",
+    "specimenIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/specimen",
+    "labObservationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/lab-observation",
+    "chartObservationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/chart-observation",
+    "labObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/lab-observation",
+    "chartObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/chart-observation",
+    "organizationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/organization",
+    "organizationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/organization",
+    "locationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/location",
+    "medicationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/medication",
+    "compoundMedicationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/compound-medication",
+    "conditionIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/condition",
+    "hospitalConditionProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/hospital-condition",
+    "edConditionProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-condition",
+    "procedureIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/procedure",
+    "hospitalProcedureProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/hospital-procedure",
+    "edProcedureProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-procedure",
+    "icuProcedureProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/icu-procedure",
+    "medicationRequestProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/medication-request",
+    "hospitalMedicationDispenseProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/hospital-medication-dispense",
+    "edMedicationDispenseProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-medication-dispense",
+    "edMedicationStatementProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-medication-statement",
+    "hospitalMedicationAdministrationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/hospital-medication-administration",
+    "icuMedicationAdministrationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/icu-medication-administration",
+    "microbiologySpecimenProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/microbiology-specimen",
+    "microbiologyTestObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/microbiology-test-observation",
+    "microbiologyOrganismObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/microbiology-organism-observation",
+    "microbiologySusceptibilityObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/microbiology-susceptibility-observation",
+    "medicationRequestIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/medication-request",
+    "medicationDispenseIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/medication-dispense",
+    "medicationStatementIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/medication-statement",
+    "medicationAdministrationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/medication-administration",
+    "microbiologySpecimenIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/microbiology-specimen",
+    "microbiologyObservationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/microbiology-observation",
+    "locationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/location",
+    "medicationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/medication",
+    "icuOutputObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/icu-output-observation",
+    "icuProcedureDatetimeObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/icu-procedure-datetime-observation",
+    "edObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-observation",
+    "edVitalSignsObservationProfile": "http://ignixa.dev/fhir/cohort/StructureDefinition/ed-vital-signs-observation",
+    "edObservationIdentifierSystem": "http://ignixa.dev/fhir/cohort/sid/ed-observation",
+    "localCodeSystem": "http://ignixa.dev/fhir/cohort/CodeSystem/local"
+  },
+  "population": {
+    "birthYear": { "family": "quantiles", "knots": [2062, 2068, 2074, 2080, 2086, 2092, 2097, 2102, 2106] },
+    "ageAtFirstAdmission": { "family": "quantiles", "knots": [18, 29, 41, 52, 60, 67, 74, 81, 95] },
+    "gender": { "family": "categorical", "weights": { "female": 0.45, "male": 0.55 } },
+    "deceasedShare": 0.1
+  },
+  "timeline": {
+    "timeZone": "us-eastern",
+    "interAdmissionGapDays": { "family": "quantiles", "knots": [3, 14, 35, 70, 130, 220, 400, 800, 1800] },
+    "edToAdmissionHours": { "family": "quantiles", "knots": [0.5, 2, 3.5, 5, 6.5, 8.5, 11, 16, 30] }
+  },
+  "topology": {
+    "staysPerPatient": { "family": "quantiles", "knots": [1, 1, 1, 1, 2, 2, 3, 5, 12] },
+    "losDays": { "family": "quantiles", "knots": [0.4, 1.3, 2.2, 3.1, 4.2, 5.6, 7.8, 12, 40] },
+    "losBins": {
+      "short": { "upperDays": 2 },
+      "medium": { "upperDays": 7 },
+      "long": { "upperDays": null }
+    },
+    "edShare": 0.6,
+    "icuShare": 0.6,
+    "icuLosDays": { "family": "quantiles", "knots": [0.5, 1.1, 1.6, 2.2, 2.9, 3.8, 5.3, 8, 30] },
+    "patientsPerFacility": 5000,
+    "units": {
+      "ed": { "name": "Emergency Department", "role": "ed", "physicalType": "wa" },
+      "micu": { "name": "Medical Intensive Care Unit", "role": "icu", "physicalType": "wa" },
+      "sicu": { "name": "Surgical Intensive Care Unit", "role": "icu", "physicalType": "wa" },
+      "medicine": { "name": "Medicine Ward", "role": "ward", "physicalType": "wa" },
+      "surgery": { "name": "Surgery Ward", "role": "ward", "physicalType": "wa" }
+    },
+    "admitSource": {
+      "family": "categorical",
+      "weights": { "mp": 0.45, "hosp-trans": 0.25, "outp": 0.15, "gp": 0.05, "nursing": 0.05, "rehab": 0.02, "psych": 0.01, "other": 0.02 }
+    },
+    "dischargeDisposition": {
+      "family": "categorical",
+      "weights": {
+        "home": 0.58, "snf": 0.17, "rehab": 0.07, "other-hcf": 0.05, "alt-home": 0.04, "long": 0.03, "hosp": 0.03, "aadvice": 0.02, "psy": 0.01
+      }
+    }
+  },
+  "volumes": {
+    "lab": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [4.1, 7.4, 11, 14, 17, 21, 25] },
+        "medium": { "family": "quantiles", "knots": [25, 31, 36, 42, 53, 64, 80] },
+        "long": { "family": "quantiles", "knots": [80, 91, 110, 140, 170, 220, 440] }
+      }
+    },
+    "chart": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [12, 48, 84, 120, 160, 190, 240] },
+        "medium": { "family": "quantiles", "knots": [240, 300, 360, 420, 540, 660, 840] },
+        "long": { "family": "quantiles", "knots": [840, 960, 1200, 1400, 1800, 2400, 4800] }
+      }
+    },
+    "diagnosis": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [1, 3, 5, 6, 8, 10, 16] },
+        "medium": { "family": "quantiles", "knots": [3, 6, 9, 11, 13, 16, 22] },
+        "long": { "family": "quantiles", "knots": [5, 10, 13, 16, 18, 21, 25] }
+      }
+    },
+    "edDiagnosis": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [1, 1, 1, 2, 2, 3, 5] },
+        "medium": { "family": "quantiles", "knots": [1, 1, 2, 2, 3, 3, 6] },
+        "long": { "family": "quantiles", "knots": [1, 1, 2, 3, 3, 4, 7] }
+      }
+    },
+    "procedure": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0, 0, 0, 0, 1, 1, 3] },
+        "medium": { "family": "quantiles", "knots": [0, 0, 0, 1, 1, 2, 5] },
+        "long": { "family": "quantiles", "knots": [0, 0, 1, 2, 3, 4, 10] }
+      }
+    },
+    "edProcedure": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0, 0, 1, 1, 2, 3, 6] },
+        "medium": { "family": "quantiles", "knots": [0, 1, 1, 2, 2, 3, 7] },
+        "long": { "family": "quantiles", "knots": [0, 1, 1, 2, 3, 4, 8] }
+      }
+    },
+    "procedureEvent": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [1.3, 2, 2.8, 3.5, 4.3, 5, 6] },
+        "medium": { "family": "quantiles", "knots": [6, 7.3, 8.5, 9.8, 12, 15, 19] },
+        "long": { "family": "quantiles", "knots": [19, 21, 26, 31, 39, 51, 100] }
+      }
+    },
+    "medication": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [5.7, 7.8, 9.9, 12, 14, 16, 19] },
+        "medium": { "family": "quantiles", "knots": [19, 23, 26, 30, 37, 44, 54] },
+        "long": { "family": "quantiles", "knots": [54, 61, 75, 89, 110, 150, 290] }
+      }
+    },
+    "edMedication": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0, 0, 1, 1, 2, 2, 5] },
+        "medium": { "family": "quantiles", "knots": [0, 0, 1, 1, 2, 2, 5] },
+        "long": { "family": "quantiles", "knots": [0, 0, 1, 1, 2, 3, 6] }
+      }
+    },
+    "edMedicationStatement": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0, 1, 3, 5, 7, 9, 15] },
+        "medium": { "family": "quantiles", "knots": [0, 1, 3, 5, 7, 9, 15] },
+        "long": { "family": "quantiles", "knots": [0, 1, 3, 5, 7, 9, 15] }
+      }
+    },
+    "icuMedication": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [1.9, 7.6, 13, 19, 25, 30, 38] },
+        "medium": { "family": "quantiles", "knots": [38, 48, 57, 67, 86, 100, 130] },
+        "long": { "family": "quantiles", "knots": [130, 150, 190, 230, 290, 380, 760] }
+      }
+    },
+    "microbiology": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0, 0, 0, 0, 0, 0, 1] },
+        "medium": { "family": "quantiles", "knots": [0, 0, 0, 0, 0, 0, 2] },
+        "long": { "family": "quantiles", "knots": [0, 0, 0, 0, 0, 1, 4] }
+      }
+    },
+    "output": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [2.2, 8.8, 15, 22, 29, 35, 44] },
+        "medium": { "family": "quantiles", "knots": [44, 55, 66, 77, 99, 120, 150] },
+        "long": { "family": "quantiles", "knots": [150, 180, 220, 260, 330, 440, 880] }
+      }
+    },
+    "datetimeEvent": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [0.13, 0.52, 0.91, 1.3, 1.7, 2.1, 2.6] },
+        "medium": { "family": "quantiles", "knots": [2.6, 3.3, 3.9, 4.6, 5.9, 7.2, 9.1] },
+        "long": { "family": "quantiles", "knots": [9.1, 10, 13, 16, 20, 26, 52] }
+      }
+    },
+    "edTriage": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "const", "value": 1 },
+        "medium": { "family": "const", "value": 1 },
+        "long": { "family": "const", "value": 1 }
+      }
+    },
+    "edVitalSigns": {
+      "density": 1,
+      "counts": {
+        "short": { "family": "quantiles", "knots": [2, 3, 4, 4, 5, 6, 9] },
+        "medium": { "family": "quantiles", "knots": [2, 3, 4, 4, 5, 6, 9] },
+        "long": { "family": "quantiles", "knots": [2, 3, 4, 4, 5, 6, 9] }
+      }
+    }
+  },
+  "chains": {
+    "requestToDispense": {
+      "share": 0.81,
+      "children": { "family": "quantiles", "knots": [1, 1, 1, 2, 2, 3, 8] }
+    },
+    "requestToAdministration": {
+      "share": 0.39,
+      "children": { "family": "quantiles", "knots": [1, 3, 5, 7, 10, 14, 45] }
+    },
+    "testToOrganism": {
+      "share": 0.25,
+      "children": { "family": "quantiles", "knots": [1, 1, 1, 1, 1, 2, 3] }
+    },
+    "organismToSusceptibility": {
+      "share": 0.35,
+      "children": { "family": "quantiles", "knots": [1, 6, 8, 10, 12, 14, 16] }
+    }
+  },
+  "items": {
+    "lab": {
+      "718-7": {
+        "display": "Hemoglobin [Mass/volume] in Blood",
+        "unit": "g/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [6.5, 8.5, 10, 11, 11.5, 12.5, 13.5, 15, 17.5] },
+        "referenceLow": 12,
+        "referenceHigh": 17.5
+      },
+      "4544-3": {
+        "display": "Hematocrit [Volume Fraction] of Blood by Automated count",
+        "unit": "%",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [20, 26, 30, 33, 35, 38, 41, 44, 52] },
+        "referenceLow": 36,
+        "referenceHigh": 50
+      },
+      "789-8": {
+        "display": "Erythrocytes [#/volume] in Blood by Automated count",
+        "unit": "10*6/uL",
+        "decimals": 2,
+        "values": { "family": "quantiles", "knots": [2.2, 2.9, 3.2, 3.5, 3.8, 4.1, 4.4, 4.8, 6] },
+        "referenceLow": 4.2,
+        "referenceHigh": 5.9
+      },
+      "6690-2": {
+        "display": "Leukocytes [#/volume] in Blood by Automated count",
+        "unit": "10*3/uL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [1.5, 5, 6.5, 8, 9, 10.5, 12.5, 16, 35] },
+        "referenceLow": 4.5,
+        "referenceHigh": 11
+      },
+      "777-3": {
+        "display": "Platelets [#/volume] in Blood by Automated count",
+        "unit": "10*3/uL",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [20, 120, 160, 180, 220, 260, 300, 360, 700] },
+        "referenceLow": 150,
+        "referenceHigh": 400
+      },
+      "787-2": {
+        "display": "MCV [Entitic mean volume] in Red Blood Cells by Automated count",
+        "unit": "fL",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [70, 84, 88, 90, 92, 94, 96, 100, 116] },
+        "referenceLow": 80,
+        "referenceHigh": 100
+      },
+      "785-6": {
+        "display": "MCH [Entitic mass] by Automated count",
+        "unit": "pg",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [22, 27.5, 29, 30, 31, 31.5, 32.5, 34, 38] },
+        "referenceLow": 27,
+        "referenceHigh": 33
+      },
+      "786-4": {
+        "display": "MCHC [Entitic Mass/volume] in Red Blood Cells by Automated count",
+        "unit": "g/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [29, 31.6, 32.4, 33, 33.4, 34, 34.4, 35, 37] },
+        "referenceLow": 32,
+        "referenceHigh": 36
+      },
+      "788-0": {
+        "display": "Erythrocyte [DistWidth] in Blood by Automated count",
+        "unit": "%",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [11.6, 12.8, 13.4, 14, 14.6, 15.4, 16.2, 17.8, 25] },
+        "referenceLow": 11.5,
+        "referenceHigh": 14.5
+      },
+      "2951-2": {
+        "display": "Sodium [Moles/volume] in Serum or Plasma",
+        "unit": "mmol/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [122, 131, 134, 136, 138, 139, 141, 143, 152] },
+        "referenceLow": 135,
+        "referenceHigh": 145
+      },
+      "2823-3": {
+        "display": "Potassium [Moles/volume] in Serum or Plasma",
+        "unit": "mmol/L",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [2.8, 3.4, 3.7, 3.9, 4.1, 4.3, 4.6, 5, 6.4] },
+        "referenceLow": 3.5,
+        "referenceHigh": 5.1
+      },
+      "2075-0": {
+        "display": "Chloride [Moles/volume] in Serum or Plasma",
+        "unit": "mmol/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [88, 96, 99, 101, 103, 104, 106, 108, 120] },
+        "referenceLow": 98,
+        "referenceHigh": 107
+      },
+      "2028-9": {
+        "display": "Carbon dioxide, total [Moles/volume] in Serum or Plasma",
+        "unit": "mmol/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [10, 19, 21, 23, 24, 25, 27, 29, 40] },
+        "referenceLow": 22,
+        "referenceHigh": 29
+      },
+      "3094-0": {
+        "display": "Urea nitrogen [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [4, 10, 13, 16, 20, 25, 32, 45, 140] },
+        "referenceLow": 7,
+        "referenceHigh": 20
+      },
+      "2160-0": {
+        "display": "Creatinine [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 2,
+        "values": { "family": "quantiles", "knots": [0.35, 0.6, 0.7, 0.85, 1, 1.2, 1.55, 2.4, 8] },
+        "referenceLow": 0.6,
+        "referenceHigh": 1.3
+      },
+      "2345-7": {
+        "display": "Glucose [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [56, 88, 100, 110, 122, 134, 152, 186, 420] },
+        "referenceLow": 70,
+        "referenceHigh": 99
+      },
+      "17861-6": {
+        "display": "Calcium [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [6.5, 7.8, 8.2, 8.5, 8.7, 8.9, 9.2, 9.5, 11.5] },
+        "referenceLow": 8.6,
+        "referenceHigh": 10.3
+      },
+      "19123-9": {
+        "display": "Magnesium [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [1.1, 1.6, 1.8, 1.9, 2, 2.1, 2.2, 2.4, 3.5] },
+        "referenceLow": 1.7,
+        "referenceHigh": 2.2
+      },
+      "2777-1": {
+        "display": "Phosphate [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [1, 2.4, 2.8, 3.2, 3.4, 3.8, 4.2, 4.8, 9] },
+        "referenceLow": 2.5,
+        "referenceHigh": 4.5
+      },
+      "5902-2": {
+        "display": "Prothrombin time (PT)",
+        "unit": "s",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [10, 11.8, 12.6, 13.4, 14.2, 15, 16.6, 19.6, 45] },
+        "referenceLow": 11,
+        "referenceHigh": 13.5
+      },
+      "6301-6": {
+        "display": "INR in Platelet poor plasma by Coagulation assay",
+        "unit": "{INR}",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5, 1.9, 5] },
+        "referenceLow": 0.9,
+        "referenceHigh": 1.1
+      },
+      "14979-9": {
+        "display": "aPTT in Platelet poor plasma by Coagulation assay",
+        "unit": "s",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [22, 26, 28, 30, 32, 35, 40, 55, 150] },
+        "referenceLow": 25,
+        "referenceHigh": 35
+      },
+      "1742-6": {
+        "display": "Alanine aminotransferase [Enzymatic activity/volume] in Serum or Plasma",
+        "unit": "U/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [6, 12, 18, 22, 28, 38, 52, 90, 1200] },
+        "referenceLow": 7,
+        "referenceHigh": 40
+      },
+      "1920-8": {
+        "display": "Aspartate aminotransferase [Enzymatic activity/volume] in Serum or Plasma",
+        "unit": "U/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [8, 16, 22, 26, 34, 44, 60, 106, 1500] },
+        "referenceLow": 10,
+        "referenceHigh": 40
+      },
+      "6768-6": {
+        "display": "Alkaline phosphatase [Enzymatic activity/volume] in Serum or Plasma",
+        "unit": "U/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [30, 60, 70, 80, 90, 100, 120, 160, 700] },
+        "referenceLow": 44,
+        "referenceHigh": 147
+      },
+      "1975-2": {
+        "display": "Bilirubin.total [Mass/volume] in Serum or Plasma",
+        "unit": "mg/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [0.1, 0.3, 0.4, 0.5, 0.7, 0.9, 1.3, 2.4, 20] },
+        "referenceLow": 0.1,
+        "referenceHigh": 1.2
+      },
+      "1751-7": {
+        "display": "Albumin [Mass/volume] in Serum or Plasma",
+        "unit": "g/dL",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [1.5, 2.4, 2.7, 3, 3.3, 3.6, 3.9, 4.2, 5] },
+        "referenceLow": 3.5,
+        "referenceHigh": 5
+      },
+      "2744-1": {
+        "display": "pH of Arterial blood",
+        "unit": "[pH]",
+        "decimals": 2,
+        "values": { "family": "quantiles", "knots": [6.95, 7.25, 7.31, 7.35, 7.38, 7.41, 7.44, 7.48, 7.62] },
+        "referenceLow": 7.35,
+        "referenceHigh": 7.45
+      },
+      "2019-8": {
+        "display": "Carbon dioxide [Partial pressure] in Arterial blood",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [20, 32, 36, 39, 41, 44, 48, 55, 95] },
+        "referenceLow": 35,
+        "referenceHigh": 45
+      },
+      "2703-7": {
+        "display": "Oxygen [Partial pressure] in Arterial blood",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [40, 66, 78, 90, 102, 118, 140, 180, 450] },
+        "referenceLow": 80,
+        "referenceHigh": 100
+      },
+      "1960-4": {
+        "display": "Bicarbonate [Moles/volume] in Arterial blood",
+        "unit": "mmol/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [10, 19, 21, 23, 24, 25, 27, 29, 40] },
+        "referenceLow": 22,
+        "referenceHigh": 26
+      },
+      "1925-7": {
+        "display": "Base excess in Arterial blood by calculation",
+        "unit": "mmol/L",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [-18, -6, -4, -2, -1, 0, 2, 4, 14] },
+        "referenceLow": -2,
+        "referenceHigh": 2
+      },
+      "2524-7": {
+        "display": "Lactate [Moles/volume] in Serum or Plasma",
+        "unit": "mmol/L",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [0.5, 0.9, 1.1, 1.4, 1.7, 2.1, 2.7, 3.8, 12] },
+        "referenceLow": 0.5,
+        "referenceHigh": 2.2
+      }
+    },
+    "chart": {
+      "8867-4": {
+        "display": "Heart rate",
+        "unit": "/min",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [46, 64, 72, 80, 86, 94, 102, 114, 150] },
+        "referenceLow": 60,
+        "referenceHigh": 100
+      },
+      "9279-1": {
+        "display": "Respiratory rate",
+        "unit": "/min",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [8, 13, 15, 17, 18, 20, 22, 25, 38] },
+        "referenceLow": 12,
+        "referenceHigh": 20
+      },
+      "59408-5": {
+        "display": "Oxygen saturation in Arterial blood by Pulse oximetry",
+        "unit": "%",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [82, 91, 93, 95, 96, 97, 98, 99, 100] },
+        "referenceLow": 95,
+        "referenceHigh": 100
+      },
+      "8310-5": {
+        "display": "Body temperature",
+        "unit": "Cel",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [35.2, 36.2, 36.5, 36.7, 36.9, 37.1, 37.4, 37.9, 40] },
+        "referenceLow": 36.1,
+        "referenceHigh": 37.2
+      },
+      "8480-6": {
+        "display": "Systolic blood pressure",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [76, 100, 108, 116, 124, 132, 140, 154, 200] },
+        "referenceLow": 90,
+        "referenceHigh": 120
+      },
+      "8462-4": {
+        "display": "Diastolic blood pressure",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [36, 50, 56, 62, 66, 72, 78, 86, 116] },
+        "referenceLow": 60,
+        "referenceHigh": 80
+      },
+      "8478-0": {
+        "display": "Mean blood pressure",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [46, 66, 72, 78, 84, 90, 98, 106, 140] },
+        "referenceLow": 70,
+        "referenceHigh": 105
+      },
+      "9269-2": {
+        "display": "Glasgow coma score total",
+        "unit": "{score}",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [3, 7, 10, 13, 14, 15, 15, 15, 15] }
+      },
+      "3150-0": {
+        "display": "Inhaled oxygen concentration",
+        "unit": "%",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [21, 21, 28, 30, 35, 40, 50, 60, 100] }
+      },
+      "3151-8": {
+        "display": "Inhaled oxygen flow rate",
+        "unit": "L/min",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [0, 0, 1, 2, 2, 3, 4, 6, 15] }
+      },
+      "72514-3": {
+        "display": "Pain severity - 0-10 verbal numeric rating [Score] - Reported",
+        "unit": "{score}",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [0, 0, 0, 0, 2, 3, 5, 7, 10] }
+      }
+    },
+    "drug": {
+      "161": { "display": "acetaminophen", "weight": 8, "dosing": { "dose": 1000, "unit": "mg", "route": "26643006", "method": "421521009", "frequency": "Q6H" } },
+      "5224": { "display": "heparin", "weight": 5, "dosing": { "dose": 5000, "unit": "[iU]", "route": "34206005", "method": "422145002", "frequency": "Q8H" } },
+      "67108": { "display": "enoxaparin", "weight": 4, "dosing": { "dose": 40, "unit": "mg", "route": "34206005", "method": "422145002", "frequency": "QD" } },
+      "11124": { "display": "vancomycin", "weight": 3, "dosing": { "dose": 1000, "unit": "mg", "route": "47625008", "method": "418283001", "frequency": "BID", "infusionMinutes": 60, "rate": 1000, "rateUnit": "mg/h" } },
+      "2193": { "display": "ceftriaxone", "weight": 3, "dosing": { "dose": 1, "unit": "g", "route": "47625008", "method": "418283001", "frequency": "QD", "infusionMinutes": 30, "rate": 2, "rateUnit": "g/h" } },
+      "8339": { "display": "piperacillin", "weight": 0 },
+      "37617": { "display": "tazobactam", "weight": 0 },
+      "4603": { "display": "furosemide", "weight": 4, "dosing": { "dose": 40, "unit": "mg", "route": "47625008", "method": "422145002", "frequency": "BID" } },
+      "6918": { "display": "metoprolol", "weight": 4, "dosing": { "dose": 25, "unit": "mg", "route": "26643006", "method": "421521009", "frequency": "BID" } },
+      "40790": { "display": "pantoprazole", "weight": 5, "dosing": { "dose": 40, "unit": "mg", "route": "47625008", "method": "422145002", "frequency": "QD" } },
+      "26225": { "display": "ondansetron", "weight": 5, "dosing": { "dose": 4, "unit": "mg", "route": "47625008", "method": "422145002", "frequency": "Q8H" } },
+      "7052": { "display": "morphine", "weight": 3, "dosing": { "dose": 2, "unit": "mg", "route": "47625008", "method": "422145002", "frequency": "Q4H", "rate": 2, "rateUnit": "mg/h" } },
+      "8591": { "display": "potassium chloride", "weight": 4, "dosing": { "dose": 20, "unit": "meq", "route": "26643006", "method": "421521009", "frequency": "BID" } },
+      "9863": { "display": "sodium chloride", "weight": 8, "dosing": { "dose": 1000, "unit": "mL", "route": "47625008", "method": "418283001", "frequency": "QD", "rate": 100, "rateUnit": "mL/h" } },
+      "4850": { "display": "glucose", "weight": 1, "dosing": { "dose": 25, "unit": "g", "route": "47625008", "method": "422145002", "frequency": "QD" } },
+      "7512": { "display": "norepinephrine", "weight": 1, "dosing": { "dose": 4, "unit": "mg", "route": "47625008", "method": "418283001", "frequency": "QD", "rate": 5, "rateUnit": "ug/min" } }
+    },
+    "compound": {
+      "piperacillin-tazobactam": { "display": "piperacillin / tazobactam", "ingredients": ["8339", "37617"], "weight": 3, "code": "74169", "dosing": { "dose": 4.5, "unit": "g", "route": "47625008", "method": "418283001", "frequency": "Q6H", "rate": 9, "rateUnit": "g/h" } },
+      "dextrose-saline-potassium": { "display": "glucose / sodium chloride / potassium chloride", "ingredients": ["4850", "9863", "8591"], "weight": 2, "code": "216554", "dosing": { "dose": 1000, "unit": "mL", "route": "47625008", "method": "418283001", "frequency": "QD", "rate": 100, "rateUnit": "mL/h" } }
+    },
+    "diagnosis": {
+      "I10": { "display": "Essential (primary) hypertension", "weight": 10 },
+      "E78.5": { "display": "Hyperlipidemia, unspecified", "weight": 8 },
+      "E11.9": { "display": "Type 2 diabetes mellitus without complications", "weight": 6 },
+      "K21.9": { "display": "Gastro-esophageal reflux disease without esophagitis", "weight": 5 },
+      "Z87.891": { "display": "Personal history of nicotine dependence", "weight": 5 },
+      "N17.9": { "display": "Acute kidney failure, unspecified", "weight": 4 },
+      "I25.10": { "display": "Atherosclerotic heart disease of native coronary artery without angina pectoris", "weight": 4 },
+      "F32.9": { "display": "Major depressive disorder, single episode, unspecified", "weight": 4 },
+      "D64.9": { "display": "Anemia, unspecified", "weight": 4 },
+      "I48.91": { "display": "Unspecified atrial fibrillation", "weight": 4 },
+      "E03.9": { "display": "Hypothyroidism, unspecified", "weight": 3 },
+      "E66.9": { "display": "Obesity, unspecified", "weight": 3 },
+      "I50.9": { "display": "Heart failure, unspecified", "weight": 3 },
+      "N18.9": { "display": "Chronic kidney disease, unspecified", "weight": 3 },
+      "E87.1": { "display": "Hypo-osmolality and hyponatremia", "weight": 3 },
+      "N39.0": { "display": "Urinary tract infection, site not specified", "weight": 3 },
+      "J18.9": { "display": "Pneumonia, unspecified organism", "weight": 2 },
+      "A41.9": { "display": "Sepsis, unspecified organism", "weight": 2 },
+      "J44.1": { "display": "Chronic obstructive pulmonary disease with (acute) exacerbation", "weight": 2 },
+      "R07.9": { "display": "Chest pain, unspecified", "weight": 2 },
+      "J96.01": { "display": "Acute respiratory failure with hypoxia", "weight": 1.5 },
+      "R10.9": { "display": "Unspecified abdominal pain", "weight": 1.5 },
+      "I21.4": { "display": "Non-ST elevation (NSTEMI) myocardial infarction", "weight": 1 },
+      "K92.2": { "display": "Gastrointestinal hemorrhage, unspecified", "weight": 1 },
+      "R65.21": { "display": "Severe sepsis with septic shock", "weight": 0.5 }
+    },
+    "procedure": {
+      "30233N1": { "display": "Transfusion of Nonautologous Red Blood Cells into Peripheral Vein, Percutaneous Approach", "weight": 4 },
+      "02HV33Z": { "display": "Insertion of Infusion Device into Superior Vena Cava, Percutaneous Approach", "weight": 3 },
+      "0BH17EZ": { "display": "Insertion of Endotracheal Airway into Trachea, Via Natural or Artificial Opening", "weight": 2 },
+      "0DJ08ZZ": { "display": "Inspection of Upper Intestinal Tract, Via Natural or Artificial Opening Endoscopic", "weight": 2 },
+      "B246ZZZ": { "display": "Ultrasonography of Right and Left Heart", "weight": 2 },
+      "5A1935Z": { "display": "Respiratory Ventilation, Less than 24 Consecutive Hours", "weight": 1.5 },
+      "5A1945Z": { "display": "Respiratory Ventilation, 24-96 Consecutive Hours", "weight": 1.5 },
+      "5A1D70Z": { "display": "Performance of Urinary Filtration, Intermittent, Less than 6 Hours Per Day", "weight": 1.5 },
+      "027034Z": { "display": "Dilation of Coronary Artery, One Artery with Drug-eluting Intraluminal Device, Percutaneous Approach", "weight": 1.5 },
+      "5A1955Z": { "display": "Respiratory Ventilation, Greater than 96 Consecutive Hours", "weight": 1 },
+      "0FT44ZZ": { "display": "Resection of Gallbladder, Percutaneous Endoscopic Approach", "weight": 1 },
+      "0DTJ4ZZ": { "display": "Resection of Appendix, Percutaneous Endoscopic Approach", "weight": 1 }
+    },
+    "edProcedure": {
+      "268400002": { "display": "12 lead ECG", "weight": 5 },
+      "28520004": { "display": "Venipuncture for blood test", "weight": 5 },
+      "399208008": { "display": "Plain X-ray of chest", "weight": 4 },
+      "392230005": { "display": "Catheterization of vein", "weight": 4 },
+      "408754009": { "display": "CT of entire head", "weight": 2 },
+      "16310003": { "display": "Ultrasonography", "weight": 1.5 },
+      "57485005": { "display": "Oxygen therapy", "weight": 1.5 },
+      "410021007": { "display": "Urethral catheterization", "weight": 0.8 },
+      "79321009": { "display": "Application of splint", "weight": 0.7 }
+    },
+    "icuProcedure": {
+      "1258985005": { "display": "Invasive mechanical ventilation", "weight": 3, "category": "277132007", "categoryDisplay": "Therapeutic procedure" },
+      "233527006": { "display": "Central venous cannula insertion", "weight": 3, "category": "387713003", "categoryDisplay": "Surgical procedure", "bodySite": "12123001", "bodySiteDisplay": "Internal jugular vein structure" },
+      "392247006": { "display": "Insertion of catheter into artery", "weight": 3, "category": "387713003", "categoryDisplay": "Surgical procedure", "bodySite": "45631007", "bodySiteDisplay": "Structure of radial artery" },
+      "225088003": { "display": "Insertion of indwelling urethral catheter", "weight": 3, "category": "387713003", "categoryDisplay": "Surgical procedure", "bodySite": "13648007", "bodySiteDisplay": "Urethral structure" },
+      "87750000": { "display": "Insertion of nasogastric tube", "weight": 2, "category": "387713003", "categoryDisplay": "Surgical procedure", "bodySite": "45206002", "bodySiteDisplay": "Nasal structure" },
+      "116859006": { "display": "Transfusion of blood product", "weight": 2, "category": "277132007", "categoryDisplay": "Therapeutic procedure" },
+      "428311008": { "display": "Non-invasive ventilation", "weight": 1.5, "category": "277132007", "categoryDisplay": "Therapeutic procedure" },
+      "112798008": { "display": "Insertion of endotracheal tube", "weight": 1.5, "category": "387713003", "categoryDisplay": "Surgical procedure", "bodySite": "44567001", "bodySiteDisplay": "Tracheal structure" },
+      "40701008": { "display": "Echocardiography", "weight": 1.5, "category": "103693007", "categoryDisplay": "Diagnostic procedure", "bodySite": "80891009", "bodySiteDisplay": "Heart structure" },
+      "714749008": { "display": "Continuous renal replacement therapy", "weight": 1, "category": "277132007", "categoryDisplay": "Therapeutic procedure" },
+      "302497006": { "display": "Hemodialysis", "weight": 0.8, "category": "277132007", "categoryDisplay": "Therapeutic procedure" },
+      "10847001": { "display": "Bronchoscopy", "weight": 0.5, "category": "103693007", "categoryDisplay": "Diagnostic procedure", "bodySite": "955009", "bodySiteDisplay": "Bronchial structure" }
+    },
+    "homeMedication": {
+      "83367": { "display": "atorvastatin", "weight": 7 },
+      "1191": { "display": "aspirin", "weight": 7 },
+      "29046": { "display": "lisinopril", "weight": 6 },
+      "6809": { "display": "metformin", "weight": 5 },
+      "17767": { "display": "amlodipine", "weight": 5 },
+      "7646": { "display": "omeprazole", "weight": 5 },
+      "6918": { "display": "metoprolol", "weight": 5 },
+      "10582": { "display": "levothyroxine", "weight": 4 },
+      "5487": { "display": "hydrochlorothiazide", "weight": 3 },
+      "25480": { "display": "gabapentin", "weight": 3 },
+      "36437": { "display": "sertraline", "weight": 3 },
+      "4603": { "display": "furosemide", "weight": 3 },
+      "435": { "display": "albuterol", "weight": 3 },
+      "274783": { "display": "insulin glargine", "weight": 2 },
+      "1364430": { "display": "apixaban", "weight": 2 },
+      "77492": { "display": "tamsulosin", "weight": 2 },
+      "32968": { "display": "clopidogrel", "weight": 2 },
+      "36567": { "display": "simvastatin", "weight": 2 },
+      "8640": { "display": "prednisone", "weight": 1.5 },
+      "11289": { "display": "warfarin", "weight": 1 }
+    },
+    "microTest": {
+      "600-7": { "display": "Bacteria identified in Blood by Culture", "weight": 5, "specimenType": "BLD", "specimenDisplay": "Whole blood", "positivity": 0.08 },
+      "630-4": { "display": "Bacteria identified in Urine by Culture", "weight": 4, "specimenType": "UR", "specimenDisplay": "Urine", "positivity": 0.3 },
+      "624-7": { "display": "Bacteria identified in Sputum by Respiratory culture", "weight": 1.5, "specimenType": "SPT", "specimenDisplay": "Sputum", "positivity": 0.4 },
+      "6462-6": { "display": "Bacteria identified in Wound by Culture", "weight": 0.8, "specimenType": "WND", "specimenDisplay": "Wound", "positivity": 0.55 },
+      "625-4": { "display": "Bacteria identified in Stool by Culture", "weight": 0.5, "specimenType": "STL", "specimenDisplay": "Stool = Fecal", "positivity": 0.03 },
+      "606-4": { "display": "Bacteria identified in Cerebrospinal Fluid by Culture", "weight": 0.3, "specimenType": "CSF", "specimenDisplay": "Cerebral spinal fluid", "positivity": 0.04 }
+    },
+    "organism": {
+      "112283007": { "display": "Escherichia coli", "weight": 10 },
+      "3092008": { "display": "Staphylococcus aureus", "weight": 7 },
+      "116197008": { "display": "Staphylococcus, coagulase negative", "weight": 6 },
+      "56415008": { "display": "Klebsiella pneumoniae", "weight": 5 },
+      "78065002": { "display": "Enterococcus faecalis", "weight": 4 },
+      "52499004": { "display": "Pseudomonas aeruginosa", "weight": 4 },
+      "73457008": { "display": "Proteus mirabilis", "weight": 2.5 },
+      "53326005": { "display": "Candida albicans", "weight": 2.5 },
+      "90272000": { "display": "Enterococcus faecium", "weight": 2 },
+      "14385002": { "display": "Enterobacter cloacae", "weight": 2 },
+      "9861002": { "display": "Streptococcus pneumoniae", "weight": 1.5 },
+      "40886007": { "display": "Klebsiella oxytoca", "weight": 1 },
+      "80166006": { "display": "Streptococcus pyogenes", "weight": 0.5 }
+    },
+    "antibiotic": {
+      "18864-9": { "display": "Ampicillin [Susceptibility]", "weight": 3, "resistant": 0.45, "intermediate": 0.02 },
+      "18865-6": { "display": "Ampicillin+Sulbactam [Susceptibility]", "weight": 2, "resistant": 0.3, "intermediate": 0.08 },
+      "18878-9": { "display": "ceFAZolin [Susceptibility]", "weight": 3, "resistant": 0.2, "intermediate": 0.03 },
+      "18895-3": { "display": "cefTRIAXone [Susceptibility]", "weight": 3, "resistant": 0.12, "intermediate": 0.02 },
+      "18893-8": { "display": "cefTAZidime [Susceptibility]", "weight": 2, "resistant": 0.12, "intermediate": 0.03 },
+      "18879-7": { "display": "Cefepime [Susceptibility]", "weight": 2, "resistant": 0.08, "intermediate": 0.02 },
+      "18906-8": { "display": "Ciprofloxacin [Susceptibility]", "weight": 3, "resistant": 0.25, "intermediate": 0.03 },
+      "20629-2": { "display": "levoFLOXacin [Susceptibility]", "weight": 2, "resistant": 0.22, "intermediate": 0.03 },
+      "18928-2": { "display": "Gentamicin [Susceptibility]", "weight": 3, "resistant": 0.1, "intermediate": 0.02 },
+      "18996-9": { "display": "Tobramycin [Susceptibility]", "weight": 2, "resistant": 0.1, "intermediate": 0.03 },
+      "18943-1": { "display": "Meropenem [Susceptibility]", "weight": 2, "resistant": 0.04, "intermediate": 0.01 },
+      "18970-4": { "display": "Piperacillin+Tazobactam [Susceptibility]", "weight": 2, "resistant": 0.08, "intermediate": 0.05 },
+      "18998-5": { "display": "Trimethoprim+Sulfamethoxazole [Susceptibility]", "weight": 3, "resistant": 0.25 },
+      "18955-5": { "display": "Nitrofurantoin [Susceptibility]", "weight": 2, "resistant": 0.1, "intermediate": 0.05 },
+      "18961-3": { "display": "Oxacillin [Susceptibility]", "weight": 1.5, "resistant": 0.4 },
+      "19000-9": { "display": "Vancomycin [Susceptibility]", "weight": 1.5, "resistant": 0.05, "intermediate": 0.01 },
+      "18908-4": { "display": "Clindamycin [Susceptibility]", "weight": 1, "resistant": 0.3, "intermediate": 0.01 }
+    },
+    "output": {
+      "9187-6": {
+        "display": "Urine output",
+        "unit": "mL",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [5, 30, 50, 75, 100, 130, 175, 250, 900] }
+      }
+    },
+    "datetimeEvent": {
+      "233527006": { "display": "Central venous cannula insertion", "weight": 3 },
+      "392247006": { "display": "Insertion of catheter into artery", "weight": 3 },
+      "410024004": { "display": "Insertion of catheter into urinary bladder", "weight": 2 },
+      "112798008": { "display": "Insertion of endotracheal tube", "weight": 1.5 },
+      "265764009": { "display": "Renal dialysis", "weight": 0.5 }
+    },
+    "edTriage": {
+      "75636-1": {
+        "display": "Emergency severity index [ESI]",
+        "unit": "{score}",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [1, 1.6, 2, 2.4, 2.6, 3, 3, 3, 3.2, 3.6, 5] }
+      },
+      "72514-3": {
+        "display": "Pain severity - 0-10 verbal numeric rating [Score] - Reported",
+        "unit": "{score}",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [0, 0, 0, 1, 3, 5, 6, 7, 8, 9, 10] }
+      }
+    },
+    "edVitalSigns": {
+      "8867-4": {
+        "display": "Heart rate",
+        "unit": "/min",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [50, 68, 76, 84, 90, 98, 106, 118, 150] },
+        "referenceLow": 60,
+        "referenceHigh": 100
+      },
+      "9279-1": {
+        "display": "Respiratory rate",
+        "unit": "/min",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [10, 15, 16, 17, 18, 18, 20, 22, 32] },
+        "referenceLow": 12,
+        "referenceHigh": 20
+      },
+      "59408-5": {
+        "display": "Oxygen saturation in Arterial blood by Pulse oximetry",
+        "unit": "%",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [85, 93, 95, 96, 97, 98, 99, 100, 100] },
+        "referenceLow": 95,
+        "referenceHigh": 100
+      },
+      "8310-5": {
+        "display": "Body temperature",
+        "unit": "Cel",
+        "decimals": 1,
+        "values": { "family": "quantiles", "knots": [35.5, 36.4, 36.6, 36.7, 36.8, 37, 37.2, 37.8, 40] },
+        "referenceLow": 36.1,
+        "referenceHigh": 37.2
+      },
+      "8480-6": {
+        "display": "Systolic blood pressure",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [86, 108, 118, 126, 134, 142, 152, 166, 210] },
+        "referenceLow": 90,
+        "referenceHigh": 120
+      },
+      "8462-4": {
+        "display": "Diastolic blood pressure",
+        "unit": "mm[Hg]",
+        "decimals": 0,
+        "values": { "family": "quantiles", "knots": [46, 62, 68, 74, 78, 82, 86, 94, 120] },
+        "referenceLow": 60,
+        "referenceHigh": 80
+      }
+    }
+  },
+  "panels": {
+    "blood-count": {
+      "items": ["718-7", "4544-3", "789-8", "6690-2", "777-3", "787-2", "785-6", "786-4", "788-0"],
+      "weight": 4,
+      "correlation": [
+        [1, 0.95, 0.9, 0, 0, 0, 0, 0, 0],
+        [0.95, 1, 0.9, 0, 0, 0, 0, 0, 0],
+        [0.9, 0.9, 1, 0, 0, 0, 0, 0, 0],
+        [0, 0, 0, 1, 0, 0, 0, 0, 0],
+        [0, 0, 0, 0, 1, 0, 0, 0, 0],
+        [0, 0, 0, 0, 0, 1, 0.8, 0, 0.2],
+        [0, 0, 0, 0, 0, 0.8, 1, 0.5, 0],
+        [0, 0, 0, 0, 0, 0, 0.5, 1, 0],
+        [0, 0, 0, 0, 0, 0.2, 0, 0, 1]
+      ]
+    },
+    "basic-metabolic": {
+      "items": ["2951-2", "2823-3", "2075-0", "2028-9", "3094-0", "2160-0", "2345-7", "17861-6"],
+      "weight": 4,
+      "correlation": [
+        [1, -0.1, 0.6, 0, 0, 0, -0.2, 0],
+        [-0.1, 1, 0, 0, 0.2, 0.3, 0.1, 0],
+        [0.6, 0, 1, -0.4, 0, 0, 0, 0],
+        [0, 0, -0.4, 1, 0, 0, 0, 0],
+        [0, 0.2, 0, 0, 1, 0.7, 0, 0],
+        [0, 0.3, 0, 0, 0.7, 1, 0.1, 0],
+        [-0.2, 0.1, 0, 0, 0, 0.1, 1, 0],
+        [0, 0, 0, 0, 0, 0, 0, 1]
+      ]
+    },
+    "magnesium-phosphate": {
+      "items": ["19123-9", "2777-1"],
+      "weight": 2,
+      "correlation": [
+        [1, 0.2],
+        [0.2, 1]
+      ]
+    },
+    "coagulation": {
+      "items": ["5902-2", "6301-6", "14979-9"],
+      "weight": 1.5,
+      "correlation": [
+        [1, 0.97, 0.4],
+        [0.97, 1, 0.4],
+        [0.4, 0.4, 1]
+      ]
+    },
+    "blood-gas": {
+      "items": ["2744-1", "2019-8", "2703-7", "1960-4", "1925-7"],
+      "weight": 1.5,
+      "correlation": [
+        [1, -0.6, 0, 0.4, 0.6],
+        [-0.6, 1, -0.2, 0.3, 0],
+        [0, -0.2, 1, 0, 0],
+        [0.4, 0.3, 0, 1, 0.9],
+        [0.6, 0, 0, 0.9, 1]
+      ]
+    },
+    "hepatic-function": {
+      "items": ["1742-6", "1920-8", "6768-6", "1975-2", "1751-7"],
+      "weight": 1.2,
+      "correlation": [
+        [1, 0.85, 0, 0, 0],
+        [0.85, 1, 0, 0, 0],
+        [0, 0, 1, 0.4, 0],
+        [0, 0, 0.4, 1, -0.2],
+        [0, 0, 0, -0.2, 1]
+      ]
+    },
+    "lactate": { "items": ["2524-7"], "weight": 1 }
+  },
+  "baselines": {
+    "718-7": { "betweenPatientShare": 0.6, "lag1": 0.8 },
+    "4544-3": { "betweenPatientShare": 0.6, "lag1": 0.8 },
+    "789-8": { "betweenPatientShare": 0.6, "lag1": 0.8 },
+    "6690-2": { "betweenPatientShare": 0.3, "lag1": 0.6 },
+    "777-3": { "betweenPatientShare": 0.6, "lag1": 0.85 },
+    "787-2": { "betweenPatientShare": 0.85, "lag1": 0.95 },
+    "785-6": { "betweenPatientShare": 0.85, "lag1": 0.95 },
+    "786-4": { "betweenPatientShare": 0.6, "lag1": 0.8 },
+    "788-0": { "betweenPatientShare": 0.7, "lag1": 0.9 },
+    "2951-2": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "2823-3": { "betweenPatientShare": 0.25, "lag1": 0.4 },
+    "2075-0": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "2028-9": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "3094-0": { "betweenPatientShare": 0.6, "lag1": 0.8 },
+    "2160-0": { "betweenPatientShare": 0.7, "lag1": 0.85 },
+    "2345-7": { "betweenPatientShare": 0.3, "lag1": 0.4 },
+    "17861-6": { "betweenPatientShare": 0.5, "lag1": 0.7 },
+    "19123-9": { "betweenPatientShare": 0.3, "lag1": 0.5 },
+    "2777-1": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "5902-2": { "betweenPatientShare": 0.5, "lag1": 0.7 },
+    "6301-6": { "betweenPatientShare": 0.5, "lag1": 0.7 },
+    "14979-9": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "1742-6": { "betweenPatientShare": 0.5, "lag1": 0.8 },
+    "1920-8": { "betweenPatientShare": 0.5, "lag1": 0.8 },
+    "6768-6": { "betweenPatientShare": 0.7, "lag1": 0.9 },
+    "1975-2": { "betweenPatientShare": 0.6, "lag1": 0.85 },
+    "1751-7": { "betweenPatientShare": 0.7, "lag1": 0.9 },
+    "2744-1": { "betweenPatientShare": 0.2, "lag1": 0.5 },
+    "2019-8": { "betweenPatientShare": 0.3, "lag1": 0.6 },
+    "2703-7": { "betweenPatientShare": 0.2, "lag1": 0.4 },
+    "1960-4": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "1925-7": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "2524-7": { "betweenPatientShare": 0.2, "lag1": 0.5 },
+    "8867-4": { "betweenPatientShare": 0.4, "lag1": 0.7 },
+    "9279-1": { "betweenPatientShare": 0.3, "lag1": 0.5 },
+    "59408-5": { "betweenPatientShare": 0.3, "lag1": 0.5 },
+    "8310-5": { "betweenPatientShare": 0.25, "lag1": 0.6 },
+    "8480-6": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "8462-4": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "8478-0": { "betweenPatientShare": 0.4, "lag1": 0.6 },
+    "9269-2": { "betweenPatientShare": 0.6, "lag1": 0.9 },
+    "3150-0": { "betweenPatientShare": 0.5, "lag1": 0.9 },
+    "3151-8": { "betweenPatientShare": 0.5, "lag1": 0.85 },
+    "72514-3": { "betweenPatientShare": 0.3, "lag1": 0.5 },
+    "9187-6": { "betweenPatientShare": 0.3, "lag1": 0.4 }
+  },
+  "messiness": {
+    "scale": 1,
+    "faults": {
+      "UnitVariant": { "LabObservation": 0.0011, "IcuChartObservation": 0.0012 },
+      "MissingUnit": { "LabObservation": 0.058, "IcuChartObservation": 0.14 },
+      "SentinelValue": { "LabObservation": 0.001, "IcuChartObservation": 0.001 },
+      "ImplausibleValue": { "LabObservation": 0.001, "IcuChartObservation": 0.001 },
+      "FloatNoise": { "LabObservation": 0.001, "IcuChartObservation": 0.001 },
+      "ReducedDatePrecision": { "LabSpecimen": 0.001, "HospitalProcedure": 0.001, "EdProcedure": 0.001, "IcuProcedure": 0.001, "MedicationRequest": 0.001, "HospitalMedicationDispense": 0.001, "EdMedicationDispense": 0.001, "EdMedicationStatement": 0.001, "HospitalMedicationAdministration": 0.001, "IcuMedicationAdministration": 0.001, "LabObservation": 0.001 },
+      "TrailingWhitespace": { "HospitalCondition": 0.001, "EdCondition": 0.001, "HospitalProcedure": 0.001, "EdProcedure": 0.001, "IcuProcedure": 0.001, "EdMedicationStatement": 0.001, "LabObservation": 0.001 },
+      "PlaceholderText": { "EdMedicationStatement": 0.001, "LabObservation": 0.001 },
+      "FreeTextCode": { "HospitalCondition": 0.001, "EdCondition": 0.001, "HospitalProcedure": 0.001, "EdProcedure": 0.001, "IcuProcedure": 0.001, "EdMedicationStatement": 0.001 },
+      "CodeSystemFallback": { "HospitalCondition": 0.001, "EdCondition": 0.001, "HospitalProcedure": 0.001, "EdProcedure": 0.001, "IcuProcedure": 0.001, "EdMedicationStatement": 0.001, "LabObservation": 0.001 },
+      "DroppedOptionalLink": { "HospitalEncounter": 0.15 },
+      "ExactDuplicate": { "LabObservation": 0.0017, "IcuChartObservation": 0.0029 },
+      "DuplicateIdentifier": { "LabObservation": 0.00097, "IcuChartObservation": 0.00097 },
+      "CorrectedStatus": { "LabObservation": 0.001, "MicrobiologyTestObservation": 0.001, "MicrobiologyOrganismObservation": 0.001, "MicrobiologySusceptibilityObservation": 0.001, "IcuChartObservation": 0.001 },
+      "BoilerplateNarrative": { "LabObservation": 0.001, "MicrobiologyTestObservation": 0.001 }
+    }
+  },
+  "fidelity": {
+    "labs": "independent",
+    "charting": "independent"
+  },
+  "quirks": {
+    "enabled": true,
+    "lastLocationOverrun": true,
+    "edEndsBeforeAdmission": true,
+    "midnightProcedureTimes": true
+  },
+  "support": {
+    "basis": "authored, calibrated to rounded headline aggregates",
+    "note": "Authored. Only rounded headline aggregates of the reference corpus (one or two significant figures) are used, in five categories: per-kind volume and size calibration targets (about 9,300 resources and 8.3 MB of raw NDJSON per patient, 72% of resources charted ICU observations, 12% lab observations); the chain shares chains.requestToDispense.share, chains.requestToAdministration.share and chains.organismToSusceptibility.share; the measured fault rates of MissingUnit, DroppedOptionalLink, ExactDuplicate and DuplicateIdentifier (every other fault rate is an authored placeholder); the systematic-quirk presence shares; and element shapes (structure only, following FHIR R4 and US Core; every value and presence share within them is authored with the reference or rationale default-model.sources.md states, none measured). Everything else (every distribution, catalog, reference range, correlation, magnitude and per-bin count shape) is independently authored: either from the specific public reference or stated rationale default-model.sources.md cites for it, or, where that file marks it authored (illustrative), as a plausible value chosen by hand with no reference behind its exact number. Which codes a catalog holds is authored, but every code display is the defining terminology's own text. None is estimated from row-level data. default-model.sources.md, embedded beside this file, gives the source of every section.",
+    "patients": 0,
+    "observations": 0,
+    "verification": {
+      "quantiles": 0.05,
+      "counts": 0.1,
+      "shares": 0.01,
+      "weights": 0.05,
+      "distinctPickWeights": 0.06,
+      "correlation": 0.05,
+      "baselines": 0.1,
+      "faultRates": 0.0005,
+      "z": 3,
+      "unresolvedReferences": 0,
+      "unclassifiedRecords": 0,
+      "r4Errors": 0
+    }
+  }
+}

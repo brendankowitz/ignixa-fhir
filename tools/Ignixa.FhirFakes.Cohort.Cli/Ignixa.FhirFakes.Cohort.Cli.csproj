@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Ignixa.FhirFakes.Cohort.Cli</RootNamespace>
+    <AssemblyName>ignixa-cohort</AssemblyName>
+    <NoWarn>CA1303,CA1869,CA1861,CA2000,CA1031,CA1852,IDE0073,CA1307,CA1310</NoWarn>
+  </PropertyGroup>
+
+  <!-- NuGet Package & Tool Configuration -->
+  <PropertyGroup>
+    <IsPackable>true</IsPackable>
+    <PackageStability>alpha</PackageStability>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>ignixa-cohort</ToolCommandName>
+    <PackageId>Ignixa.FhirFakes.Cohort.Cli</PackageId>
+    <Description>CLI tool for generating deterministic synthetic FHIR R4 acute-care cohorts as NDJSON using Ignixa.FhirFakes.Cohort.</Description>
+    <PackageTags>$(PackageTags);fhir;cli;tool;test-data;fake-data;synthetic-data;cohort;ndjson</PackageTags>
+    <PackageOutputPath>./nupkg</PackageOutputPath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Ignixa.FhirFakes.Cohort.Cli.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.CommandLine" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Core\Ignixa.FhirFakes.Cohort\Ignixa.FhirFakes.Cohort.csproj" />
+    <ProjectReference Include="..\..\src\Core\Ignixa.Serialization\Ignixa.Serialization.csproj" />
+    <ProjectReference Include="..\..\src\Core\Ignixa.Specification\Ignixa.Specification.csproj" />
+    <ProjectReference Include="..\..\src\Core\Ignixa.Validation\Ignixa.Validation.csproj" />
+  </ItemGroup>
+
+</Project>

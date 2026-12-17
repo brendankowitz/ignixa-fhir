@@ -1,0 +1,3 @@
+# engineVersion=5
+{"resourceType":"Medication","id":"0193a000-0000-8000-8000-000000000a01","meta":{"profile":["http://example.org/fhir/StructureDefinition/medication"]},"identifier":[{"system":"http://example.org/fhir/identifier/medication","value":"0-000000000000000003"}],"code":{"coding":[{"system":"http://www.nlm.nih.gov/research/umls/rxnorm","code":"161"}]},"status":"active"}
+{"resourceType":"Medication","id":"0193a000-0000-8000-8000-000000000a02","meta":{"profile":["http://example.org/fhir/StructureDefinition/medication"]},"identifier":[{"system":"http://example.org/fhir/identifier/medication","value":"0-000000000000000004"}],"code":{"coding":[{"system":"http://example.org/fhir/CodeSystem/drug","code":"8591\""}]},"status":"active"}

@@ -160,6 +160,7 @@ Ignixa includes a suite of powerful CLI tools to accelerate development and test
 | Tool | Description |
 |------|-------------|
 | **[ignixa-fakes](tools/Ignixa.FhirFakes.Cli)** | Generate realistic synthetic patient data, clinical scenarios, and populations at scale. |
+| **[ignixa-cohort](tools/Ignixa.FhirFakes.Cohort.Cli)** *(alpha)* | Generate deterministic acute-care cohorts as sharded NDJSON, from 100 patients to a petabyte, ready for `$import` ([docs](https://brendankowitz.github.io/ignixa-fhir/docs/core-sdk/fhir-fakes-cohorts)). |
 | **[ignixa-sqlonfhir](tools/Ignixa.SqlOnFhir.Cli)** | Transform FHIR data into Parquet, CSV, or NDJSON using SQL-on-FHIR ViewDefinitions, including batch run/preview/validate workflows. |
 | **[ignixa-validator](tools/Ignixa.Validation.Cli)** | High-performance FHIR resource validation (JSON) against official profiles. |
 
@@ -186,6 +187,7 @@ The heart of Ignixa is a set of high-performance, reusable **dotnet libraries** 
 | Package | Feature |
 |---------|---------|
 | **[Ignixa.FhirFakes](src/Core/Ignixa.FhirFakes)** | **Schema-based test data generator** for creating realistic synthetic FHIR resources and clinical scenarios. |
+| **[Ignixa.FhirFakes.Cohort](src/Core/Ignixa.FhirFakes.Cohort)** *(alpha)* | **Deterministic cohort generator**: reproducible, realistically messy acute-care cohorts as NDJSON at any scale. |
 | **[Ignixa.FhirMappingLanguage](src/Core/Ignixa.FhirMappingLanguage)** | **FHIR Mapping Language (FML)** parser and StructureMap engine. |
 | **[Ignixa.FhirPath](src/Core/Ignixa.FhirPath)** | A **fast, compiled FHIRPath engine**. |
 | **[Ignixa.NarrativeGenerator](src/Core/Ignixa.NarrativeGenerator)** | **FHIR narrative generation** using Scriban templates with FHIRPath support. |

@@ -1,0 +1,13 @@
+{
+  "name": "septic-icu",
+  "description": "A septic ICU pattern for 15% of patients with an ICU stay: denser ICU charting, a sepsis diagnosis recorded at each ICU start and lactate rising to 2.5 times its value over the first hours. Authored illustration, not learned from data.",
+  "applies": { "fraction": 0.15, "when": { "encounter.hasIcu": true } },
+  "patch": { "volumes": { "chart": { "density": 1.4 } } },
+  "episodes": [
+    {
+      "at": "icu.start",
+      "condition": "A41.9",
+      "labs": [ { "item": "2524-7", "trajectory": "rise-then-plateau", "peakRatio": 2.5 } ]
+    }
+  ]
+}

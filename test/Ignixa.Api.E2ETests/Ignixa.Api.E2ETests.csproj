@@ -34,6 +34,7 @@
     <ProjectReference Include="../../src/Application/Ignixa.Application/Ignixa.Application.csproj" />
     <ProjectReference Include="../../src/Core/Ignixa.Abstractions/Ignixa.Abstractions.csproj" />
     <ProjectReference Include="../../src/Core/Ignixa.FhirFakes/Ignixa.FhirFakes.csproj" />
+    <ProjectReference Include="../../src/Core/Ignixa.FhirFakes.Cohort/Ignixa.FhirFakes.Cohort.csproj" />
     <ProjectReference Include="../../src/Core/Ignixa.Serialization/Ignixa.Serialization.csproj" />
     <ProjectReference Include="../../src/Core/Ignixa.Specification/Ignixa.Specification.csproj" />
     <ProjectReference Include="../../src/Core/Ignixa.TestScript/Ignixa.TestScript.csproj" />
