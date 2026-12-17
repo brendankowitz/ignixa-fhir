@@ -4,7 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Buffers;
+using System.Text;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -44,7 +46,7 @@ internal sealed class ProcedureEmitter
 
     private static ReadOnlySpan<byte> CodeKey => ",\"code\":"u8;
 
-    private static ReadOnlySpan<byte> SnomedConceptOpen => "{\"coding\":[{\"system\":\"http://snomed.info/sct\",\"code\":\""u8;
+    private static readonly byte[] SnomedConceptOpen = Encoding.UTF8.GetBytes($"{{\"coding\":[{{\"system\":\"{CodeSystems.SnomedCt}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> ConceptAfterCode => "\",\"display\":\""u8;
 

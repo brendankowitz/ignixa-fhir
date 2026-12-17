@@ -5,6 +5,7 @@
 
 using System.Buffers;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
@@ -143,8 +144,9 @@ internal static class ObservationTemplate
     public static byte[] BuildBeforeCode(string categoryCode, bool corrected = false)
     {
         var segment = new ArrayBufferWriter<byte>();
-        segment.Write(corrected ? "\"}],\"status\":\"corrected\""u8 : "\"}],\"status\":\"final\""u8);
-        segment.Write(",\"category\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/observation-category\",\"code\":\""u8);
+        segment.Write("\"}],\"status\":\""u8);
+        TemplateWriter.AppendEscaped(segment, corrected ? FaultValues.CorrectedStatus : "final");
+        segment.Write("\",\"category\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/observation-category\",\"code\":\""u8);
         TemplateWriter.AppendEscaped(segment, categoryCode);
         segment.Write("\",\"display\":\""u8);
         TemplateWriter.AppendEscaped(segment, CategoryDisplay(categoryCode));

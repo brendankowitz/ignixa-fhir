@@ -4,6 +4,7 @@ using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
 using Ignixa.Search.Models;
 using Ignixa.Specification.ValueSets.Normative;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.Benchmarks;
 

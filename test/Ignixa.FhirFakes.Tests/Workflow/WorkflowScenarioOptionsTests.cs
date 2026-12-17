@@ -5,18 +5,19 @@
 
 using Ignixa.FhirFakes.Workflow;
 using Shouldly;
+using Ignixa.FhirFakes.Generation;
 
 namespace Ignixa.FhirFakes.Tests.Workflow;
 
 public class WorkflowScenarioOptionsTests
 {
     [Fact]
-    public void GivenDefaultOptions_WhenCreated_ThenSeedIsNullAndClockIsSystem()
+    public void GivenDefaultOptions_WhenCreated_ThenSeedIsNullAndClockIsReference()
     {
         var options = new WorkflowScenarioOptions();
 
         options.Seed.ShouldBeNull();
-        options.Clock.ShouldBe(TimeProvider.System);
+        options.Clock.ShouldBe(FakeClock.Reference);
         options.Tag.ShouldBeNull();
     }
 

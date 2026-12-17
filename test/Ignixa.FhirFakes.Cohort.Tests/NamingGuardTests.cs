@@ -36,6 +36,7 @@ public class NamingGuardTests
     private static readonly string[] ScannedDirectories =
     [
         "src/Core/Ignixa.FhirFakes.Cohort",
+        "src/Core/Ignixa.FhirFakes/DataQuality",
         "tools/Ignixa.FhirFakes.Cohort.Cli",
         "test/Ignixa.FhirFakes.Cohort.Tests",
         "test/Ignixa.FhirFakes.Cohort.Cli.Tests",

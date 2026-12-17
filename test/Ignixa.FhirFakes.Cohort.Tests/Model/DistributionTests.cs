@@ -6,6 +6,7 @@
 using System.Globalization;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Model;
@@ -65,6 +66,23 @@ public class DistributionTests
 
         // Assert
         sample.ShouldBeInRange(100.0, 200.0);
+    }
+
+    [Fact]
+    public void GivenTinyLastWeightWhoseIntervalCollapses_WhenSampledAtUnitDraw_ThenComponentLowerEndUntilAnEngineBump()
+    {
+        // Arrange: 1e-20 is below half an ulp of 1, so the second component owns the zero-width interval [1, 1].
+        IDistribution mixture = DistributionFactory.Create(
+            Mixture(new MixtureComponentSpec(1, Quantiles(0, 10)), new MixtureComponentSpec(1e-20, Quantiles(100, 200))),
+            SpecPath);
+
+        // Act
+        double atOne = mixture.Sample(1.0);
+        double belowOne = mixture.Sample(Math.BitDecrement(1.0));
+
+        // Assert
+        atOne.ShouldBe(100.0);
+        belowOne.ShouldBe(10.0, 1e-9);
     }
 
     [Fact]
@@ -293,5 +311,5 @@ public class DistributionTests
     private static IReadOnlyList<string> Errors(Func<object> create) =>
         [.. Should.Throw<ModelValidationException>(create).Errors.Select(error => error.JsonPath)];
 
-    private static double Draw(int i) => CounterRng.Uniform(new RngKey(2026, 0, ProviderIds.Skeleton, 0x7E57, (ulong)i));
+    private static double Draw(int i) => KeyedRandom.Uniform(new DrawKey(2026, 0, ProviderIds.Skeleton, 0x7E57, (ulong)i));
 }

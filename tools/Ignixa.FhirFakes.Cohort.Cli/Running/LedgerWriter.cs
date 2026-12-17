@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Cohort.Cli.Sinks;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Operations;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Running;
 

@@ -192,7 +192,7 @@ public sealed class OrganizationBuilder : FhirResourceBuilder<OrganizationBuilde
         var orgJson = new JsonObject
         {
             ["resourceType"] = "Organization",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = _active
         };
@@ -391,10 +391,7 @@ public sealed class OrganizationBuilder : FhirResourceBuilder<OrganizationBuilde
                 coding["display"] = display;
             }
 
-            typeArray.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray { coding }
-            });
+            typeArray.Add(FhirJson.CodeableConcept(coding));
         }
 
         return typeArray;

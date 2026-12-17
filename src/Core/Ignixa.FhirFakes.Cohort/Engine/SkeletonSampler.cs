@@ -5,6 +5,7 @@
 
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
 
@@ -14,7 +15,7 @@ namespace Ignixa.FhirFakes.Cohort.Engine;
 /// </summary>
 /// <remarks>
 /// <para>
-/// Every decision draws from its own <see cref="RngKey"/> scope under <see cref="ProviderIds.Skeleton"/>,
+/// Every decision draws from its own <see cref="DrawKey"/> scope under <see cref="ProviderIds.Skeleton"/>,
 /// with slot 0 for patient-level decisions and the stay ordinal for per-stay ones, so a skeleton is a
 /// pure function of (seed, patient index, model). Scope values are frozen: changing one changes output.
 /// </para>
@@ -148,5 +149,5 @@ internal sealed class SkeletonSampler
     private static double Round(double value) => Math.Round(value, MidpointRounding.AwayFromZero);
 
     private static double Uniform(ulong seed, long patientIndex, ulong scope, ulong slot) =>
-        CounterRng.Uniform(new RngKey(seed, patientIndex, ProviderIds.Skeleton, scope, slot));
+        KeyedRandom.Uniform(new DrawKey(seed, patientIndex, ProviderIds.Skeleton, scope, slot));
 }

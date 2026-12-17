@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using Ignixa.FhirFakes.Cohort.Engine;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Primitives;
 

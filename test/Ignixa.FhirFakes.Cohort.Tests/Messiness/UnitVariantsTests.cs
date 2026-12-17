@@ -3,8 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Messiness;
@@ -33,12 +33,4 @@ public class UnitVariantsTests
             variants.ShouldBeUnique(unit);
         }
     }
-
-    [Theory]
-    [InlineData("ng/mL", new[] { "NG/ML", "ng/ml" })]
-    [InlineData("MEQ", new[] { "meq" })]
-    [InlineData("10*9/L", new[] { "10*9/l" })]
-    [InlineData("1", new string[0])]
-    public void GivenUnauthoredUnit_WhenVariantsRead_ThenCaseVariants(string unit, string[] expected) =>
-        UnitVariants.Of(unit).ShouldBe(expected);
 }

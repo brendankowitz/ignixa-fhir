@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Collections.Frozen;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
@@ -16,7 +17,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 internal static class Ucum
 {
     /// <summary>The UCUM code system canonical.</summary>
-    public const string System = "http://unitsofmeasure.org";
+    public const string System = CodeSystems.Ucum;
 
     /// <summary>
     /// The valid UCUM codes the engine writes with <see cref="System"/> (case-sensitive): the units of the acute-care

@@ -10,7 +10,7 @@ namespace Ignixa.FhirFakes.EdgeCases;
 /// <summary>
 /// An instance-scoped registry of edge-case strategies. Built-ins are registered via
 /// <see cref="CreateDefault"/>; consumers add their own via <see cref="Register"/>.
-/// Selection (<see cref="Resolve"/>) accepts family names, specific categories, or nothing (= all).
+/// Selection (<see cref="Resolve(IEnumerable{string})"/>) accepts family names, specific categories, or nothing (= all).
 /// </summary>
 public sealed class EdgeCaseCatalog
 {

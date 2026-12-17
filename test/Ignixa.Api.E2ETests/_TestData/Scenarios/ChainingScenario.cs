@@ -86,7 +86,7 @@ public static class ChainingTestScenario
         var loincCode = new FhirCode(FhirCode.Systems.Loinc, FhirCode.Observations.HemoglobinA1c.Code, "LOINC Observation");
 
         // === Scenario 1: Adams (Female, No Organization, LOINC only) ===
-        var adamsScenario = new ScenarioBuilder(schemaProvider)
+        var adamsScenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithName("Adams Patient Journey")
             .WithTag(tag)
             .WithResolvedReferences()
@@ -124,7 +124,7 @@ public static class ChainingTestScenario
             )
         };
 
-        var orgScenario = new ScenarioBuilder(schemaProvider)
+        var orgScenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithTag(tag)
             .WithResolvedReferences()
             .AddOrganization(organizationState)
@@ -133,7 +133,7 @@ public static class ChainingTestScenario
         data.Organization = orgScenario.Organizations[0];
 
         // Now create Smith patient with organization link
-        var smithScenario = new ScenarioBuilder(schemaProvider)
+        var smithScenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithName("Smith Patient Journey")
             .WithTag(tag)
             .WithResolvedReferences()
@@ -183,7 +183,7 @@ public static class ChainingTestScenario
         data.SmithLoincDiagnosticReport = smithScenario.DiagnosticReports[1];
 
         // === Scenario 3: Truman (Male, No Organization, SNOMED + LOINC) ===
-        var trumanScenario = new ScenarioBuilder(schemaProvider)
+        var trumanScenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithName("Truman Patient Journey")
             .WithTag(tag)
             .WithResolvedReferences()
@@ -284,7 +284,7 @@ public static class ChainingTestScenario
         ArgumentNullException.ThrowIfNull(schemaProvider);
         ArgumentNullException.ThrowIfNull(tag);
 
-        var scenario = new ScenarioBuilder(schemaProvider)
+        var scenario = new ScenarioBuilder(schemaProvider, ScenarioSeeds.Next())
             .WithTag(tag)
             .WithResolvedReferences()
             .WithPatient(gender: "male", givenName: "Delete", familyName: "Delete")

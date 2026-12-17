@@ -21,17 +21,23 @@ namespace Ignixa.FhirFakes.EdgeCases;
 /// <c>code</c> is never offered to a free-text strategy, and only true <c>date</c>/<c>dateTime</c>
 /// leaves are offered to temporal strategies. Mutation goes through <see cref="IElement.Meta{T}"/>
 /// to reach the backing value node, then the node's parent (the proven <c>JsonNodeMutator</c>
-/// technique). Walk order is depth-first pre-order over <see cref="IElement.Children()"/>, which is
+/// technique). Walk order is depth-first pre-order over <see cref="IElement.Children(string)"/>, which is
 /// stable for a given input, preserving determinism.
 /// </remarks>
 public static class ElementTreeEnumerator
 {
     /// <summary>Walks the resource and returns every mutable primitive-valued leaf, in stable order.</summary>
+    /// <remarks>
+    /// The resource's cached element tree is rebuilt first: the caller may have changed the JSON since it was built, and a
+    /// stale tree would yield targets backed by nodes no longer in the resource.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="resource"/> or <paramref name="schemaProvider"/> is null.</exception>
     public static IReadOnlyList<MutationTarget> Enumerate(ResourceJsonNode resource, IFhirSchemaProvider schemaProvider)
     {
         ArgumentNullException.ThrowIfNull(resource);
         ArgumentNullException.ThrowIfNull(schemaProvider);
 
+        resource.InvalidateCaches();
         var targets = new List<MutationTarget>();
         WalkChildren(resource.ToElement(schemaProvider), targets);
         return targets;
@@ -66,7 +72,7 @@ public static class ElementTreeEnumerator
             return;
         }
 
-        var valueNode = ResolveValueNode(leaf);
+        var valueNode = JsonLeaf.ResolveValueNode(leaf);
         if (valueNode is null)
         {
             throw new InvalidOperationException(
@@ -80,20 +86,6 @@ public static class ElementTreeEnumerator
             value,
             leaf.InstanceType,
             IsRequiredBound(leaf.Type)));
-    }
-
-    // When a primitive carries both a value and a "_value" shadow object, Meta<JsonNode>() returns
-    // the shadow; Meta<JsonPrimitiveValueNode>() reaches the real value node. Prefer it, then fall
-    // back to Meta<JsonNode>() for the common value-only case.
-    private static JsonNode? ResolveValueNode(IElement leaf)
-    {
-        var primitive = leaf.Meta<JsonPrimitiveValueNode>();
-        if (primitive is not null)
-        {
-            return primitive.Value;
-        }
-
-        return leaf.Meta<JsonNode>() is JsonValue valueNode ? valueNode : null;
     }
 
     // internal (not private) so the PascalCase casing fix can be unit-tested directly against the

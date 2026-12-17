@@ -6,6 +6,7 @@
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Engine;
 
@@ -189,13 +190,13 @@ internal sealed class ValueProcess
             }
 
             double z = (item.BetweenWeight * Baseline(item.Index)) + (item.WithinWeight * e);
-            values[k] = item.Sample(Math.Clamp(CohortMath.NormalCdf(z), MinProbability, MaxProbability));
+            values[k] = item.Sample(Math.Clamp(DeterministicMath.NormalCdf(z), MinProbability, MaxProbability));
         }
 
         return values;
     }
 
-    private static double Score(double u) => CohortMath.NormalQuantile(Math.Clamp(u, MinProbability, MaxProbability));
+    private static double Score(double u) => DeterministicMath.NormalQuantile(Math.Clamp(u, MinProbability, MaxProbability));
 
     // Draws the baselines of the item's whole baseline group at once, since a correlated mix needs every member's score.
     private double Baseline(int index)

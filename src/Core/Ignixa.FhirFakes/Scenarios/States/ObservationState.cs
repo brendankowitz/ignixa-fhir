@@ -5,7 +5,6 @@
 
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
-using Bogus;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Scenarios.Codes;
 using Ignixa.Serialization.SourceNodes;
@@ -21,10 +20,8 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// adding scenario-specific orchestration on top (auto-generation, components, context integration).
 /// All cross-version field name handling is delegated to the builder and VersionFieldOverrides.
 /// </remarks>
-public sealed class ObservationState : ScenarioState
+public sealed class ObservationState : ScenarioState, ICodedScenarioState
 {
-    private readonly Faker _faker = new();
-
     /// <summary>
     /// Gets or sets the observation code.
     /// </summary>
@@ -107,11 +104,13 @@ public sealed class ObservationState : ScenarioState
         var observationValue = ValueFromContext?.Invoke(context)
             ?? Value
             ?? (ValueRangeMin.HasValue && ValueRangeMax.HasValue
-                ? _faker.Random.Decimal(ValueRangeMin.Value, ValueRangeMax.Value)
+                ? context.CreateRandomizer("value").Decimal(ValueRangeMin.Value, ValueRangeMax.Value)
                 : 0);
 
         // Use ObservationBuilder to create the resource
         var builder = ObservationBuilder.Create(faker.SchemaProvider)
+            .WithId(context.NewId("Observation"))
+            .WithClock(context.Clock)
             .WithCode(Code.Code, Code.System, Code.Display)
             .WithStatus(Status)
             .WithQuantityValue(observationValue, Unit ?? "unit", FhirCode.Systems.Ucum)
@@ -160,40 +159,17 @@ public sealed class ObservationState : ScenarioState
         RemoveChoiceConflicts(node, "value");
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Observation");
         node["status"] = Status;
 
         // Set category
         node["category"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/observation-category",
-                        ["code"] = "vital-signs",
-                        ["display"] = "Vital Signs"
-                    }
-                }
-            }
+            FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/observation-category", "vital-signs", "Vital Signs")
         };
 
         // Set observation code
-        node["code"] = new JsonObject
-        {
-            ["coding"] = new JsonArray
-            {
-                new JsonObject
-                {
-                    ["system"] = Code.System,
-                    ["code"] = Code.Code,
-                    ["display"] = Code.Display
-                }
-            },
-            ["text"] = Code.Display
-        };
+        node["code"] = FhirJson.CodeableConcept(Code, Code.Display);
 
         // Set patient reference
         node["subject"] = new JsonObject
@@ -241,23 +217,12 @@ public sealed class ObservationState : ScenarioState
             var compValue = component.ValueFromContext?.Invoke(context)
                 ?? component.Value
                 ?? (component.ValueRangeMin.HasValue && component.ValueRangeMax.HasValue
-                    ? _faker.Random.Decimal(component.ValueRangeMin.Value, component.ValueRangeMax.Value)
+                    ? context.CreateRandomizer("component-value").Decimal(component.ValueRangeMin.Value, component.ValueRangeMax.Value)
                     : 0);
 
             var componentNode = new JsonObject
             {
-                ["code"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = component.Code.System,
-                            ["code"] = component.Code.Code,
-                            ["display"] = component.Code.Display
-                        }
-                    }
-                },
+                ["code"] = FhirJson.CodeableConcept(component.Code),
                 [componentValueField] = new JsonObject
                 {
                     ["value"] = compValue,
@@ -289,11 +254,11 @@ public sealed class ObservationState : ScenarioState
             // Severity 1: 7.0-7.5%, Severity 2: 7.5-8.5%, Severity 3: 8.5-10%, etc.
             return severity switch
             {
-                1 => 7.0m + new Faker().Random.Decimal(0, 0.5m),
-                2 => 7.5m + new Faker().Random.Decimal(0, 1.0m),
-                3 => 8.5m + new Faker().Random.Decimal(0, 1.5m),
-                4 => 10.0m + new Faker().Random.Decimal(0, 1.5m),
-                _ => 11.5m + new Faker().Random.Decimal(0, 2.0m)
+                1 => 7.0m + ctx.CreateRandomizer("value").Decimal(0, 0.5m),
+                2 => 7.5m + ctx.CreateRandomizer("value").Decimal(0, 1.0m),
+                3 => 8.5m + ctx.CreateRandomizer("value").Decimal(0, 1.5m),
+                4 => 10.0m + ctx.CreateRandomizer("value").Decimal(0, 1.5m),
+                _ => 11.5m + ctx.CreateRandomizer("value").Decimal(0, 2.0m)
             };
         }
     };
@@ -336,10 +301,10 @@ public sealed class ObservationState : ScenarioState
                     var severity = ctx.GetAttribute<int>(systolicSeverityAttr, 1);
                     return severity switch
                     {
-                        1 => 135m + new Faker().Random.Decimal(0, 10m),
-                        2 => 145m + new Faker().Random.Decimal(0, 10m),
-                        3 => 160m + new Faker().Random.Decimal(0, 15m),
-                        _ => 175m + new Faker().Random.Decimal(0, 15m)
+                        1 => 135m + ctx.CreateRandomizer("value").Decimal(0, 10m),
+                        2 => 145m + ctx.CreateRandomizer("value").Decimal(0, 10m),
+                        3 => 160m + ctx.CreateRandomizer("value").Decimal(0, 15m),
+                        _ => 175m + ctx.CreateRandomizer("value").Decimal(0, 15m)
                     };
                 } : null
             },
@@ -356,10 +321,10 @@ public sealed class ObservationState : ScenarioState
                     var severity = ctx.GetAttribute<int>(diastolicSeverityAttr, 1);
                     return severity switch
                     {
-                        1 => 85m + new Faker().Random.Decimal(0, 5m),
-                        2 => 92m + new Faker().Random.Decimal(0, 5m),
-                        3 => 100m + new Faker().Random.Decimal(0, 8m),
-                        _ => 110m + new Faker().Random.Decimal(0, 10m)
+                        1 => 85m + ctx.CreateRandomizer("value").Decimal(0, 5m),
+                        2 => 92m + ctx.CreateRandomizer("value").Decimal(0, 5m),
+                        3 => 100m + ctx.CreateRandomizer("value").Decimal(0, 8m),
+                        _ => 110m + ctx.CreateRandomizer("value").Decimal(0, 10m)
                     };
                 } : null
             }

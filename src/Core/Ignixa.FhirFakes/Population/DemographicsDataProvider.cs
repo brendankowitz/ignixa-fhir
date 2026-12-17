@@ -476,7 +476,7 @@ public class DemographicsDataProvider
     {
         ArgumentNullException.ThrowIfNull(randomizer);
 
-        var ageGroup = SampleFromDistribution(city.AgeGroupDistribution, randomizer);
+        var ageGroup = SampleFromDistribution(city.AgeGroupDistribution, randomizer, fallback: city.AgeGroupDistribution.Keys.Last());
         return ageGroup switch
         {
             "0-17" => randomizer.Int(0, 17),
@@ -564,17 +564,31 @@ public class DemographicsDataProvider
         return profile.SampleProfileAttributes(city, randomizer);
     }
 
-    private static string SampleFromDistribution(Dictionary<string, double> distribution, Bogus.Randomizer randomizer)
+    /// <summary>
+    /// Picks a key of <paramref name="distribution"/> from one uniform draw of <paramref name="randomizer"/>: the first
+    /// key, in enumeration order, whose cumulative weight exceeds the draw. Weights are not normalized, so when they sum
+    /// to less than 1 a draw past the total returns <paramref name="fallback"/>, and keys past a cumulative weight of 1
+    /// are never picked. Shared by the city samplers of every profile, which keep their own historical fallback key.
+    /// </summary>
+    internal static string SampleFromDistribution(
+        IReadOnlyDictionary<string, double> distribution,
+        Bogus.Randomizer randomizer,
+        string fallback)
     {
+        ArgumentNullException.ThrowIfNull(distribution);
+        ArgumentNullException.ThrowIfNull(randomizer);
+
         var random = randomizer.Double();
         var cumulative = 0.0;
-
-        foreach (var (key, prob) in distribution)
+        foreach (var (key, weight) in distribution)
         {
-            cumulative += prob;
-            if (random < cumulative) return key;
+            cumulative += weight;
+            if (random < cumulative)
+            {
+                return key;
+            }
         }
 
-        return distribution.Keys.Last();
+        return fallback;
     }
 }

@@ -299,14 +299,14 @@ public class ScenarioBuilderPatientBuilderTests
     }
 
     [Fact]
-    public void GivenScenarioBuilder_WhenBuildingMultipleScenariosWithPatientBuilder_ThenGeneratesUniquePatients()
+    public void GivenDistinctSeeds_WhenBuildingMultipleScenariosWithPatientBuilder_ThenGeneratesUniquePatients()
     {
-        // Arrange & Act
-        var scenario1 = new ScenarioBuilder(_schemaProvider)
+        // Arrange & Act: unseeded builders share seed 0, so distinct patients need distinct seeds
+        var scenario1 = new ScenarioBuilder(_schemaProvider, seed: 1)
             .WithPatient(p => p.FromCity(KnownCities.Boston))
             .Build();
 
-        var scenario2 = new ScenarioBuilder(_schemaProvider)
+        var scenario2 = new ScenarioBuilder(_schemaProvider, seed: 2)
             .WithPatient(p => p.FromCity(KnownCities.Boston))
             .Build();
 

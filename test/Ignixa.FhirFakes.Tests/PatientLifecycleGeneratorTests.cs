@@ -426,6 +426,14 @@ public class PatientLifecycleGeneratorTests
     #region ProbabilisticConditionOnset Tests
 
     [Theory]
+    [InlineData(double.NaN)]
+    [InlineData(-0.1)]
+    [InlineData(1.1)]
+    public void GivenProbabilityOutsideUnitInterval_WhenCreatingCondition_ThenThrows(double probability) =>
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            new ProbabilisticConditionOnset("TestCondition", 1..17, probability, sp => new ScenarioBuilder(sp)));
+
+    [Theory]
     [InlineData(0, false)]  // Before onset range
     [InlineData(1, true)]   // Start of range
     [InlineData(10, true)]  // Middle of range

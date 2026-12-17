@@ -6,6 +6,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 
 namespace Ignixa.FhirFakes.Scenarios;
@@ -31,7 +32,7 @@ public static class ScenarioCatalog
     private static readonly AssemblyRegistry Registry = new(typeof(DiabeticPatientScenario).Assembly);
 
     /// <summary>
-    /// Attribute-bag key under which <see cref="Invoke"/> records the scenario's
+    /// Attribute-bag key under which <c>Invoke</c> records the scenario's
     /// <see cref="DiscoveredScenario.Domain"/> on the returned <see cref="ScenarioContext"/>.
     /// Read via <c>context.GetAttribute&lt;ClinicalDomain&gt;(ScenarioCatalog.ClinicalDomainAttributeKey)</c>.
     /// </summary>
@@ -47,15 +48,20 @@ public static class ScenarioCatalog
     public static void RegisterAssembly(Assembly assembly) => Registry.Register(assembly);
 
     /// <summary>
-    /// Gets all discovered scenarios, across this library's assembly and every registered assembly.
+    /// Gets all discovered scenarios, across this library's assembly and every registered assembly, in discovery order:
+    /// this library's scenarios first, then registered assemblies in registration order. Scenarios that share an id
+    /// (case-insensitively) are all listed; <see cref="Find"/> and invocation by id use the first discovered.
     /// </summary>
     [SuppressMessage("Design", "CA1024:Use properties where appropriate", Justification = "Backs reflection-based discovery; a method conveys the work performed and matches ObservationStateCatalog.GetNames.")]
     public static IReadOnlyList<DiscoveredScenario> GetAll() => Discover();
 
     /// <summary>
     /// Finds a scenario by id (case-insensitive). Returns <see langword="null"/> if no scenario matches —
-    /// this is expected control flow for an unknown id, not an error.
+    /// this is expected control flow for an unknown id, not an error. When several scenarios share an id, the first
+    /// discovered wins: this library's scenarios are discovered first, then registered assemblies in registration
+    /// order.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="id"/> is <see langword="null"/>.</exception>
     public static DiscoveredScenario? Find(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -67,31 +73,68 @@ public static class ScenarioCatalog
     /// (matched by parameter name) over the method's own default values. A parameter with neither an
     /// override nor a default falls back to a type-appropriate value (0 for <see langword="int"/>, false
     /// for <see langword="bool"/>, null otherwise) instead of passing reflection's uninitialized
-    /// sentinel through.
+    /// sentinel through. Generates with the options of an enclosing invocation, or else seed 0 and
+    /// <see cref="FakeClock.Reference"/>.
     /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="scenario"/> or <paramref name="schemaProvider"/> is
+    /// <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">An override has a value the parameter's type cannot accept (including
+    /// <see langword="null"/> for a non-nullable value type), or two override names differ only by case.</exception>
     /// <exception cref="ScenarioInvocationException">
-    /// The scenario's factory method itself threw during invocation. The original exception is available
-    /// via <see cref="Exception.InnerException"/>.
+    /// The scenario's factory method threw during invocation (the original exception is available via
+    /// <see cref="Exception.InnerException"/>), or returned <see langword="null"/>.
     /// </exception>
+    [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads", Justification = "Shipped before the options overloads; making its optional parameter required would break callers. Calls that omit the third argument or pass null for it still bind here, because C# prefers the candidate that needs no default arguments.")]
     public static ScenarioContext Invoke(
         DiscoveredScenario scenario,
         IFhirSchemaProvider schemaProvider,
+        IReadOnlyDictionary<string, object?>? parameterOverrides = null) =>
+        Invoke(scenario, schemaProvider, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default, parameterOverrides);
+
+    /// <summary>
+    /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
+    /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
+    /// explicit options uses this seed and clock, and every builder it creates keys its ids under
+    /// <see cref="DiscoveredScenario.Id"/>, so differently identified scenarios never share ids under one seed even when
+    /// their builders are unnamed. Builders the scenario creates with an explicit seed or options keep them.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="scenario"/>, <paramref name="schemaProvider"/> or
+    /// <paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">An override has a value the parameter's type cannot accept (including
+    /// <see langword="null"/> for a non-nullable value type), or two override names differ only by case.</exception>
+    /// <exception cref="ScenarioInvocationException">
+    /// The scenario's factory method threw during invocation (the original exception is available via
+    /// <see cref="Exception.InnerException"/>), or returned <see langword="null"/>.
+    /// </exception>
+    [SuppressMessage("ApiDesign", "RS0026:Do not add multiple public overloads with optional parameters", Justification = "Not ambiguous: a positional null third argument converts to both FakeGenerationOptions and the overrides dictionary, and C# breaks the tie in favour of the shipped overload because this one would need a default argument; existing calls therefore keep compiling and binding as before.")]
+    public static ScenarioContext Invoke(
+        DiscoveredScenario scenario,
+        IFhirSchemaProvider schemaProvider,
+        FakeGenerationOptions options,
         IReadOnlyDictionary<string, object?>? parameterOverrides = null)
     {
         ArgumentNullException.ThrowIfNull(scenario);
         ArgumentNullException.ThrowIfNull(schemaProvider);
+        ArgumentNullException.ThrowIfNull(options);
 
         var args = ScenarioParameterBinder.BuildArguments(scenario.Id, scenario.Method, parameterOverrides, "parameterOverrides", schemaProvider);
 
-        ScenarioContext context;
+        object? result;
         try
         {
-            context = (ScenarioContext)scenario.Method.Invoke(null, args)!;
+            using var ambient = AmbientGenerationOptions.Use(options, "catalog:" + scenario.Id);
+            result = scenario.Method.Invoke(null, args);
         }
         catch (TargetInvocationException ex) when (ex.InnerException != null)
         {
             throw new ScenarioInvocationException(
                 $"Scenario '{scenario.Id}' threw during invocation: {ex.InnerException.Message}", ex.InnerException);
+        }
+
+        if (result is not ScenarioContext context)
+        {
+            var message = $"Scenario '{scenario.Id}' returned null instead of a ScenarioContext.";
+            throw new ScenarioInvocationException(message, new InvalidOperationException(message));
         }
 
         if (scenario.Domain is { } domain)
@@ -102,10 +145,13 @@ public static class ScenarioCatalog
         return context;
     }
 
-    private static IReadOnlyList<DiscoveredScenario> Discover()
-    {
-        var assemblies = Registry.Snapshot();
+    private static IReadOnlyList<DiscoveredScenario> Discover() => Discover(Registry.Snapshot());
 
+    /// <summary>
+    /// Discovers the scenarios in <paramref name="assemblies"/>, in assembly order.
+    /// </summary>
+    internal static IReadOnlyList<DiscoveredScenario> Discover(IEnumerable<Assembly> assemblies)
+    {
         var scenarios = new List<DiscoveredScenario>();
 
         foreach (var assembly in assemblies)
@@ -146,4 +192,5 @@ public static class ScenarioCatalog
 
         return scenarios;
     }
+
 }

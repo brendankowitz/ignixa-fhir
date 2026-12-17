@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -38,7 +39,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
     private string? _familyName;
     private string? _givenName;
     private readonly List<(string? System, string Value)> _identifiers = [];
-    private readonly List<(string Code, string? System, string? Display)> _specialties = [];
+    private readonly List<(string Code, string System, string? Display)> _specialties = [];
 
     private PractitionerBuilder(IFhirSchemaProvider schemaProvider)
         : base(schemaProvider)
@@ -158,7 +159,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
     public PractitionerBuilder WithSpecialty(string code, string? system = null, string? display = null)
     {
         ArgumentNullException.ThrowIfNull(code);
-        _specialties.Add((code, system ?? "http://snomed.info/sct", display));
+        _specialties.Add((code, system ?? CodeSystems.SnomedCt, display));
         return this;
     }
 
@@ -171,7 +172,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
         var practitionerJson = new JsonObject
         {
             ["resourceType"] = "Practitioner",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = true
         };
@@ -247,13 +248,9 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
         {
             var coding = new JsonObject
             {
-                ["code"] = code
+                ["code"] = code,
+                ["system"] = system,
             };
-
-            if (system is not null)
-            {
-                coding["system"] = system;
-            }
 
             if (display is not null)
             {
@@ -262,10 +259,7 @@ public sealed class PractitionerBuilder : FhirResourceBuilder<PractitionerBuilde
 
             var qualification = new JsonObject
             {
-                ["code"] = new JsonObject
-                {
-                    ["coding"] = new JsonArray { coding }
-                }
+                ["code"] = FhirJson.CodeableConcept(coding)
             };
 
             qualifications.Add(qualification);

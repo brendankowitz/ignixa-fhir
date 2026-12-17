@@ -5,6 +5,7 @@
 
 using System.Collections.Immutable;
 using Ignixa.FhirFakes.Cohort.Engine;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Messiness;
 

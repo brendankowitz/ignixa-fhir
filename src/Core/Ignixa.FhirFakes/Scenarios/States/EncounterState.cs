@@ -12,12 +12,14 @@ namespace Ignixa.FhirFakes.Scenarios.States;
 /// State that creates an Encounter resource.
 /// Encounters represent clinical visits and provide context for other resources.
 /// </summary>
-public sealed class EncounterState : ScenarioState
+public sealed class EncounterState : ScenarioState, ICodedScenarioState
 {
     /// <summary>
     /// Gets or sets the encounter type code.
     /// </summary>
     public FhirCode EncounterType { get; init; } = FhirCode.EncounterTypes.Ambulatory;
+
+    FhirCode ICodedScenarioState.Code => EncounterType;
 
     /// <summary>
     /// Gets or sets the encounter status.
@@ -58,7 +60,7 @@ public sealed class EncounterState : ScenarioState
         var node = encounter.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("Encounter");
 
         // R5 renamed several encounter-status codes (e.g. "finished" -> "completed").
         // Map the pre-R5 codes to their R5+ equivalents so the status validates in every version.
@@ -66,32 +68,15 @@ public sealed class EncounterState : ScenarioState
 
         // Set class. R4/R4B/STU3: a single Coding (0..1). R5: 0..* CodeableConcept, so it
         // must be a JSON array of CodeableConcept.
-        var classCoding = new JsonObject
-        {
-            ["system"] = FhirCode.Systems.EncounterType,
-            ["code"] = EncounterClass,
-            ["display"] = EncounterType.Display
-        };
+        var classCoding = FhirJson.Coding(FhirCode.Systems.EncounterType, EncounterClass, EncounterType.Display);
         node["class"] = faker.SchemaProvider.IsR5OrLater()
-            ? new JsonArray { new JsonObject { ["coding"] = new JsonArray { classCoding } } }
+            ? new JsonArray { FhirJson.CodeableConcept(classCoding) }
             : classCoding;
 
         // Set type
         node["type"] = new JsonArray
         {
-            new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = EncounterType.System,
-                        ["code"] = EncounterType.Code,
-                        ["display"] = EncounterType.Display
-                    }
-                },
-                ["text"] = EncounterType.Display
-            }
+            FhirJson.CodeableConcept(EncounterType, EncounterType.Display)
         };
 
         // Set patient reference
@@ -148,18 +133,7 @@ public sealed class EncounterState : ScenarioState
                 {
                     ["type"] = new JsonArray
                     {
-                        new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = "http://terminology.hl7.org/CodeSystem/v3-ParticipationType",
-                                    ["code"] = "PPRF",
-                                    ["display"] = "Primary Performer"
-                                }
-                            }
-                        }
+                        FhirJson.CodeableConcept("http://terminology.hl7.org/CodeSystem/v3-ParticipationType", "PPRF", "Primary Performer")
                     },
                     [actorField] = new JsonObject
                     {

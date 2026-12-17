@@ -87,12 +87,7 @@ public sealed class AUBasePatientProfile : IPatientProfile
             yield return new JsonObject
             {
                 ["url"] = "http://hl7.org.au/fhir/StructureDefinition/indigenous-status",
-                ["valueCoding"] = new JsonObject
-                {
-                    ["system"] = IndigenousStatusSystem,
-                    ["code"] = status,
-                    ["display"] = display
-                }
+                ["valueCoding"] = FhirJson.Coding(IndigenousStatusSystem, status, display)
             };
         }
 
@@ -144,7 +139,7 @@ public sealed class AUBasePatientProfile : IPatientProfile
     /// <returns>Indigenous status code ("1", "2", "3", "4", or "9")</returns>
     /// <remarks>
     /// Uses weighted random sampling based on the city's indigenous status distribution from Attributes.
-    /// If no distribution is provided, falls back to national Australian demographics (approx 3.3% indigenous).
+    /// If no distribution is provided, falls back to national Australian demographics (approx 3.2% indigenous).
     ///
     /// Codes per ABS Standard:
     /// - 1: Aboriginal but not Torres Strait Islander
@@ -160,23 +155,10 @@ public sealed class AUBasePatientProfile : IPatientProfile
             && data is Dictionary<string, double> distribution
             && distribution.Count > 0)
         {
-            var random = randomizer.Double();
-            var cumulative = 0.0;
-
-            foreach (var (code, probability) in distribution)
-            {
-                cumulative += probability;
-                if (random < cumulative)
-                {
-                    return code;
-                }
-            }
-
-            // Fallback if distribution doesn't sum to 1.0
-            return distribution.Keys.Last();
+            return DemographicsDataProvider.SampleFromDistribution(distribution, randomizer, fallback: distribution.Keys.Last());
         }
 
-        // Fall back to national Australian demographics (approx 3.3% indigenous)
+        // Fall back to national Australian demographics (approx 3.2% indigenous)
         var randomValue = randomizer.Double();
 
         if (randomValue < 0.028)

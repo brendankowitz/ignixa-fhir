@@ -3,7 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -115,7 +115,7 @@ internal static class DistinctPickWeights
         for (int i = 0; i < inclusions.Length; i++)
         {
             double included = Math.Min((double)inclusions[i] / parents, cap);
-            weights[i] = included > 0 ? -CohortMath.Log(1 - included) : 0;
+            weights[i] = included > 0 ? -DeterministicMath.Log(1 - included) : 0;
             total += weights[i];
         }
 

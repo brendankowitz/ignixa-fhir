@@ -245,4 +245,19 @@ public class ElementTreeEnumeratorTests
         given[0]!.GetValue<string>().ShouldBe("NEW");
         given[1]!.GetValue<string>().ShouldBe("Mary");
     }
+
+    [Fact]
+    public void GivenElementTreeMaterializedThenNameRemoved_WhenEnumerated_ThenNoTargetUnderTheRemovedName()
+    {
+        // Arrange
+        var resource = ResourceJsonNode.Parse("""{"resourceType":"Patient","id":"p-1","name":[{"text":"John Smith"}]}""");
+        resource.ToElement(EdgeCaseTargetFactory.Schema).Children("name").ShouldHaveSingleItem();
+        resource.MutableNode().Remove("name");
+
+        // Act
+        var targets = ElementTreeEnumerator.Enumerate(resource, EdgeCaseTargetFactory.Schema);
+
+        // Assert
+        targets.ShouldNotContain(target => target.Path.StartsWith("Patient.name", StringComparison.Ordinal));
+    }
 }

@@ -237,7 +237,7 @@ public sealed class HealthcareServiceBuilder : FhirResourceBuilder<HealthcareSer
         var serviceJson = new JsonObject
         {
             ["resourceType"] = "HealthcareService",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = _active
         };

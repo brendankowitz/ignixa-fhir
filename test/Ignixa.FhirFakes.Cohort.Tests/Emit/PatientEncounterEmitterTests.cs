@@ -29,7 +29,7 @@ public class PatientEncounterEmitterTests
     private const string IcuUnitId = "0193a000-0000-8000-8000-000000000402";
     private const string EdUnitId = "0193a000-0000-8000-8000-000000000403";
 
-    private static readonly string OrganizationId = DeterministicIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
+    private static readonly string OrganizationId = ResourceIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
 
     private static readonly PatientShape PatientShape = new(
         "http://example.org/fhir/StructureDefinition/patient",
@@ -299,7 +299,7 @@ public class PatientEncounterEmitterTests
     public void GivenSliceOne_WhenPatientEmitted_ThenManagingOrganizationUsesReferenceIdThatDanglesUntilOrganizationIsEmitted()
     {
         // Arrange
-        string organizationId = DeterministicIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
+        string organizationId = ResourceIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
         PatientValues row = PatientRows[1] with { ManagingOrganizationId = organizationId };
 
         // Act

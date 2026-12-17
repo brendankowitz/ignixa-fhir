@@ -304,6 +304,49 @@ public class ScenarioCatalogTests
     private static ScenarioContext ThrowingScenario(IFhirSchemaProvider schemaProvider) =>
         throw new InvalidOperationException("boom");
 
+    private static ScenarioContext NullReturningScenario(IFhirSchemaProvider schemaProvider) => null!;
+
+    [Fact]
+    public void GivenScenarioMethodThatReturnsNull_WhenInvoking_ThenThrowsScenarioInvocationExceptionNamingTheScenario()
+    {
+        // Arrange
+        var method = typeof(ScenarioCatalogTests).GetMethod(
+            nameof(NullReturningScenario), BindingFlags.NonPublic | BindingFlags.Static)!;
+        var scenario = new DiscoveredScenario
+        {
+            Id = "NullReturningScenario",
+            Title = "NullReturningScenario",
+            Parameters = [],
+            Method = method,
+        };
+
+        // Act
+        var exception = Should.Throw<ScenarioInvocationException>(
+            () => ScenarioCatalog.Invoke(scenario, new R4CoreSchemaProvider()));
+
+        // Assert
+        exception.Message.ShouldContain("NullReturningScenario");
+    }
+
+    [Fact]
+    public void GivenAssembliesRegisteredOutOfOrderAndTwice_WhenSnapshotTaken_ThenSeedComesFirstThenRegistrationOrder()
+    {
+        // Arrange
+        Assembly seed = typeof(ScenarioCatalog).Assembly;
+        Assembly first = typeof(ScenarioCatalogTests).Assembly;
+        Assembly second = typeof(Shouldly.Should).Assembly;
+        var registry = new AssemblyRegistry(seed);
+
+        // Act
+        registry.Register(first);
+        registry.Register(second);
+        registry.Register(seed);
+        registry.Register(first);
+
+        // Assert
+        registry.Snapshot().ShouldBe([seed, first, second]);
+    }
+
     [Fact]
     public void GivenExternalAssemblyRegistered_WhenGettingAll_ThenItsScenariosAreDiscovered()
     {
@@ -348,5 +391,53 @@ public class ScenarioCatalogTests
     public void GivenNullId_WhenFinding_ThenThrowsArgumentNullException()
     {
         Should.Throw<ArgumentNullException>(() => ScenarioCatalog.Find(null!));
+    }
+
+    [Fact]
+    public void GivenTwoFactoriesWhoseIdsDifferOnlyInCase_WhenDiscovered_ThenBothAreDiscoveredInOrder()
+    {
+        // Arrange
+        Assembly assembly = EmitScenarioAssembly(("First", "GetSharedScenario"), ("Second", "sharedscenario"));
+
+        // Act
+        var discovered = ScenarioCatalog.Discover([assembly]);
+
+        // Assert
+        discovered.Select(s => s.Id).ShouldBe(["SharedScenario", "sharedscenario"]);
+    }
+
+    [Fact]
+    public void GivenCatalogWithTestAssemblyRegistered_WhenGettingAll_ThenEveryIdIsUnique()
+    {
+        // Arrange
+        ScenarioCatalog.RegisterAssembly(typeof(ScenarioCatalogTests).Assembly);
+
+        // Act
+        var ids = ScenarioCatalog.GetAll().Select(s => s.Id).ToList();
+
+        // Assert
+        ids.Distinct(StringComparer.OrdinalIgnoreCase).Count().ShouldBe(ids.Count);
+    }
+
+    // Kept out of this test assembly: registering a catalog assembly is process-wide and permanent.
+    private static Assembly EmitScenarioAssembly(params (string Type, string Method)[] factories)
+    {
+        var assembly = System.Reflection.Emit.AssemblyBuilder.DefineDynamicAssembly(
+            new AssemblyName("DuplicateScenarios"), System.Reflection.Emit.AssemblyBuilderAccess.Run);
+        var module = assembly.DefineDynamicModule("DuplicateScenarios");
+        foreach ((string typeName, string methodName) in factories)
+        {
+            var type = module.DefineType(
+                "Duplicates.Scenarios.Predefined." + typeName,
+                TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.Abstract | TypeAttributes.Sealed);
+            var method = type.DefineMethod(
+                methodName, MethodAttributes.Public | MethodAttributes.Static, typeof(ScenarioContext), [typeof(IFhirSchemaProvider)]);
+            var il = method.GetILGenerator();
+            il.Emit(System.Reflection.Emit.OpCodes.Ldnull);
+            il.Emit(System.Reflection.Emit.OpCodes.Ret);
+            type.CreateType();
+        }
+
+        return assembly;
     }
 }

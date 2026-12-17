@@ -8,6 +8,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -29,7 +30,7 @@ internal sealed class MeasuredItem
         System = spec.System;
         Unit = spec.Unit;
         UnitCode = Ucum.IsCode(spec.Unit) ? spec.Unit : null;
-        UnitVariants = Messiness.UnitVariants.Of(spec.Unit);
+        UnitVariants = DataQuality.UnitVariants.Of(spec.Unit);
         _values = values;
         _decimals = (byte)spec.Decimals;
         Index = index;
@@ -66,7 +67,7 @@ internal sealed class MeasuredItem
     /// </summary>
     public string? UnitCode { get; }
 
-    /// <summary>The spellings <see cref="FaultKind.UnitVariant"/> may write instead of <see cref="Unit"/>; see <see cref="Messiness.UnitVariants"/>.</summary>
+    /// <summary>The spellings <see cref="FaultKind.UnitVariant"/> may write instead of <see cref="Unit"/>; see <see cref="DataQuality.UnitVariants"/>.</summary>
     public IReadOnlyList<string> UnitVariants { get; }
 
     /// <summary>

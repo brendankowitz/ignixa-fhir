@@ -53,13 +53,7 @@ public sealed class PediatricWellnessSchedule : ILifecycleEvent
                 CommonScenarios.RecordAgeAppropriateVitalSigns(context.CurrentAge, context.GetAttribute<string>("gender")),
                 "Record Vitals");
 
-        // Execute the scenario states against our context
-        var states = builder.GetStates();
-        var faker = new SchemaBasedFhirResourceFaker(schemaProvider);
-
-        foreach (var state in states)
-        {
-            state.Execute(context, faker);
-        }
+        // Execute the scenario states against our context, keyed under this event's scope
+        ScenarioStateRunner.Run(builder.GetStates(), context, schemaProvider);
     }
 }

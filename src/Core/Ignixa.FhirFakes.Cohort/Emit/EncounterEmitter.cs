@@ -5,7 +5,9 @@
 
 using System.Buffers;
 using System.Runtime.CompilerServices;
+using System.Text;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Terminology;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
@@ -64,8 +66,8 @@ internal sealed class EncounterEmitter
 
     private static ReadOnlySpan<byte> AssignerClose => "\"}"u8;
 
-    private static ReadOnlySpan<byte> ClassOpen =>
-        "}],\"status\":\"finished\",\"class\":{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ActCode\",\"code\":\""u8;
+    private static readonly byte[] ClassOpen = Encoding.UTF8.GetBytes(
+        $"}}],\"status\":\"finished\",\"class\":{{\"system\":\"{CodeSystems.V3ActCode}\",\"code\":\"");
 
     private static ReadOnlySpan<byte> ClassClose => "\"}"u8;
 

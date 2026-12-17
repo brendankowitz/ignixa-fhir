@@ -291,9 +291,9 @@ internal sealed class CompositeState : ScenarioState
 
     public override void Execute(ScenarioContext context, SchemaBasedFhirResourceFaker faker)
     {
-        foreach (var state in States)
-        {
-            state.Execute(context, faker);
-        }
+        // Each child gets its own entropy scope, so inserting a child with a different key leaves its siblings' draws
+        // and ids unchanged; children sharing a key are numbered by occurrence, so inserting or reordering one of them
+        // shifts those after it. Shared simulation state, such as CurrentTime, can also change downstream output.
+        ScenarioStateRunner.Run(States, context, faker);
     }
 }

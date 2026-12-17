@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -350,7 +351,7 @@ internal sealed class MedicationsProvider : ICohortProvider
                 Id: id,
                 IdentifierValue: patient.Identifier(ResourceKind.EdMedicationStatement, [stay.Ordinal, n]),
                 Code: codes.Code(code),
-                Display: faults.Inject(FaultKind.PlaceholderText) ? LeafFaults.Placeholder : LeafFaults.Text(in faults, codes.Display(code)),
+                Display: faults.Inject(FaultKind.PlaceholderText) ? FaultValues.Placeholder : LeafFaults.Text(in faults, codes.Display(code)),
                 PatientId: patient.PatientId,
                 EncounterId: encounterId,
                 DateAsserted: asserted,

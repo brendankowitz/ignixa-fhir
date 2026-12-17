@@ -13,6 +13,9 @@
     <Description>Deterministic synthetic FHIR R4 acute-care cohort generation, a companion to Ignixa.FhirFakes - reproducible NDJSON at any scale</Description>
     <PackageTags>fhir;r4;testing;fake-data;synthetic-data;cohort;ndjson</PackageTags>
   </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Ignixa.FhirFakes\Ignixa.FhirFakes.csproj" />
+  </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Resources\**\*.json;Resources\**\*.md" />

@@ -5,7 +5,9 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.Text;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
@@ -19,8 +21,13 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// </summary>
 internal sealed class DosageTemplate
 {
-    private const string Snomed = "http://snomed.info/sct";
+    private const string Snomed = CodeSystems.SnomedCt;
     private const string FrequencySystem = "http://terminology.hl7.org/CodeSystem/v3-GTSAbbreviation";
+
+    private static readonly byte[] MaxDoseDenominator = Encoding.UTF8.GetBytes(
+        $"}},\"denominator\":{{\"value\":1,\"unit\":\"d\",\"system\":\"{CodeSystems.Ucum}\"}}}}");
+
+    private static readonly byte[] QuantitySystemOpen = Encoding.UTF8.GetBytes($"\",\"system\":\"{CodeSystems.Ucum}\",\"code\":\"");
 
     private readonly byte[][] _requestInstructions;
     private readonly byte[][] _dispenseInstructions;
@@ -77,7 +84,7 @@ internal sealed class DosageTemplate
         {
             output.Write("\"maxDosePerPeriod\":{\"numerator\":{\"value\":"u8);
             Raw(output, dosesPerDay.ToString(CultureInfo.InvariantCulture));
-            output.Write("},\"denominator\":{\"value\":1,\"unit\":\"d\",\"system\":\"http://unitsofmeasure.org\"}}"u8);
+            output.Write(MaxDoseDenominator);
         });
         byte[] dosePart = Segment(output =>
         {
@@ -214,12 +221,12 @@ internal sealed class DosageTemplate
         Raw(output, value);
         output.Write(",\"unit\":\""u8);
         AppendEscaped(output, unit);
-        output.Write("\",\"system\":\"http://unitsofmeasure.org\",\"code\":\""u8);
+        output.Write(QuantitySystemOpen);
         AppendEscaped(output, unit);
         output.Write("\"}"u8);
     }
 
     // ASCII known not to need escaping: names and invariant-culture numbers.
     private static void Raw(ArrayBufferWriter<byte> output, string ascii) =>
-        output.Advance(System.Text.Encoding.ASCII.GetBytes(ascii, output.GetSpan(ascii.Length)));
+        output.Advance(Encoding.ASCII.GetBytes(ascii, output.GetSpan(ascii.Length)));
 }

@@ -143,7 +143,7 @@ public sealed class ValueSetBuilder : FhirResourceBuilder<ValueSetBuilder>
         var valueSetJson = new JsonObject
         {
             ["resourceType"] = "ValueSet",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta()
         };
 

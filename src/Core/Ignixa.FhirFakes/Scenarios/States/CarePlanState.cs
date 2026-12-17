@@ -70,9 +70,16 @@ public sealed class CarePlanState : ScenarioState
     public DateTime? PeriodStart { get; init; }
 
     /// <summary>
-    /// Gets or sets the end date of the care plan period.
+    /// Gets or sets the end date of the care plan period. The predefined plans leave it unset and resolve their end
+    /// date at execution from the scenario clock, so for them this returns <see langword="null"/>.
     /// </summary>
     public DateTime? PeriodEnd { get; init; }
+
+    /// <summary>
+    /// Months after the generation clock's current instant at which the period ends when <see cref="PeriodEnd"/> is
+    /// not set. Used by the predefined plans so the end date follows the injected clock.
+    /// </summary>
+    internal int? PeriodEndMonthsAfterNow { get; init; }
 
     /// <summary>
     /// Gets or sets the description/summary of the care plan.
@@ -112,7 +119,7 @@ public sealed class CarePlanState : ScenarioState
         var node = carePlan.MutableNode;
 
         // Set required fields
-        node["id"] = Guid.NewGuid().ToString();
+        node["id"] = context.NewId("CarePlan");
         node["status"] = Status;
         node["intent"] = Intent;
 
@@ -131,35 +138,16 @@ public sealed class CarePlanState : ScenarioState
         {
             foreach (var category in Categories)
             {
-                categoryArray.Add(new JsonObject
-                {
-                    ["coding"] = new JsonArray
-                    {
-                        new JsonObject
-                        {
-                            ["system"] = category.System,
-                            ["code"] = category.Code,
-                            ["display"] = category.Display
-                        }
-                    }
-                });
+                categoryArray.Add(FhirJson.CodeableConcept(category));
             }
         }
         else
         {
             // Default to assess-plan category (US Core)
-            categoryArray.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://hl7.org/fhir/us/core/CodeSystem/careplan-category",
-                        ["code"] = "assess-plan",
-                        ["display"] = "Assessment and Plan of Treatment"
-                    }
-                }
-            });
+            categoryArray.Add(FhirJson.CodeableConcept(
+                "http://hl7.org/fhir/us/core/CodeSystem/careplan-category",
+                "assess-plan",
+                "Assessment and Plan of Treatment"));
         }
         node["category"] = categoryArray;
 
@@ -185,14 +173,8 @@ public sealed class CarePlanState : ScenarioState
 
         // Set period
         var periodStart = PeriodStart ?? context.CurrentTime;
-        node["period"] = new JsonObject
-        {
-            ["start"] = periodStart.ToString("yyyy-MM-dd")
-        };
-        if (PeriodEnd.HasValue)
-        {
-            node["period"]!.AsObject()["end"] = PeriodEnd.Value.ToString("yyyy-MM-dd");
-        }
+        var periodEnd = PeriodEnd ?? (PeriodEndMonthsAfterNow is { } months ? context.Now.AddMonths(months) : null);
+        node["period"] = FhirDates.Period(periodStart, periodEnd);
 
         // Set created date
         node["created"] = context.CurrentTime.ToString("o");
@@ -254,49 +236,25 @@ public sealed class CarePlanState : ScenarioState
             var activityArray = new JsonArray();
             foreach (var activity in Activities)
             {
-                var activityNode = new JsonObject
+                var detail = new JsonObject
                 {
-                    ["detail"] = new JsonObject
-                    {
-                        ["status"] = activity.Status,
-                        ["code"] = new JsonObject
-                        {
-                            ["coding"] = new JsonArray
-                            {
-                                new JsonObject
-                                {
-                                    ["system"] = activity.Detail.System,
-                                    ["code"] = activity.Detail.Code,
-                                    ["display"] = activity.Detail.Display
-                                }
-                            },
-                            ["text"] = activity.Description ?? activity.Detail.Display
-                        }
-                    }
+                    ["status"] = activity.Status,
+                    ["code"] = FhirJson.CodeableConcept(activity.Detail, activity.Description ?? activity.Detail.Display)
                 };
 
                 // Add description if provided
                 if (!string.IsNullOrEmpty(activity.Description))
                 {
-                    activityNode["detail"]!.AsObject()["description"] = activity.Description;
+                    detail["description"] = activity.Description;
                 }
 
                 // Add scheduled timing if provided
                 if (activity.ScheduledStart.HasValue || activity.ScheduledEnd.HasValue)
                 {
-                    var scheduledPeriod = new JsonObject();
-                    if (activity.ScheduledStart.HasValue)
-                    {
-                        scheduledPeriod["start"] = activity.ScheduledStart.Value.ToString("yyyy-MM-dd");
-                    }
-                    if (activity.ScheduledEnd.HasValue)
-                    {
-                        scheduledPeriod["end"] = activity.ScheduledEnd.Value.ToString("yyyy-MM-dd");
-                    }
-                    activityNode["detail"]!.AsObject()["scheduledPeriod"] = scheduledPeriod;
+                    detail["scheduledPeriod"] = FhirDates.Period(activity.ScheduledStart, activity.ScheduledEnd);
                 }
 
-                activityArray.Add(activityNode);
+                activityArray.Add(new JsonObject { ["detail"] = detail });
             }
             node["activity"] = activityArray;
         }
@@ -460,12 +418,16 @@ public sealed class CarePlanState : ScenarioState
 
     #region Factory Methods
 
+    // Each predefined plan carries a stable Name, which keys its entropy scope: care plans have no defining code, so
+    // without it every predefined plan would share one key and inserting one would shift the others' ids and values.
+
     /// <summary>
     /// Creates a diabetes management care plan.
     /// </summary>
     /// <returns>A configured CarePlanState for diabetes management.</returns>
     public static CarePlanState DiabetesManagementPlan() => new()
     {
+        Name = "DiabetesManagementPlan",
         Title = "Diabetes Management Plan",
         Description = "Comprehensive care plan for Type 2 Diabetes management including blood glucose control, diet, and exercise.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],
@@ -477,7 +439,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "150 minutes moderate exercise weekly"),
             new("scheduled", ActivityCodes.LabWork, "HbA1c every 3 months")
         ],
-        PeriodEnd = DateTime.UtcNow.AddYears(1),
+        PeriodEndMonthsAfterNow = 12,
         Note = "Monitor for complications: retinopathy, nephropathy, neuropathy"
     };
 
@@ -487,6 +449,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for hypertension management.</returns>
     public static CarePlanState HypertensionManagementPlan() => new()
     {
+        Name = "HypertensionManagementPlan",
         Title = "Hypertension Management Plan",
         Description = "Blood pressure control through medication, lifestyle modifications, and regular monitoring.",
         Categories = [CategoryCodes.AssessPlan],
@@ -498,7 +461,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Regular aerobic exercise program"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Follow-up visit in 2 weeks")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Goal: Maintain BP < 130/80 mmHg"
     };
 
@@ -508,6 +471,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for cardiac rehabilitation.</returns>
     public static CarePlanState CardiacRehabilitationPlan() => new()
     {
+        Name = "CardiacRehabilitationPlan",
         Title = "Cardiac Rehabilitation Plan",
         Description = "Post-cardiac event rehabilitation program focusing on exercise, education, and lifestyle modification.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Episode],
@@ -520,7 +484,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.MedicationReview, "Optimize cardiac medications"),
             new("scheduled", ActivityCodes.DietCounseling, "Heart-healthy diet counseling")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(3),
+        PeriodEndMonthsAfterNow = 3,
         Note = "12-week structured cardiac rehabilitation program"
     };
 
@@ -530,6 +494,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for weight management.</returns>
     public static CarePlanState WeightLossPlan() => new()
     {
+        Name = "WeightLossPlan",
         Title = "Weight Management Plan",
         Description = "Structured weight loss program through diet, exercise, and behavioral modification.",
         Categories = [CategoryCodes.AssessPlan],
@@ -541,7 +506,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.PatientEducation, "Behavioral modification support"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Monthly progress review")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Target: 1-2 lbs weight loss per week"
     };
 
@@ -551,6 +516,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for chronic pain management.</returns>
     public static CarePlanState ChronicPainManagementPlan() => new()
     {
+        Name = "ChronicPainManagementPlan",
         Title = "Chronic Pain Management Plan",
         Description = "Multimodal approach to chronic pain management including medication, therapy, and lifestyle modifications.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],
@@ -562,7 +528,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Gentle exercise and stretching program"),
             new("scheduled", ActivityCodes.MedicationReview, "Monthly medication review")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Focus on functional improvement and quality of life"
     };
 
@@ -572,6 +538,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for post-operative recovery.</returns>
     public static CarePlanState PostSurgicalCarePlan() => new()
     {
+        Name = "PostSurgicalCarePlan",
         Title = "Post-Surgical Recovery Plan",
         Description = "Comprehensive post-operative care plan including wound care, pain management, and rehabilitation.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Episode],
@@ -583,7 +550,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.MedicationReview, "Post-op medication management"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Post-op follow-up in 2 weeks")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(2),
+        PeriodEndMonthsAfterNow = 2,
         Note = "Monitor for signs of infection or complications"
     };
 
@@ -593,6 +560,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for smoking cessation.</returns>
     public static CarePlanState SmokingCessationPlan() => new()
     {
+        Name = "SmokingCessationPlan",
         Title = "Smoking Cessation Plan",
         Description = "Structured smoking cessation program with counseling and pharmacotherapy support.",
         Categories = [CategoryCodes.AssessPlan],
@@ -604,7 +572,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.PatientEducation, "Education on smoking health effects"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Regular follow-up monitoring")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(3),
+        PeriodEndMonthsAfterNow = 3,
         Note = "Set quit date and develop personalized quit plan"
     };
 
@@ -614,6 +582,7 @@ public sealed class CarePlanState : ScenarioState
     /// <returns>A configured CarePlanState for mental health management.</returns>
     public static CarePlanState MentalHealthCarePlan() => new()
     {
+        Name = "MentalHealthCarePlan",
         Title = "Mental Health Care Plan",
         Description = "Integrated care plan for mental health management including therapy, medication, and support.",
         Categories = [CategoryCodes.AssessPlan, CategoryCodes.Longitudinal],
@@ -625,7 +594,7 @@ public sealed class CarePlanState : ScenarioState
             new("scheduled", ActivityCodes.ExerciseCounseling, "Physical activity for mental wellness"),
             new("scheduled", ActivityCodes.FollowUpVisit, "Monthly psychiatric follow-up")
         ],
-        PeriodEnd = DateTime.UtcNow.AddMonths(6),
+        PeriodEndMonthsAfterNow = 6,
         Note = "Focus on symptom management and functional improvement"
     };
 

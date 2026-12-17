@@ -28,6 +28,11 @@ writes 30 resource kinds across 13 FHIR resource types.
 | Library | `Ignixa.FhirFakes.Cohort` | Pure generation engine: no file, network or blob I/O, no DI. |
 | CLI | `Ignixa.FhirFakes.Cohort.Cli` (command `ignixa-cohort`) | Runs, plans, shards, manifests, `learn` and `verify`. |
 
+The library builds on [`Ignixa.FhirFakes`](./fhir-fakes.md): it uses Fakes' deterministic primitives
+(`Ignixa.FhirFakes.Determinism`), its US Core terminology (`Ignixa.FhirFakes.Terminology`) and its data-quality fault
+vocabulary (`Ignixa.FhirFakes.DataQuality`), and adds a byte-level engine that writes NDJSON without building object
+graphs, which is what makes petabyte-scale runs practical.
+
 What it is for:
 
 - **Load and scale testing** of FHIR servers and pipelines, from a laptop-sized run to a petabyte.
@@ -146,8 +151,9 @@ print it with `ignixa-cohort model show`.
 | `quirks` | The flavor's systematic temporal quirks (see [Systematic quirks](#systematic-quirks)). |
 | `support` | How much data each section rests on, and the `verify` thresholds (`support.verification`). |
 
-Distributions are closed families sampled in O(1) from one uniform number: `const`, `categorical` (`weights`),
-`quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`). Anything a user may tweak is a keyed
+Distributions are closed families sampled by inverse transform from one uniform number: `const`, `categorical`
+(`weights`), `quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`); categorical and mixture
+selection use a binary search over cumulative weights. Anything a user may tweak is a keyed
 object rather than an array, so it can be addressed by a merge patch or a `--set` path.
 
 ### Layers and precedence
@@ -573,8 +579,10 @@ run order. The guarantees, each covered by tests:
 
 How it is achieved: counter-based randomness keyed by `(seed, patient, provider, scope, slot)` instead of a random stream;
 seed-derived ids; no wall clock, `Random`, `Guid.NewGuid`, `GetHashCode` or dictionary-order dependence; arithmetic-only
-value paths with owned `Exp`/`Log` kernels and integer-scaled decimal formatting; an owned US daylight-saving rule instead
-of the OS time zone database.
+value paths with frozen `Exp`/`Log` kernels and integer-scaled decimal formatting (float-noise faults, and dosing numbers
+taken from the model, use invariant round-trip double formatting); an owned US daylight-saving rule instead
+of the OS time zone database. The hash, keyed random draws, ids and math kernels are the public, frozen
+`Ignixa.FhirFakes.Determinism` primitives that Fakes' own reproducible generation also uses.
 
 **What is reproducible across machines:** uncompressed part bytes, their SHA-256 checksums, and every count and total in
 the manifests. **What is not:** the SHA-256 of `--compress` parts is reproducible only on the same OS and runtime build,

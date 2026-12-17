@@ -3,6 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using Ignixa.FhirFakes.DataQuality;
+
 namespace Ignixa.FhirFakes.Cohort.Messiness;
 
 /// <summary>

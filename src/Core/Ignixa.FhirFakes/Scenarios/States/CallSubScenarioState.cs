@@ -46,11 +46,7 @@ public sealed class CallSubScenarioState : ScenarioState
         // Apply the sub-scenario function to build up states
         var configuredBuilder = SubScenario(tempBuilder);
 
-        // Execute all states from the sub-scenario against the current context
-        var states = configuredBuilder.GetStates();
-        foreach (var state in states)
-        {
-            state.Execute(context, faker);
-        }
+        // Execute all states from the sub-scenario against the current context, keyed under this state's scope
+        ScenarioStateRunner.Run(configuredBuilder.GetStates(), context, faker);
     }
 }

@@ -5,6 +5,7 @@
 
 using Shouldly;
 using Ignixa.FhirFakes.Builders.Profiles;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Models;
@@ -394,5 +395,69 @@ public class PopulationGeneratorTests
         // otherwise population data has no vitals or labs at all.
         var totalObservations = contexts.Sum(c => c.Observations.Count);
         totalObservations.ShouldBeGreaterThan(0, "population wellness visits should record vital sign observations");
+    }
+
+    [Fact]
+    public void GivenNullSchemaProvider_WhenConstructing_ThenThrowsArgumentNullException()
+    {
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => new PopulationGenerator(null!)).ParamName.ShouldBe("schemaProvider");
+    }
+
+    [Fact]
+    public void GivenNullState_WhenGeneratingWithOptions_ThenThrowsBeforeEnumeration()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => generator.Generate(null!, 1, FakeGenerationOptions.Default)).ParamName.ShouldBe("state");
+    }
+
+    [Fact]
+    public void GivenNullOptions_WhenGenerating_ThenThrowsBeforeEnumeration()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act & Assert
+        Should.Throw<ArgumentNullException>(() => generator.Generate("Texas", 1, (FakeGenerationOptions)null!)).ParamName.ShouldBe("options");
+    }
+
+    [Fact]
+    public void GivenNegativeSize_WhenGeneratingWithOptionsOrSeed_ThenThrowsBeforeEnumeration()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act & Assert
+        Should.Throw<ArgumentOutOfRangeException>(() => generator.Generate("Texas", -1, FakeGenerationOptions.Default)).ParamName.ShouldBe("populationSize");
+        Should.Throw<ArgumentOutOfRangeException>(() => generator.Generate("Texas", -1, seed: 3)).ParamName.ShouldBe("populationSize");
+    }
+
+    [Fact]
+    public void GivenZeroSize_WhenGeneratingWithOptions_ThenSequenceIsEmpty()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act
+        var population = generator.Generate("Texas", 0, FakeGenerationOptions.Default).ToList();
+
+        // Assert
+        population.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GivenNegativeSize_WhenGeneratingWithoutOptions_ThenSequenceIsEmptyAsShipped()
+    {
+        // Arrange
+        var generator = new PopulationGenerator(_schemaProvider);
+
+        // Act
+        var population = generator.Generate("Texas", -1).ToList();
+
+        // Assert
+        population.ShouldBeEmpty();
     }
 }

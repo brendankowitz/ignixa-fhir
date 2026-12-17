@@ -4,12 +4,13 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Primitives;
 
 /// <summary>
 /// The text of a FHIR decimal: the exact digits of <see cref="Value"/>, or, with <see cref="FloatNoise"/>, the shortest
-/// round-trip text of the double one binary step above it (<c>Math.BitIncrement</c> of the nearest double), as a
+/// round-trip text of the double one binary step above it (<see cref="FaultValues.WithFloatNoise"/> of the nearest double), as a
 /// computation in binary floating point leaves it: <c>12.3</c> is written <c>12.300000000000002</c>.
 /// </summary>
 /// <remarks>
@@ -57,7 +58,7 @@ internal readonly record struct DecimalLiteral
             return Value.Format(destination);
         }
 
-        double noisy = Math.BitIncrement(Value.ToDouble());
+        double noisy = FaultValues.WithFloatNoise(Value.ToDouble());
         return noisy.TryFormat(destination, out int written, "R", CultureInfo.InvariantCulture)
             ? written
             : throw new ArgumentException($"Formatting {noisy} needs more than the destination's {destination.Length} bytes.", nameof(destination));

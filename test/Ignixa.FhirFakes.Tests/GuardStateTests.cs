@@ -349,9 +349,10 @@ public class GuardStateTests
     [Fact]
     public void GivenPatientAges_WhenGuardChecksAgeAfterDelay_ThenUsesCurrentAge()
     {
-        // Act - Patient starts at 17, ages to 18+ after delay
+        // Act - Patient starts at 17, ages to 18+ after delay. The start date is pinned so the 24 x 30.4375-day
+        // delay spans no leap day and lands exactly on the 19th birthday.
         var scenario = new ScenarioBuilder(_schemaProvider)
-            .WithPatient(age: 17)
+            .WithPatient(age: 17, startDate: new DateTime(2024, 3, 1))
             .AddEncounter("Visit before 18")
             .DelayMonths(24) // 2 years pass
             .AddGuard(GuardState.MinimumAge(18)) // Now patient is 19

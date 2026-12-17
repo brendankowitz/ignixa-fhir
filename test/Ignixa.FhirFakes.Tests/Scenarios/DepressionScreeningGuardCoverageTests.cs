@@ -5,6 +5,7 @@
 
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.FhirFakes.Scenarios.Predefined;
 using Ignixa.Serialization.SourceNodes;
@@ -30,6 +31,8 @@ namespace Ignixa.FhirFakes.Tests.Scenarios;
 public class DepressionScreeningGuardCoverageTests
 {
     private const int MaxAttempts = 50;
+    private const string MajorDepressiveDisorderCode = "370143000";
+    private const string CognitiveBehavioralTherapyCode = "443728008";
 
     private readonly ITestOutputHelper _output;
 
@@ -42,6 +45,7 @@ public class DepressionScreeningGuardCoverageTests
     public void GivenDepressionScreeningScenario_WhenGuardEventuallyPasses_ThenGuardedTailResourcesPassSchemaValidation()
     {
         var schemaProvider = new R4CoreSchemaProvider();
+        var scenario = ScenarioCatalog.Find(nameof(MentalHealthTreatmentScenario.DepressionScreeningAndTreatment))!;
         var guardPassed = false;
         var attemptsUsed = 0;
 
@@ -49,17 +53,25 @@ public class DepressionScreeningGuardCoverageTests
         {
             attemptsUsed = attempt;
 
+            // Generation is deterministic per seed, so each attempt uses a different seed
             ScenarioContext context;
             try
             {
-                context = schemaProvider.DepressionScreeningAndTreatment();
+                context = ScenarioCatalog.Invoke(scenario, schemaProvider, new FakeGenerationOptions { Seed = attempt });
             }
-            catch (InvalidOperationException ex) when (ex.Message.StartsWith("Guard condition not met", StringComparison.Ordinal))
+            catch (ScenarioInvocationException ex) when (ex.InnerException is InvalidOperationException inner
+                && inner.Message.StartsWith("Guard condition not met", StringComparison.Ordinal))
             {
                 continue;
             }
 
             guardPassed = true;
+
+            // The guarded tail must actually have run: diagnosis, SSRI order, CBT procedure and follow-up encounters
+            context.Conditions.ShouldContain(condition => Code(condition, "code") == MajorDepressiveDisorderCode);
+            context.Medications.ShouldNotBeEmpty();
+            context.Procedures.ShouldContain(procedure => Code(procedure, "code") == CognitiveBehavioralTherapyCode);
+            context.Encounters.Count.ShouldBeGreaterThanOrEqualTo(3);
 
             var failures = new List<string>();
             foreach (var resource in context.AllResources)
@@ -83,6 +95,9 @@ public class DepressionScreeningGuardCoverageTests
             "This suggests the probabilistic distribution or the guard's comparison logic is broken, " +
             "not just statistical bad luck.");
     }
+
+    private static string? Code(ResourceJsonNode resource, string element) =>
+        resource.MutableNode()[element]?["coding"]?[0]?["code"]?.GetValue<string>();
 
     private static IReadOnlyList<string> ValidateAndCollectErrors(JsonNode resourceNode, IFhirSchemaProvider schemaProvider)
     {

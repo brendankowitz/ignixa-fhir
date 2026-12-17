@@ -9,10 +9,11 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
 using Ignixa.FhirFakes.Cohort.Tests.Verification;
 using Ignixa.FhirFakes.Cohort.Verification;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
