@@ -27,7 +27,8 @@ public class SchemaBasedFhirResourceFakerExtensionsTests
         entries.Select(e => e!["resource"]!["resourceType"]!.GetValue<string>())
             .ShouldBe(["Patient", "Encounter", "Condition", "Observation", "Observation"]);
 
-        var patientId = entries[0]!["resource"]!["id"]!.GetValue<string>();
+        var patientFullUrl = entries[0]!["fullUrl"]!.GetValue<string>();
+        patientFullUrl.ShouldBe($"urn:uuid:{entries[0]!["resource"]!["id"]!.GetValue<string>()}");
         foreach (var entry in entries)
         {
             var resource = entry!["resource"]!;
@@ -37,7 +38,7 @@ public class SchemaBasedFhirResourceFakerExtensionsTests
             entry["request"]!["url"]!.GetValue<string>().ShouldBe(resourceType);
             if (resourceType != "Patient")
             {
-                resource["subject"]!["reference"]!.GetValue<string>().ShouldBe($"Patient/{patientId}");
+                resource["subject"]!["reference"]!.GetValue<string>().ShouldBe(patientFullUrl);
             }
         }
     }

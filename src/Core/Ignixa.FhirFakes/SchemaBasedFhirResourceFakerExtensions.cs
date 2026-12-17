@@ -63,6 +63,11 @@ public static class SchemaBasedFhirResourceFakerExtensions
     /// <summary>
     /// Creates a transaction bundle containing a patient compartment with related resources.
     /// </summary>
+    /// <remarks>
+    /// Entries are POST requests with client-assigned <c>urn:uuid:{id}</c> fullUrls. Every Encounter,
+    /// Condition, and Observation <c>subject.reference</c> is the patient entry's <c>urn:uuid:{id}</c>
+    /// fullUrl, so a transaction processor resolves it to the server-assigned patient.
+    /// </remarks>
     /// <param name="faker">The faker instance.</param>
     /// <param name="observationCount">Number of observations to create (default: 2).</param>
     /// <param name="conditionCount">Number of conditions to create (default: 1).</param>
@@ -77,7 +82,7 @@ public static class SchemaBasedFhirResourceFakerExtensions
         ArgumentNullException.ThrowIfNull(faker);
 
         var patient = faker.CreatePatient();
-        var subject = $"Patient/{patient.Id}";
+        var subject = $"urn:uuid:{patient.Id}";
         var resources = new List<ResourceJsonNode> { patient };
         AddSubjectResources(resources, encounterCount, faker.CreateEncounter, subject);
         AddSubjectResources(resources, conditionCount, faker.CreateCondition, subject);
