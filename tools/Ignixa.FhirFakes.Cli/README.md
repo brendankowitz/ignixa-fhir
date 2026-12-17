@@ -129,7 +129,7 @@ ignixa-fakes r4 population --out ./output --from Seattle --count 100 --ndjson
 - `--edge-cases [selectors]` - Apply edge-case/fuzz mutations, optionally scoped to families or categories (`resource` command). An unknown selector exits with code `2` before anything is written
 - `--validate` - Validate generated resources against the FHIR schema
 
-**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure, a validation infrastructure failure even with `--include-invalid`, or an unseeded `resource` run that finds existing output), `2` usage error (invalid arguments, unknown scenario/state/selector/theme/density value, unknown `population --from` location, unsupported resource type, including an unknown type with `--density maximum`).
+**Exit codes** (scripting/CI): `0` success, `1` runtime error (generation/I/O failure, a validation infrastructure failure even with `--include-invalid`, or an unseeded `resource` run that finds existing output) or a command-line parse error (a missing required option or argument, an unknown option, or a value of the wrong type such as `--seed abc`), `2` usage error (an invalid `--reference-time` or `--param` value, unknown scenario/state/selector/theme/density value, unknown `population --from` location, unsupported resource type, including an unknown type with `--density maximum`).
 
 ### `resource` and existing files
 
