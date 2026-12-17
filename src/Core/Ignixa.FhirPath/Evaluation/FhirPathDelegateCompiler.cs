@@ -59,13 +59,14 @@ public class FhirPathDelegateCompiler
     /// Returns null if compilation is not supported (will use fallback interpreter).
     /// </summary>
     /// <remarks>
-    /// The delegate meters each call under a budget of its own, started from the context's limits and token, as
-    /// <see cref="FhirPathEvaluator.Evaluate"/> does; starting it observes cancellation first.
+    /// The delegate meters each call under a budget of its own, started from the context's limits and token, and
+    /// binds the input to <c>$this</c> (charging that root scope), as <see cref="FhirPathEvaluator.Evaluate"/> does;
+    /// starting the budget observes cancellation first.
     /// </remarks>
     public Func<IElement, EvaluationContext, IEnumerable<IElement>>? TryCompile(Expression expr)
     {
         var compiled = CompileNode(expr);
-        return compiled is null ? null : (input, ctx) => compiled(input, ctx.StartBudget());
+        return compiled is null ? null : (input, ctx) => compiled(input, ctx.StartBudget().PushThis(input));
     }
 
     private Func<IElement, EvaluationContext, IEnumerable<IElement>>? CompileNode(Expression expr)
@@ -76,9 +77,10 @@ public class FhirPathDelegateCompiler
         // this turns an undersized stack into an exception the filter below lets through.
         RuntimeHelpers.EnsureSufficientExecutionStack();
 
+        Func<IElement, EvaluationContext, IEnumerable<IElement>>? compiled;
         try
         {
-            return expr switch
+            compiled = expr switch
             {
                 // Simple identifier: "name"
                 IdentifierExpression id => CompileIdentifier(id),
@@ -115,6 +117,25 @@ public class FhirPathDelegateCompiler
             // interpreter would hit the same stack limit with less headroom.
             return null;
         }
+
+        if (compiled is null)
+        {
+            return null;
+        }
+
+        // The navigation fast paths fold the scope and sometimes a parent node into one delegate.
+        var nodes = expr switch
+        {
+            ChildExpression child when IsScopeThis(child.Focus) => 2,
+            ChildExpression { Focus: ChildExpression parent } when IsScopeThis(parent.Focus) => 3,
+            PropertyAccessExpression property when IsScopeThis(property.Focus) => 2,
+            _ => 1
+        };
+        return (input, ctx) =>
+        {
+            ctx.Budget.Charge(nodes);
+            return compiled(input, ctx);
+        };
     }
 
     /// <summary>
@@ -245,7 +266,7 @@ public class FhirPathDelegateCompiler
         string funcName = func.FunctionName.ToLowerInvariant();
 #pragma warning restore CA1308 // Normalize strings to uppercase
 
-        return funcName switch
+        var compiled = funcName switch
         {
             "where" => CompileWhereFunction(func),
             "first" => CompileFirstFunction(func),
@@ -258,6 +279,24 @@ public class FhirPathDelegateCompiler
             "oftype" => CompileOfTypeFunction(func),
             _ => null
         };
+
+        if (compiled is null)
+        {
+            return null;
+        }
+
+        var functionName = func.FunctionName;
+        return (input, ctx) => FhirPathEvaluator.BoundEngineStrings(compiled(input, ctx), ctx.Budget, functionName);
+    }
+
+    private Func<IElement, EvaluationContext, IEnumerable<IElement>>? CompileFunctionFocus(Expression? focus)
+    {
+        if (focus is null || CompileNode(focus) is not { } focusFunc)
+        {
+            return null;
+        }
+
+        return (input, ctx) => FhirPathEvaluator.ChargeStringInputs(focusFunc(input, ctx), ctx.Budget);
     }
 
     /// <summary>
@@ -275,7 +314,7 @@ public class FhirPathDelegateCompiler
         if (predicateExpr is not BinaryExpression binary || binary.Operator != "=")
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -292,9 +331,12 @@ public class FhirPathDelegateCompiler
 
             // An indeterminate comparison excludes the item, matching the interpreter's where(), which
             // keeps an element only when its criteria evaluates to a non-empty, true result.
+            // Each item is charged as the interpreter's where() charges it: a $this scope and the criteria node,
+            // then the operands' own nodes and the text the comparison reads.
             return focusResults.Where(item =>
             {
                 ctx.CancellationToken.ThrowIfCancellationRequested();
+                ctx.Budget.Charge(EvaluationContext.ScopeSteps + 1);
 
                 return _fallbackEvaluator.CompareEquality(
                     leftFunc(item, ctx).ToList(),
@@ -316,7 +358,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -353,7 +395,7 @@ public class FhirPathDelegateCompiler
             return (input, ctx) => new[] { CreateBooleanElement(whereFunc(input, ctx).Any()) };
         }
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -377,13 +419,13 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx);
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx));
             int count = results.Count();
             return new[] { CreateIntegerElement(count) };
         };
@@ -400,7 +442,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -423,13 +465,13 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx);
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx));
             var last = results.LastOrDefault();
             return last != null ? new[] { last } : Enumerable.Empty<IElement>();
         };
@@ -446,13 +488,13 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
         return (input, ctx) =>
         {
-            var results = focusFunc(input, ctx).ToList();
+            var results = ctx.Budget.PerItem(focusFunc(input, ctx)).ToList();
             if (results.Count == 0)
                 return Enumerable.Empty<IElement>();
             if (results.Count > 1)
@@ -472,11 +514,11 @@ public class FhirPathDelegateCompiler
         if (func.Arguments.Count > 0)
             return null;
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
-        return (input, ctx) => focusFunc(input, ctx).Skip(1);
+        return (input, ctx) => ctx.Budget.PerItem(focusFunc(input, ctx)).Skip(1);
     }
 
     /// <summary>
@@ -492,7 +534,7 @@ public class FhirPathDelegateCompiler
         if (func.Arguments[0] is not IdentifierExpression idExpr)
             return null; // Cannot compile dynamic type expressions
 
-        var focusFunc = func.Focus != null ? CompileNode(func.Focus) : null;
+        var focusFunc = CompileFunctionFocus(func.Focus);
         if (focusFunc == null)
             return null;
 
@@ -508,7 +550,7 @@ public class FhirPathDelegateCompiler
             // expression must not change meaning because it happened to be compilable. The inline
             // comparison this replaces was exact, so a compiled ofType(Quantity) silently dropped the
             // SimpleQuantity that the interpreted one keeps.
-            return TypeMatcher.FilterByType(focusFunc(input, ctx), typeName, ctx.Schema);
+            return TypeMatcher.FilterByType(ctx.Budget.PerItem(focusFunc(input, ctx)), typeName, ctx.Schema);
         };
     }
 

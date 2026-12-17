@@ -29,6 +29,11 @@ public class GeneralizeSettingTests
         yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "otherValues", "Keep" } }];
         yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "cases", "{\"$this<10\": \"10\"}" }, { "otherValues", "Keep" } }];
         yield return [new Dictionary<string, object> { { "method", "generalize" }, { "cases", "{\"$this<10\": \"10\"}" }, { "otherValues", "Keep" } }];
+        yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "cases", "[\"$this<10\"]" } }];
+        yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "cases", "10" } }];
+        yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "cases", "null" } }];
+        yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "cases", null! } }];
+        yield return [new Dictionary<string, object> { { "path", "Patient.birthDate" }, { "method", "generalize" }, { "cases", "{\"$this<10\": \"10\"}" }, { "otherValues", null! } }];
         yield return [new Dictionary<string, object>()];
         yield return [null!];
     }

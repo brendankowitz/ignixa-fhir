@@ -208,7 +208,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// Yields <paramref name="items"/> unchanged, charging the text of each String at the budget's character rate as
     /// it is read.
     /// </summary>
-    private static IEnumerable<IElement> ChargeStringInputs(IEnumerable<IElement> items, EvaluationBudget budget)
+    internal static IEnumerable<IElement> ChargeStringInputs(IEnumerable<IElement> items, EvaluationBudget budget)
     {
         foreach (var item in items)
         {
@@ -231,7 +231,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// its next step. Only engine-built values (<see cref="ISystemValueElement"/>) are checked: strings read from
     /// the resource are not limited.
     /// </remarks>
-    private static IEnumerable<IElement> BoundEngineStrings(IEnumerable<IElement> results, EvaluationBudget budget, string functionName)
+    internal static IEnumerable<IElement> BoundEngineStrings(IEnumerable<IElement> results, EvaluationBudget budget, string functionName)
     {
         foreach (var result in results)
         {
@@ -392,11 +392,6 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
         if (operatorName is "+" or "-" or "*" or "/" or "div" or "mod")
         {
             return EvaluateArithmetic(operatorName, leftResult, rightResult, context.Budget);
-        }
-
-        if (operatorName is "=" or "!=" or "~" or "!~" or ">" or ">=" or "<" or "<=")
-        {
-            ChargeOperandText(leftResult, rightResult, context.Budget);
         }
 
         return operatorName switch
@@ -1014,6 +1009,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
 
     private bool? CompareEquivalence(List<IElement> left, List<IElement> right, bool equivalent, EvaluationBudget budget)
     {
+        ChargeOperandText(left, right, budget);
         return AreCollectionsEquivalent(left, right, matchNames: false, budget) == equivalent;
     }
 
@@ -1632,6 +1628,8 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// </remarks>
     internal bool? CompareEquality(List<IElement> left, List<IElement> right, bool equals, EvaluationBudget budget)
     {
+        ChargeOperandText(left, right, budget);
+
         // Per FHIRPath official tests: {} = {} and {} != {} both return empty
         // Any comparison involving empty collection returns empty (three-valued logic)
         if (left.Count == 0 || right.Count == 0)
@@ -1879,6 +1877,8 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
         /// </remarks>
         internal bool? CompareOrder(List<IElement> left, List<IElement> right, bool greater, bool orEqual, EvaluationBudget budget)
         {
+            ChargeOperandText(left, right, budget);
+
             if (left.Count == 0 || right.Count == 0)
                 return null;
     

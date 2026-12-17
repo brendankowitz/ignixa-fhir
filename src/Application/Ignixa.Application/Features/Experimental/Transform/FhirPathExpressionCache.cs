@@ -79,12 +79,11 @@ public class FhirPathExpressionCache
         }
         catch (FormatException ex)
         {
-            // A request-supplied expression that does not parse is a client error; logged by type, because the
-            // parser's message quotes the expression.
+            // A request-supplied expression that does not parse is a client error; logged by type only, because
+            // both the parser's message and the expression text can contain user-supplied literals.
             _logger.LogWarning(
-                "Failed to parse FHIRPath expression ({ExceptionType}): {Expression}",
-                ex.GetType().Name,
-                expression.SanitizeExpressionForLog());
+                "Failed to parse FHIRPath expression ({ExceptionType})",
+                ex.GetType().Name);
             throw;
         }
         finally

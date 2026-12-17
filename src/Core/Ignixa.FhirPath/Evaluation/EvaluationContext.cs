@@ -112,7 +112,7 @@ public record EvaluationContext
         ImmutableDictionary<string, ImmutableList<IElement>>.Empty.WithComparers(StringComparer.Ordinal);
 
     /// <summary>Steps charged for entering a per-item scope; see <see cref="PushThis"/>.</summary>
-    private const int ScopeSteps = 4;
+    internal const int ScopeSteps = 4;
 
     private readonly FhirPathEvaluationLimits _limits = FhirPathEvaluationLimits.Default;
 
@@ -275,9 +275,8 @@ public record EvaluationContext
     /// Stops evaluation when cancelled, raising <see cref="OperationCanceledException"/>.
     /// </summary>
     /// <remarks>
-    /// Observed when evaluation starts and then every 1,024 steps, on the interpreted and the compiled path alike,
-    /// so a cancelled request stops within microseconds of work rather than at the end of the expression. Hosts
-    /// pass the request's token here.
+    /// Observed on entry, every 1,024 steps and before regex calls on both paths. A synchronous match
+    /// cannot observe cancellation mid-call; its match timeout is limited by the remaining budget.
     /// </remarks>
     public CancellationToken CancellationToken { get; init; }
 
@@ -351,7 +350,9 @@ public record EvaluationContext
     {
         // A scope is a full context copy plus a variable frame: several node evaluations' worth of work, charged
         // as such so per-item iteration (where, select, all, aggregate) cannot spend the step budget cheaply.
-        Budget.Charge(ScopeSteps);
+        // A context no evaluation has started on has nothing to charge: binding $this there is a host setting up
+        // the context it will evaluate with, and the evaluation it starts is metered from scratch.
+        _budget?.Charge(ScopeSteps);
         return this with { ThisStack = ThisStack.Push(element), Variables = Variables.Fork() };
     }
 

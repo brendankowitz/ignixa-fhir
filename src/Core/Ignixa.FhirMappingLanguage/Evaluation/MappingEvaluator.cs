@@ -217,8 +217,10 @@ public class MappingEvaluator
         }
 
         var enclosingToken = context.CancellationToken;
+        var enclosingMaxErrors = context.MaxErrorsCollected;
         _cancellationToken = timeout.Token;
         context.CancellationToken = timeout.Token;
+        context.MaxErrorsCollected = _options.MaxErrorsCollected;
         try
         {
             execute();
@@ -234,8 +236,16 @@ public class MappingEvaluator
         {
             _cancellationToken = CancellationToken.None;
             context.CancellationToken = enclosingToken;
+            context.MaxErrorsCollected = enclosingMaxErrors;
         }
     }
+
+    private static bool IsUnrecoverable(Exception ex) => ex switch
+    {
+        AggregateException aggregate => aggregate.Flatten().InnerExceptions.Any(IsUnrecoverable),
+        MappingExecutionException { Code: "MAX_RECURSION_EXCEEDED" or "MAX_ELEMENTS_EXCEEDED" or "MAX_ERRORS_EXCEEDED" or "TRANSFORM_TIMEOUT" } => true,
+        _ => ExceptionFilters.IsCritical(ex),
+    };
 
     /// <summary>
     /// The limits the built-in FHIRPath integration evaluates under: the defaults, with
@@ -455,9 +465,8 @@ public class MappingEvaluator
                 VisitRule(group.Rules[i], context, group.Name);
             }
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
-            CheckErrorLimit(context);
             context.AddError($"Error executing group: {ex.Message}", location, "GROUP_EXECUTION_ERROR", ex, groupName: group.Name);
         }
         finally
@@ -484,9 +493,8 @@ public class MappingEvaluator
 
             ExecuteRuleSources(rule, context, 0, new Dictionary<string, IEnumerable<IElement>>(), groupName, location);
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
-            CheckErrorLimit(context);
             context.AddError(
                 $"Error executing rule: {ex.Message}",
                 location,
@@ -584,7 +592,7 @@ public class MappingEvaluator
                     throw new NotSupportedException($"Dependent expression type {dependent.GetType().Name} not supported");
             }
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Error executing dependent expression: {ex.Message}",
@@ -749,7 +757,7 @@ public class MappingEvaluator
                 }
             }
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Error invoking group '{invocation.GroupName}': {ex.Message}",
@@ -792,7 +800,7 @@ public class MappingEvaluator
                         var result = EvaluateSourceExpression(fhirPathCondition, source, element, context).ToList();
                         return result.Count == 1 && result[0].Value is true;
                     }
-                    catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+                    catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
                     {
                         context.AddError($"Error evaluating where condition: {ex.Message}",
                             location, "WHERE_ERROR", ex, ruleName: _currentRuleName,
@@ -842,7 +850,6 @@ public class MappingEvaluator
                         message = $"Cardinality constraint {source.Cardinality} not satisfied: found {count} element(s)";
                     }
 
-                    CheckErrorLimit(context);
                     context.AddError(
                         message,
                         location,
@@ -884,7 +891,7 @@ public class MappingEvaluator
                         }
                     }
                 }
-                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
                 {
                     context.AddError(
                         $"Check condition failed: {ex.Message}",
@@ -969,7 +976,7 @@ public class MappingEvaluator
                         }
                     }
                 }
-                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
                 {
                     context.AddError(
                         $"Error executing log statement: {ex.Message}",
@@ -993,9 +1000,8 @@ public class MappingEvaluator
 
             return contextValuesList;
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
-            CheckErrorLimit(context);
             context.AddError(
                 $"Error visiting source: {ex.Message}",
                 location,
@@ -1116,7 +1122,7 @@ public class MappingEvaluator
                 }
             }
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Error visiting target: {ex.Message}",
@@ -1494,7 +1500,7 @@ public class MappingEvaluator
                     var argValue = argValues[0];
                     args.Add(transform.FunctionName is "reference" or "pointer" or "cast" ? argValue : argValue.Value ?? argValue);
                 }
-                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+                catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
                 {
                     context.AddError(
                         $"Error evaluating transform argument: {ex.Message}",
@@ -1554,7 +1560,7 @@ public class MappingEvaluator
             }
             return result;
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Error executing transform '{transform.FunctionName}': {ex.Message}",
@@ -1604,7 +1610,7 @@ public class MappingEvaluator
                 _ => throw new NotSupportedException($"Expression type {expr.GetType().Name} not supported in this context")
             };
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Error evaluating expression: {ex.Message}",
@@ -1902,21 +1908,6 @@ public class MappingEvaluator
     }
 
     /// <summary>
-    /// Checks if the error collection limit has been exceeded.
-    /// </summary>
-    private void CheckErrorLimit(MappingContext context)
-    {
-        if (context.Errors.Count >= _options.MaxErrorsCollected)
-        {
-            throw new MappingExecutionException(
-                $"Maximum errors collected ({_options.MaxErrorsCollected}). " +
-                $"Stopping evaluation to prevent memory exhaustion.",
-                null,
-                "MAX_ERRORS_EXCEEDED");
-        }
-    }
-
-    /// <summary>
     /// Tracks element creation and checks if limit has been exceeded.
     /// </summary>
     private void TrackElementCreation()
@@ -2003,7 +1994,7 @@ public class MappingEvaluator
             // Apply mutation
             _mutator!.SetProperty(targetResource, fhirPath, element, mutationMode, _cancellationToken);
         }
-        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !ExceptionFilters.IsCritical(ex))
+        catch (Exception ex) when (context.ErrorMode == ErrorMode.Lenient && !IsUnrecoverable(ex))
         {
             context.AddError(
                 $"Failed to mutate target property: {ex.Message}",

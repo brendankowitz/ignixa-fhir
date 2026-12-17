@@ -157,22 +157,24 @@ internal static class FieldResolver
             {
                 throw;
             }
-            catch (FhirPathResourceLimitExceededException ex)
+            catch (FhirPathResourceLimitExceededException)
             {
+                // A regex timeout message can quote a pattern read from a resource field, so neither it nor the
+                // exception, which IncludeExceptionDetails would echo, reaches the client.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage($"FHIRPath expression '{expression.SanitizeExpressionForLog()}' exceeded an evaluation limit: {LogSafeText.Sanitize(ex.Message)}")
+                        .SetMessage("FHIRPath expression exceeded an evaluation limit.")
                         .SetCode(TooCostlyErrorCode)
-                        .SetException(ex)
                         .Build());
             }
             catch (Exception ex) when (!ExceptionFilters.IsCritical(ex))
             {
+                // The message can quote resource values (e.g., a regex built from a field), so neither it nor the
+                // exception, which IncludeExceptionDetails would echo, reaches the client.
                 throw new GraphQLException(
                     ErrorBuilder.New()
-                        .SetMessage($"Error evaluating FHIRPath expression '{expression.SanitizeExpressionForLog()}': {LogSafeText.Sanitize(ex.Message)}")
+                        .SetMessage("Error evaluating FHIRPath expression.")
                         .SetCode("FHIRPATH_INVALID")
-                        .SetException(ex)
                         .Build());
             }
         });
@@ -180,11 +182,11 @@ internal static class FieldResolver
 
     private static void ValidateFhirPathExpression(string expression)
     {
-        if (!FhirPathExpressionParser.TryParse(expression, out _, out var errorMessage))
+        if (!FhirPathExpressionParser.TryParse(expression, out _, out _))
         {
             throw new GraphQLException(
                 ErrorBuilder.New()
-                    .SetMessage($"Invalid FHIRPath expression '{expression.SanitizeExpressionForLog()}': {errorMessage}")
+                    .SetMessage("Invalid FHIRPath expression.")
                     .SetCode("FHIRPATH_INVALID")
                     .Build());
         }

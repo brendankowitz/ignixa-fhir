@@ -25,8 +25,11 @@ namespace Ignixa.FhirPath.Evaluation.Functions;
 /// </remarks>
 internal sealed class RegexSubstitution
 {
-    private RegexSubstitution(int literalLength, int matchReferences, int prefixReferences, int suffixReferences, int inputReferences, int groupReferences)
+    private readonly string _substitution;
+
+    private RegexSubstitution(string substitution, int literalLength, int matchReferences, int prefixReferences, int suffixReferences, int inputReferences, int groupReferences)
     {
+        _substitution = substitution;
         LiteralLength = literalLength;
         MatchReferences = matchReferences;
         PrefixReferences = prefixReferences;
@@ -60,6 +63,15 @@ internal sealed class RegexSubstitution
     /// </summary>
     public bool NeedsCaptures =>
         GroupReferences + MatchReferences + PrefixReferences + SuffixReferences + InputReferences > 0;
+
+    /// <summary>
+    /// The text every match is replaced with when the substitution refers to nothing: the substitution with each
+    /// <c>$$</c> read as one dollar, <see cref="LiteralLength"/> characters long. <see langword="null"/> when
+    /// <see cref="NeedsCaptures"/>, where the text depends on the match. Decoded on access so a no-match or
+    /// rejected preflight never allocates it.
+    /// </summary>
+    public string? Literal =>
+        NeedsCaptures ? null : _substitution.Replace("$$", "$", StringComparison.Ordinal);
 
     /// <summary>
     /// Parses a .NET replacement pattern.
@@ -134,9 +146,12 @@ internal sealed class RegexSubstitution
 
             if (next == '{')
             {
-                var close = substitution.IndexOf('}', i + 2);
-                if (close > 0)
+                // A braced reference cannot contain '$'; if '$' precedes '}', .NET treats "${" as literal and
+                // still expands the embedded '$' reference. Stopping at '$' also keeps unclosed "${" scans linear.
+                var stop = substitution.AsSpan(i + 2).IndexOfAny('}', '$');
+                if (stop >= 0 && substitution[i + 2 + stop] == '}')
                 {
+                    var close = i + 2 + stop;
                     group++;
                     literal += close - i + 1;
                     i = close + 1;
@@ -148,7 +163,7 @@ internal sealed class RegexSubstitution
             i++;
         }
 
-        return new RegexSubstitution(literal, match, prefix, suffix, input, group);
+        return new RegexSubstitution(substitution, literal, match, prefix, suffix, input, group);
     }
 
     /// <summary>

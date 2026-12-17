@@ -183,7 +183,18 @@ internal static class ValueOrdering
         ArgumentNullException.ThrowIfNull(right);
 
         leftValue = left.Value;
-        return TryExpressIn(right, left.Unit, units, out rightValue);
+        if (TryExpressIn(right, left.Unit, units, out rightValue))
+        {
+            return true;
+        }
+
+        if (TryExpressIn(left, right.Unit, units, out leftValue))
+        {
+            rightValue = right.Value;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -725,7 +736,7 @@ internal static class ValueOrdering
             case long longValue:
                 result = longValue;
                 return true;
-            case string text when IsNumericInstanceType(element.InstanceType):
+            case string text when IsNumericInstanceType(element.InstanceType) && text.Length <= MaxNumericTextLength:
                 return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
             default:
                 result = 0d;

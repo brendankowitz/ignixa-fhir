@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 using Ignixa.DeId.Configuration;
+using Ignixa.DeId.Exceptions;
 
 namespace Ignixa.DeId.Tests.Configuration;
 
@@ -83,6 +84,39 @@ public class DeIdOptionsLoaderTests
 
         result.IsSuccess.ShouldBeFalse();
         result.Error.Code.ShouldBe("CONFIG_INVALID_RULE_PATH");
+    }
+
+    [Theory]
+    [InlineData("""[ "$this" ]""")]
+    [InlineData("[]")]
+    [InlineData("5")]
+    [InlineData("1.5")]
+    public void GivenGeneralizeRuleWhoseCasesAreNotAnObject_WhenLoadFromJson_ThenConfigurationIsRejected(string cases)
+    {
+        // Arrange
+        var json = GeneralizeConfig(cases);
+
+        // Act
+        var result = DeIdOptionsLoader.LoadFromJson(json);
+
+        // Assert
+        result.IsSuccess.ShouldBeFalse();
+        result.Error.Code.ShouldBe("CONFIG_INVALID_RULE_PATH");
+        result.Error.Exception.ShouldBeOfType<ConfigurationException>();
+    }
+
+    [Fact]
+    public void GivenGeneralizeRuleWhoseCasesAreAnObject_WhenLoadFromJson_ThenReturnsOptions()
+    {
+        // Arrange
+        var json = GeneralizeConfig("""{ "$this < @2000": "@1990" }""");
+
+        // Act
+        var result = DeIdOptionsLoader.LoadFromJson(json);
+
+        // Assert
+        result.IsSuccess.ShouldBeTrue();
+        result.Value.Rules[0].Method.ShouldBe("GENERALIZE");
     }
 
     [Fact]
@@ -268,4 +302,13 @@ public class DeIdOptionsLoaderTests
         result.Error.Code.ShouldBe("CONFIG_PARSE_ERROR");
         result.Error.Exception.ShouldBeOfType<InvalidOperationException>();
     }
+
+    private static string GeneralizeConfig(string cases) => $$"""
+        {
+            "fhirVersion": "R4",
+            "fhirPathRules": [
+                { "path": "Patient.birthDate", "method": "generalize", "cases": {{cases}}, "otherValues": "redact" }
+            ]
+        }
+        """;
 }

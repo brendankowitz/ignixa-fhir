@@ -185,6 +185,19 @@ internal static class BoundaryFunctions
         }
     }
 
+    /// <summary>
+    /// The most fractional digits a <see cref="decimal"/> holds, and so the highest precision a numeric boundary can
+    /// be rounded to; temporal precisions are counted in digits of a different kind and are not limited by it.
+    /// </summary>
+    private const int MaxDecimalScale = 28;
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a number whose boundary at <paramref name="precision"/> digits
+    /// <see cref="decimal"/> cannot hold - empty, as for any other overflow, decided before rounding refuses it.
+    /// </summary>
+    private static bool IsBeyondDecimalScale(object? value, int precision) =>
+        precision > MaxDecimalScale && value is FhirQuantity or decimal or double or int or long;
+
     private static int GetDefaultPrecisionForElement(IElement element)
     {
         var instanceType = element.InstanceType;
@@ -317,6 +330,11 @@ internal static class BoundaryFunctions
         };
 
         var isTemporal = TemporalOperand.IsTemporal(element.Value, element.InstanceType);
+
+        if (IsBeyondDecimalScale(cleanValue, outputPrecision))
+        {
+            return null;
+        }
 
         // Handle Quantity type (has both value and unit)
         if (element.Value is FhirQuantity qty)

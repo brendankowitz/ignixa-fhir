@@ -22,8 +22,9 @@ public static class LogSafeText
     public const int DefaultMaxLength = 200;
 
     /// <summary>
-    /// Replaces every unsafe character (see <see cref="IsUnsafe"/>) with a space and truncates to <paramref name="maxLength"/> UTF-16 units
-    /// without splitting a surrogate pair. A truncated value ends with a marker naming how many units were dropped.
+    /// Replaces every unsafe character (see <see cref="IsUnsafe"/>) with a space and every unpaired surrogate with
+    /// U+FFFD so the result is valid UTF-16, and truncates to <paramref name="maxLength"/> UTF-16 units without
+    /// splitting a surrogate pair. A truncated value ends with a marker naming how many units were dropped.
     /// </summary>
     /// <param name="value">The text; <see langword="null"/> is returned unchanged.</param>
     /// <param name="maxLength">The longest text to keep; must be positive.</param>
@@ -39,7 +40,7 @@ public static class LogSafeText
         if (keep > maxLength)
         {
             keep = maxLength;
-            if (char.IsHighSurrogate(value[keep - 1]))
+            if (char.IsSurrogatePair(value[keep - 1], value[keep]))
             {
                 keep--;
             }
@@ -48,7 +49,14 @@ public static class LogSafeText
         var builder = new StringBuilder(keep + 32);
         for (var i = 0; i < keep; i++)
         {
-            builder.Append(IsUnsafe(value[i]) ? ' ' : value[i]);
+            var c = value[i];
+            if (i + 1 < keep && char.IsSurrogatePair(c, value[i + 1]))
+            {
+                builder.Append(c).Append(value[++i]);
+                continue;
+            }
+
+            builder.Append(char.IsSurrogate(c) ? '\uFFFD' : IsUnsafe(c) ? ' ' : c);
         }
 
         if (keep < value.Length)
