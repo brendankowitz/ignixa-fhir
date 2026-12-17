@@ -3,6 +3,7 @@
 // Licensed under the MIT License. See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Text.RegularExpressions;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Evaluation;
@@ -162,10 +163,9 @@ internal sealed partial class ReferenceTargetCheck : IValidationCheck
             return entryType;
         }
 
-        Match relative = Relative().Match(written);
-        if (relative.Success)
+        if (TryMatchRelative(written, settings.MaxResourceIdLength, out string? relativeType))
         {
-            return Known(relative.Groups["type"].Value);
+            return Known(relativeType);
         }
 
         // A conditional reference (Type?criteria) names its type before the query.
@@ -175,24 +175,31 @@ internal sealed partial class ReferenceTargetCheck : IValidationCheck
             return Known(conditional.Groups["type"].Value);
         }
 
-        return Uri.TryCreate(written, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https" ? TypeOfUrl(uri) : null;
+        return Uri.TryCreate(written, UriKind.Absolute, out Uri? uri) && uri.Scheme is "http" or "https"
+            ? TypeOfUrl(uri, settings.MaxResourceIdLength)
+            : null;
     }
 
     /// <summary>
     /// An absolute URL's type: the segment before the id, or before <c>id/_history/vid</c>, when the URL can name a resource
-    /// at all (no query, fragment or page, an id of at most 64 characters).
+    /// at all (no query, fragment or page, an id and optional version id of at most <paramref name="maxResourceIdLength"/> characters).
     /// </summary>
-    private string? TypeOfUrl(Uri uri)
+    private string? TypeOfUrl(Uri uri, int maxResourceIdLength)
     {
         string[] segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
-        int typeIndex = segments.Length >= 4 && segments[^2] == "_history" ? segments.Length - 4 : segments.Length - 2;
-        return typeIndex >= 0 && uri.Query.Length == 0 && uri.Fragment.Length == 0 && PlausibleId(segments[typeIndex + 1])
+        bool hasHistory = segments.Length >= 4 && segments[^2] == "_history";
+        int typeIndex = hasHistory ? segments.Length - 4 : segments.Length - 2;
+        return typeIndex >= 0
+            && uri.Query.Length == 0
+            && uri.Fragment.Length == 0
+            && PlausibleId(segments[typeIndex + 1], maxResourceIdLength)
+            && (!hasHistory || PlausibleId(segments[^1], maxResourceIdLength))
             ? Known(segments[typeIndex])
             : null;
     }
 
-    private static bool PlausibleId(string segment) =>
-        segment.Length <= 64
+    private static bool PlausibleId(string segment, int maxResourceIdLength) =>
+        segment.Length <= maxResourceIdLength
         && !segment.EndsWith(".html", StringComparison.OrdinalIgnoreCase)
         && !segment.EndsWith(".htm", StringComparison.OrdinalIgnoreCase);
 
@@ -202,9 +209,73 @@ internal sealed partial class ReferenceTargetCheck : IValidationCheck
 
     private string? Known(string type) => _isResourceType(type) ? type : null;
 
-    // A relative Type/id (a FHIR id), optionally with /_history/vid.
-    [GeneratedRegex("^(?<type>[A-Z][A-Za-z]{1,63})/[A-Za-z0-9\\-\\.]{1,64}(?:/_history/[A-Za-z0-9\\-\\.]{1,64})?$")]
-    private static partial Regex Relative();
+    private static bool TryMatchRelative(string written, int maxResourceIdLength, [NotNullWhen(true)] out string? resourceType)
+    {
+        resourceType = null;
+        ReadOnlySpan<char> span = written.AsSpan();
+
+        int firstSlash = span.IndexOf('/');
+        if (firstSlash < 2 || firstSlash > 64)
+        {
+            return false;
+        }
+
+        if (!IsValidResourceTypeName(span[..firstSlash]))
+        {
+            return false;
+        }
+
+        ReadOnlySpan<char> remainder = span[(firstSlash + 1)..];
+        int secondSlash = remainder.IndexOf('/');
+        if (secondSlash < 0)
+        {
+            if (!FhirIdValidator.IsValid(remainder, maxResourceIdLength))
+            {
+                return false;
+            }
+
+            resourceType = written[..firstSlash];
+            return true;
+        }
+
+        if (!FhirIdValidator.IsValid(remainder[..secondSlash], maxResourceIdLength))
+        {
+            return false;
+        }
+
+        const string HistoryPrefix = "_history/";
+        ReadOnlySpan<char> historyPart = remainder[(secondSlash + 1)..];
+        if (!historyPart.StartsWith(HistoryPrefix, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        if (!FhirIdValidator.IsValid(historyPart[HistoryPrefix.Length..], maxResourceIdLength))
+        {
+            return false;
+        }
+
+        resourceType = written[..firstSlash];
+        return true;
+    }
+
+    private static bool IsValidResourceTypeName(ReadOnlySpan<char> typeSpan)
+    {
+        if (typeSpan.Length < 2 || typeSpan.Length > 64 || !char.IsAsciiLetterUpper(typeSpan[0]))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < typeSpan.Length; i++)
+        {
+            if (!char.IsAsciiLetter(typeSpan[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
 
     // A conditional reference: Type?search-criteria.
     [GeneratedRegex("^(?<type>[A-Z][A-Za-z]{1,63})\\?.+$")]

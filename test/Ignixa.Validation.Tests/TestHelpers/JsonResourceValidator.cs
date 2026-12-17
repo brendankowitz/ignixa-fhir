@@ -45,6 +45,10 @@ internal static class JsonResourceValidator
     public static ValidationResult Validate(string json, ValidationDepth depth) =>
         Validate(json, new ValidationSettings { Depth = depth }, Core.Value);
 
+    /// <summary>Validates <paramref name="json"/> with <paramref name="settings"/> against the core definitions.</summary>
+    public static ValidationResult Validate(string json, ValidationSettings settings) =>
+        Validate(json, settings, Core.Value);
+
     /// <summary>Validates <paramref name="json"/> with <paramref name="settings"/> against <paramref name="resolver"/>'s schemas.</summary>
     public static ValidationResult Validate(string json, ValidationSettings settings, ProfileAwareValidationSchemaResolver resolver)
     {

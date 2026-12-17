@@ -29,7 +29,6 @@ public class TypeCheck : IValidationCheck
     private const int MaxStringByteLength = 1024 * 1024;
 
     // Regex patterns for primitive type validation (from FHIR spec)
-    private static readonly Regex IdPattern = new(@"^[A-Za-z0-9\-\.]{1,64}$", RegexOptions.Compiled);
     private static readonly Regex DatePattern = new(@"^\d{4}(-\d{2}(-\d{2})?)?$", RegexOptions.Compiled);
     private static readonly Regex DateTimePatternStrict = new(@"^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[\+\-]\d{2}:\d{2}))?)?)?$", RegexOptions.Compiled);
     private static readonly Regex DateTimePatternPermissive = new(@"^\d{4}(-\d{2}(-\d{2}(T\d{2}:\d{2}:\d{2}(\.\d+)?)?(Z|[\+\-]\d{2}:\d{2})?)?)?$", RegexOptions.Compiled);
@@ -235,7 +234,7 @@ public class TypeCheck : IValidationCheck
         return _expectedType switch
         {
             "string" => true, // All text is valid string
-            "id" => IdPattern.IsMatch(text), // FHIR id datatype (Resource.id): [A-Za-z0-9\-\.]{1,64}
+            "id" => FhirIdValidator.IsValid(text, settings.MaxResourceIdLength), // FHIR id datatype (Resource.id): [A-Za-z0-9\-\.]{1,MaxResourceIdLength}
             // Boolean comparison is case-insensitive to handle both JSON "true"/"false"
             // and .NET boolean ToString() which returns "True"/"False"
             "boolean" => text.Equals("true", StringComparison.OrdinalIgnoreCase) ||
