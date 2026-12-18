@@ -3,11 +3,12 @@
 // Licensed under the MIT License (MIT).See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text.Json.Nodes;
 using EnsureThat;
 using Ignixa.Abstractions;
-using Ignixa.Specification;
 using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Serialization.SourceNodes;
+using Ignixa.Specification;
 
 namespace Ignixa.Search.Indexing;
 
@@ -43,18 +44,17 @@ public class LightweightReferenceToElementResolver : IReferenceToElementResolver
 
         ReferenceSearchValue parsed = _referenceParser.Parse(reference);
 
-        if (parsed == null)
+        if (parsed == null || string.IsNullOrWhiteSpace(parsed.ResourceType))
         {
             return null;
         }
 
-        // Create a minimal FHIR resource with just resourceType and id
-        string json = $"{{\"resourceType\":\"{parsed.ResourceType}\",\"id\":\"{parsed.ResourceId}\"}}";
+        var jsonObject = new JsonObject
+        {
+            ["resourceType"] = parsed.ResourceType,
+            ["id"] = parsed.ResourceId,
+        };
 
-        // ToElement returns SchemaAwareElement which implements both ITypedElement and IElement
-        var typedElement = ResourceJsonNode.Parse(json).ToElement(_schemaProvider);
-
-        // Cast to IElement (SchemaAwareElement implements both interfaces)
-        return (IElement)typedElement;
+        return new ResourceJsonNode(jsonObject).ToElement(_schemaProvider);
     }
 }
