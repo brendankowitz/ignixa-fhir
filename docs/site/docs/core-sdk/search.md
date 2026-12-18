@@ -209,6 +209,12 @@ For R4 `QuestionnaireResponse`, the built-in `item-subject` parameter now uses t
 R4B predicate `extension(url).exists()` instead of `hasExtension()`. New writes index
 the marked answers. Existing records do not gain those entries until rewritten or reindexed.
 
+A composite component expression is evaluated with the indexed resource as `%rootResource`, so
+`%rootResource`, `resolve()` of a contained reference and `getResourceKey()` in a component read
+that resource. Earlier builds bound them to the element the composite's expression selected. No
+shipped composite uses them; resources indexed for a custom composite that does keep their earlier
+entries until rewritten or reindexed.
+
 ## Compartment Support
 
 ### CompartmentDefinitionManager

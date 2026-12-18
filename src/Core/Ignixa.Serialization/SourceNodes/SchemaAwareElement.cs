@@ -84,6 +84,7 @@ internal class SchemaAwareElement : IElement
     // ConditionalWeakTable anchors the entry's lifetime to the schema: tenant providers are loaded and
     // dropped at runtime, and a static dictionary would root every one of them forever.
     private static readonly ConditionalWeakTable<ISchema, ConcurrentDictionary<ChildResolutionKey, ChildResolution>> SharedChildResolutions = new();
+    private static readonly ConditionalWeakTable<IType, string[]> ChoiceBaseNamesByType = new();
 
     /// <summary>
     /// Identifies a child resolution within one schema's partition. Reference equality on the parent
@@ -141,13 +142,13 @@ internal class SchemaAwareElement : IElement
     // same reason as before: ResourceJsonNode.InvalidateCaches() drops the cached tree, and a re-derived
     // tree starts with empty caches.
     //
-    // The cache is a small immutable array replaced by compare-and-swap: an element is asked for a handful
-    // of distinct names, readers never lock, and a losing race adopts the winner's list so every caller
-    // sees a single instance per name.
+    // The cache is a small immutable array of present child lists replaced by compare-and-swap.
+    // Misses are never appended: indexing probes dozens of absent property names per resource, so
+    // caching empty results would turn a handful of hits into O(k^2) array copies.
     private ChildList[]? _childLists;
 
     /// <summary>One materialized child list: the child name asked for (null meaning "all") and the elements.</summary>
-    private sealed record ChildList(string? Name, IReadOnlyList<IElement> Children);
+    private readonly record struct ChildList(string? Name, IReadOnlyList<IElement> Children);
 
     // OPTIMIZATION: FHIR primitive type mapping (static to avoid repeated allocations)
     // Reference: http://hl7.org/fhir/datatypes.html
@@ -369,7 +370,12 @@ internal class SchemaAwareElement : IElement
             return cached;
         }
 
-        var materialized = MaterializeChildren(name);
+        IReadOnlyList<IElement> materialized = MaterializeChildren(name);
+        if (materialized.Count == 0)
+        {
+            return Array.Empty<IElement>();
+        }
+
         while (true)
         {
             var current = Volatile.Read(ref _childLists);
@@ -396,11 +402,11 @@ internal class SchemaAwareElement : IElement
             return null;
         }
 
-        foreach (var list in lists)
+        for (int i = 0; i < lists.Length; i++)
         {
-            if (string.Equals(list.Name, name, StringComparison.Ordinal))
+            if (string.Equals(lists[i].Name, name, StringComparison.Ordinal))
             {
-                return list.Children;
+                return lists[i].Children;
             }
         }
 
@@ -409,77 +415,131 @@ internal class SchemaAwareElement : IElement
 
     private IReadOnlyList<IElement> MaterializeChildren(string? name)
     {
-        // Handle polymorphic properties (value[x] in FHIR spec)
-        // According to FHIRPath N1 spec section 3.2, accessing "value" should match
+        // Try exact match first (or all children when name is null / explicit [x]).
+        IReadOnlyList<IElement> exact = WrapChildren(_source.Children(name));
+        if (exact.Count > 0 || name is null || name.EndsWith("[x]", StringComparison.Ordinal))
+        {
+            return exact;
+        }
+
+        // Handle polymorphic properties (value[x] in FHIR spec): accessing "value" matches
         // "valueCode", "valueString", "valueQuantity", etc.
-        IEnumerable<ISourceNavigator> sourceChildren;
-
-        if (name != null && !name.EndsWith("[x]", StringComparison.Ordinal))
+        var cachedTypeDef = TypeDefinition;
+        if (cachedTypeDef is null || !IsChoiceElementName(cachedTypeDef, name))
         {
-            // Try exact match first
-            sourceChildren = _source.Children(name);
+            return Array.Empty<IElement>();
+        }
 
-            // If no exact match and we have a definition, check for polymorphic (choice) properties
-            if (!sourceChildren.Any())
+        if (_source is JsonNodeSourceNode jsonSource)
+        {
+            return WrapChildren(jsonSource.ChildrenWithPrefix(name));
+        }
+
+        return WrapChildrenWithPrefix(_source.Children(), name);
+    }
+
+    private IReadOnlyList<IElement> WrapChildren(IEnumerable<ISourceNavigator> sourceChildren)
+    {
+        if (sourceChildren is IReadOnlyList<ISourceNavigator> list)
+        {
+            if (list.Count == 0)
             {
-                var cachedTypeDef = TypeDefinition;
-                if (cachedTypeDef != null)
-                {
-                    // Check if this is a choice element (IsChoiceElement == true)
-                    // OR if there's an element with [x] suffix
-                    var choiceName = name + "[x]";
-                    var choiceElement = cachedTypeDef.Children
-                        .FirstOrDefault(e => (e.Info.Name == name && e.Info.IsChoiceElement) ||
-                                              e.Info.Name == choiceName);
-
-                    // If this element is polymorphic, match any child starting with the name
-                    if (choiceElement != null)
-                    {
-                        sourceChildren = _source.Children()
-                            .Where(c => c.Name.StartsWith(name, StringComparison.Ordinal) && c.Name.Length > name.Length);
-                    }
-                }
+                return Array.Empty<IElement>();
             }
-        }
-        else
-        {
-            // No name filter or explicit [x] - return all children
-            sourceChildren = _source.Children(name);
+
+            var array = new IElement[list.Count];
+            for (int i = 0; i < list.Count; i++)
+            {
+                array[i] = WrapChild(list[i]);
+            }
+
+            return array;
         }
 
-        // Wrap source children in IElement
-        var result = new List<IElement>();
+        List<IElement>? result = null;
         foreach (var child in sourceChildren)
         {
-            // OPTIMIZATION: Use cached type definition lookup (immutable per instance)
-            var cachedTypeDef = TypeDefinition;
-            IType? childDef = null;
-            string? childInstanceType = null;
-
-            if (cachedTypeDef != null)
-            {
-                // One memoised lookup answers both questions. These used to be computed separately,
-                // each re-deriving the same "Parent.child" probe on every navigation.
-                var resolution = ResolveChild(cachedTypeDef, child.Name, _schema);
-                childInstanceType = resolution.QualifiedInstanceType;
-                childDef = resolution.Definition;
-            }
-
-            // If we didn't already determine the instance type (not a BackboneElement),
-            // derive it using the standard method
-            if (childInstanceType == null)
-            {
-                childInstanceType = DeriveInstanceType(child, childDef);
-            }
-
-            // Create child node with explicit instance type
-            result.Add(new SchemaAwareElement(child, _schema, childDef, childInstanceType));
+            result ??= [];
+            result.Add(WrapChild(child));
         }
 
-        // Frozen to an array before being cached. The list is now handed to every caller that navigates
-        // this node, and an IReadOnlyList<T> that is really a List<T> can be cast back to a mutable one.
-        // An empty result is the common case for a name a document does not carry, so it costs nothing.
-        return result.Count == 0 ? Array.Empty<IElement>() : result.ToArray();
+        return result is null ? Array.Empty<IElement>() : result.ToArray();
+    }
+
+    private IReadOnlyList<IElement> WrapChildrenWithPrefix(IEnumerable<ISourceNavigator> sourceChildren, string prefix)
+    {
+        List<IElement>? result = null;
+        foreach (var child in sourceChildren)
+        {
+            if (child.Name.Length > prefix.Length && child.Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                result ??= [];
+                result.Add(WrapChild(child));
+            }
+        }
+
+        return result is null ? Array.Empty<IElement>() : result.ToArray();
+    }
+
+    private SchemaAwareElement WrapChild(ISourceNavigator child)
+    {
+        var cachedTypeDef = TypeDefinition;
+        IType? childDef = null;
+        string? childInstanceType = null;
+
+        if (cachedTypeDef != null)
+        {
+            var resolution = ResolveChild(cachedTypeDef, child.Name, _schema);
+            childInstanceType = resolution.QualifiedInstanceType;
+            childDef = resolution.Definition;
+        }
+
+        if (childInstanceType == null)
+        {
+            childInstanceType = DeriveInstanceType(child, childDef);
+        }
+
+        return new SchemaAwareElement(child, _schema, childDef, childInstanceType);
+    }
+
+    private static bool IsChoiceElementName(IType typeDef, string name)
+    {
+        string[] choiceBaseNames = ChoiceBaseNamesByType.GetValue(typeDef, static t => ComputeChoiceBaseNames(t));
+        for (int i = 0; i < choiceBaseNames.Length; i++)
+        {
+            if (string.Equals(choiceBaseNames[i], name, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string[] ComputeChoiceBaseNames(IType typeDef)
+    {
+        List<string>? names = null;
+        foreach (var child in typeDef.Children)
+        {
+            string? childName = child.Info.Name;
+            if (childName is null)
+            {
+                continue;
+            }
+
+            if (childName.EndsWith("[x]", StringComparison.Ordinal))
+            {
+                names ??= [];
+                names.Add(childName[..^3]);
+            }
+            else if (child.Info.IsChoiceElement)
+            {
+                names ??= [];
+                names.Add(childName);
+            }
+        }
+
+        return names is null ? [] : names.ToArray();
     }
 
     /// <summary>
