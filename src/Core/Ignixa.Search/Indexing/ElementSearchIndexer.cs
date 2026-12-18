@@ -21,8 +21,11 @@ namespace Ignixa.Search.Indexing;
 /// <summary>
 /// Provides a mechanism to create search indices.
 /// </summary>
-public partial class ElementSearchIndexer : ISearchIndexer
+public partial class ElementSearchIndexer : IPolicySearchIndexer
 {
+    private const string EvaluationStage = "Evaluation";
+    private const string ConversionStage = "Conversion";
+
     private readonly IElementToSearchValueConverterManager _fhirElementTypeConverterManager;
     private readonly ILogger<ElementSearchIndexer> _logger;
     private readonly IReferenceToElementResolver _referenceToElementResolver;
@@ -54,9 +57,13 @@ public partial class ElementSearchIndexer : ISearchIndexer
     }
 
     /// <inheritdoc />
-    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource)
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource) => Extract(resource, SearchExtractionOptions.Default);
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource, SearchExtractionOptions options)
     {
         EnsureArg.IsNotNull(resource, nameof(resource));
+        EnsureArg.IsNotNull(options, nameof(options));
 
         var entries = new List<SearchIndexEntry>();
 
@@ -87,10 +94,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
 
         IEnumerable<SearchParameterInfo> searchParameters = _searchParameterDefinitionManager.GetSearchParameters(resource.InstanceType);
 
-        // Resolved once, up front: every failure below is logged per search parameter, and without this the
-        // logs name an expression and a type but not which resource carried them, so a resource left
-        // permanently unindexed cannot be found again to reindex it.
-        string resourceIdentity = DescribeResource(resource);
+        var scope = new ExtractionScope(resource.InstanceType, DescribeResource(resource), options);
 
         foreach (SearchParameterInfo searchParameter in searchParameters)
         {
@@ -99,9 +103,9 @@ public partial class ElementSearchIndexer : ISearchIndexer
                 continue;
 
             if (searchParameter.Type == SearchParamType.Composite)
-                entries.AddRange(ProcessCompositeSearchParameter(searchParameter, resource, context, resourceIdentity));
+                entries.AddRange(ProcessCompositeSearchParameter(searchParameter, resource, context, scope));
             else
-                entries.AddRange(ProcessNonCompositeSearchParameter(searchParameter, resource, context, resourceIdentity));
+                entries.AddRange(ProcessNonCompositeSearchParameter(searchParameter, resource, context, scope));
         }
 
         MarkMinMaxValues(entries);
@@ -171,34 +175,16 @@ public partial class ElementSearchIndexer : ISearchIndexer
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, string resourceIdentity)
+    private IEnumerable<SearchIndexEntry> ProcessCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
     {
         Debug.Assert(searchParameter?.Type == SearchParamType.Composite, "The search parameter must be composite.");
 
         SearchParameterInfo compositeSearchParameterInfo = searchParameter;
 
-        // Materialized inside the try for the same reason as the two ExtractSearchValues paths below: this
-        // method is itself a yield iterator, so a lazy enumerable escaping here would not be enumerated until
-        // Extract's entries.AddRange, well past this catch and outside ISearchIndexer.Extract's control -
-        // turning one malformed composite expression into a failed create or update of the whole resource.
-        IEnumerable<IElement> rootObjects = Enumerable.Empty<IElement>();
-
-        try
-        {
-            rootObjects = resource.Select(searchParameter.Expression, context).ToList();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
-        {
-            Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(searchParameter.Expression)!, resource.InstanceType, searchParameter.Url.ToString(), resourceIdentity);
-        }
-        catch (Exception ex)
-        {
-            Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(searchParameter.Expression)!, resource.InstanceType, searchParameter.Url.ToString(), resourceIdentity);
-        }
+        // This method is itself a yield iterator, so a lazy enumerable escaping here would not be enumerated
+        // until Extract's entries.AddRange, outside ISearchIndexer.Extract's control - turning one malformed
+        // composite expression into a failed create or update of the whole resource. SelectOrLog materializes.
+        IReadOnlyList<IElement> rootObjects = SelectOrLog(resource, searchParameter.Expression, context, searchParameter.Url.ToString(), scope);
 
         foreach (IElement rootObject in rootObjects)
         {
@@ -238,7 +224,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
                     rootObject,
                     component.Expression,
                     context,
-                    resourceIdentity);
+                    scope);
 
                 // Filter out any search value that's not valid as a composite component.
                 extractedComponentValues = extractedComponentValues
@@ -261,7 +247,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessNonCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, string resourceIdentity)
+    private IEnumerable<SearchIndexEntry> ProcessNonCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
     {
         EnsureArg.IsNotNull(searchParameter, nameof(searchParameter));
         Debug.Assert(searchParameter.Type != SearchParamType.Composite, "The search parameter must be non-composite.");
@@ -281,7 +267,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
                      resource,
                      searchParameter.Expression,
                      context,
-                     resourceIdentity))
+                     scope))
             yield return new SearchIndexEntry(searchParameterInfo, searchValue);
     }
 
@@ -292,7 +278,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
         IElement element,
         string fhirPathExpression,
         EvaluationContext context,
-        string resourceIdentity)
+        ExtractionScope scope)
     {
         // Use the component definition type to determine the search value type.
         // This ensures consistency between indexing and querying.
@@ -300,34 +286,13 @@ public partial class ElementSearchIndexer : ISearchIndexer
 
         var results = new List<ISearchValue>();
 
-        // Materialized inside the try: element.Select returns a lazy enumerable, so enumerating it
-        // outside would raise evaluation errors past this catch and fail the whole write.
-        IEnumerable<IElement> extractedValues = Enumerable.Empty<IElement>();
-
-        try
-        {
-            extractedValues = element.Select(fhirPathExpression, context).ToList();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
-        {
-            Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, resourceIdentity);
-        }
-        catch (Exception ex)
-        {
-            Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, resourceIdentity);
-        }
-
-        Debug.Assert(extractedValues != null, "The extracted values should not be null.");
+        IReadOnlyList<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
 
         foreach (IElement extractedValue in extractedValues)
         {
             if (string.IsNullOrEmpty(extractedValue.InstanceType))
             {
-                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, resourceIdentity);
+                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
                 continue;
             }
 
@@ -365,7 +330,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
                 }
             }
 
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, resourceIdentity);
+            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
 
             if (searchValues != null)
             {
@@ -401,35 +366,13 @@ public partial class ElementSearchIndexer : ISearchIndexer
         IElement element,
         string fhirPathExpression,
         EvaluationContext context,
-        string resourceIdentity)
+        ExtractionScope scope)
     {
         Debug.Assert(searchParameterType != SearchParamType.Composite, "The search parameter must be non-composite.");
 
         var results = new List<ISearchValue>();
 
-        // For simple value type, we can parse the expression directly.
-        // Materialized inside the try: element.Select returns a lazy enumerable, so enumerating it
-        // outside would raise evaluation errors past this catch and fail the whole write.
-        IEnumerable<IElement> extractedValues = Enumerable.Empty<IElement>();
-
-        try
-        {
-            extractedValues = element.Select(fhirPathExpression, context).ToList();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
-        {
-            Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, resourceIdentity);
-        }
-        catch (Exception ex)
-        {
-            Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, resourceIdentity);
-        }
-
-        Debug.Assert(extractedValues != null, "The extracted values should not be null.");
+        IEnumerable<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
 
         // If there is target set, then filter the extracted values to only those types.
         if (searchParameterType == SearchParamType.Reference &&
@@ -465,7 +408,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
         {
             if (string.IsNullOrEmpty(extractedValue.InstanceType))
             {
-                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, resourceIdentity);
+                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
                 continue;
             }
 
@@ -476,7 +419,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
                 continue;
             }
 
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, resourceIdentity);
+            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
 
             if (searchValues != null)
             {
@@ -548,7 +491,43 @@ public partial class ElementSearchIndexer : ISearchIndexer
     }
 
     /// <summary>
-    /// Runs a converter and contains anything it throws to the one value being converted.
+    /// Evaluates <paramref name="fhirPathExpression"/> and, unless <paramref name="scope"/> is strict, contains anything
+    /// it throws to the one search parameter being extracted.
+    /// <para>
+    /// Materialized inside the try: <c>Select</c> returns a lazy enumerable, so enumerating it outside would raise
+    /// evaluation errors past this catch and fail the whole write.
+    /// </para>
+    /// </summary>
+    private IReadOnlyList<IElement> SelectOrLog(
+        IElement element,
+        string fhirPathExpression,
+        EvaluationContext context,
+        string searchParameterDefinitionUrl,
+        ExtractionScope scope)
+    {
+        try
+        {
+            return element.Select(fhirPathExpression, context).ToList();
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            if (IsExpectedEvaluationFailure(ex))
+                Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
+            else
+                Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
+
+            ThrowIfStrict(scope, searchParameterDefinitionUrl, EvaluationStage, ex);
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Runs a converter and, unless <paramref name="scope"/> is strict, contains anything it throws to the one value
+    /// being converted.
     /// <para>
     /// Converters are free to return a lazy sequence - several are <c>yield</c> iterators, so no conversion
     /// work happens until the caller enumerates. That enumeration used to sit outside the try guarding
@@ -562,7 +541,7 @@ public partial class ElementSearchIndexer : ISearchIndexer
         IElement extractedValue,
         string fhirPathExpression,
         string searchParameterDefinitionUrl,
-        string resourceIdentity)
+        ExtractionScope scope)
     {
         try
         {
@@ -579,22 +558,32 @@ public partial class ElementSearchIndexer : ISearchIndexer
         }
         catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
         {
-            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, resourceIdentity);
+            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
+            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
             return [];
         }
         catch (Exception ex)
         {
             // Unlike a bad literal or an unimplemented FHIRPath function, a NullReferenceException or
             // InvalidCastException reaching here means the converter itself is broken - it is a code
-            // defect, not a data-quality problem. Failing the whole write over it would still be worse
-            // than the one missing search parameter (see the "Materialized inside the try" containment
-            // rationale on ExtractCompositeComponentSearchValues and ExtractSearchValues above), so this
-            // stays contained. But it must not be logged identically to an expected miss: Error, not
-            // Warning, so it surfaces to whatever is watching Error-level logs instead of blending into
-            // routine "this literal didn't parse" noise.
-            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, resourceIdentity);
+            // defect, not a data-quality problem. Under the default mode, failing the whole write over it
+            // would still be worse than the one missing search parameter (see SelectOrLog above), so this
+            // stays contained unless the caller asked for strict. But it must not be logged identically to
+            // an expected miss: Error, not Warning, so it surfaces to whatever is watching Error-level logs
+            // instead of blending into routine "this literal didn't parse" noise.
+            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
+            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
             return [];
         }
+    }
+
+    /// <summary>
+    /// Thrown from inside a catch block, never inside a try, so no containment catch in this class can swallow it.
+    /// </summary>
+    private static void ThrowIfStrict(ExtractionScope scope, string searchParameterDefinitionUrl, string stage, Exception failure)
+    {
+        if (scope.Options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure)
+            throw new SearchIndexingException(searchParameterDefinitionUrl, scope.ResourceType, stage, failure);
     }
 
     /// <summary>
@@ -667,6 +656,14 @@ public partial class ElementSearchIndexer : ISearchIndexer
                 throw new ArgumentOutOfRangeException(nameof(searchParamType), searchParamType, null);
         }
     }
+
+    /// <param name="ResourceType">The type of the resource being indexed.</param>
+    /// <param name="ResourceIdentity">
+    /// The "ResourceType/id" label every failure is logged with. Without it the logs name an expression and a type
+    /// but not which resource carried them, so a resource left unindexed cannot be found again to reindex it.
+    /// </param>
+    /// <param name="Options">This call's failure handling.</param>
+    private readonly record struct ExtractionScope(string ResourceType, string ResourceIdentity, SearchExtractionOptions Options);
 
     private static partial class Log
     {

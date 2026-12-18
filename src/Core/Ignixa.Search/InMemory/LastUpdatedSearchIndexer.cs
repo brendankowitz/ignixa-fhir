@@ -33,7 +33,7 @@ namespace Ignixa.Search.InMemory;
 /// <para>Experimental (<c>IGNIXAEXP001</c>).</para>
 /// </remarks>
 [Experimental(InMemoryExperimental.DiagnosticId)]
-public sealed partial class LastUpdatedSearchIndexer : ISearchIndexer
+public sealed partial class LastUpdatedSearchIndexer : IPolicySearchIndexer
 {
     private readonly ISearchIndexer _inner;
     private readonly ISearchParameterDefinitionManager _definitions;
@@ -53,11 +53,13 @@ public sealed partial class LastUpdatedSearchIndexer : ISearchIndexer
         _logger = logger;
     }
 
-    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource)
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource) => Extract(resource, SearchExtractionOptions.Default);
+
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource, SearchExtractionOptions options)
     {
         ArgumentNullException.ThrowIfNull(resource);
 
-        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource);
+        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource, options);
         if (resource.FirstChild("meta")?.FirstChild("lastUpdated") is not { } lastUpdated ||
             !_definitions.TryGetSearchParameter(resource.InstanceType, SearchParameterNames.LastUpdated, out SearchParameterInfo parameter))
         {

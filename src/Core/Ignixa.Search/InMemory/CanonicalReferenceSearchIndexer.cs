@@ -43,7 +43,7 @@ namespace Ignixa.Search.InMemory;
 /// </para>
 /// </remarks>
 [Experimental(InMemoryExperimental.DiagnosticId)]
-public sealed class CanonicalReferenceSearchIndexer : ISearchIndexer
+public sealed class CanonicalReferenceSearchIndexer : IPolicySearchIndexer
 {
     private const string CanonicalType = "canonical";
 
@@ -63,11 +63,13 @@ public sealed class CanonicalReferenceSearchIndexer : ISearchIndexer
         _definitions = definitions;
     }
 
-    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource)
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource) => Extract(resource, SearchExtractionOptions.Default);
+
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource, SearchExtractionOptions options)
     {
         ArgumentNullException.ThrowIfNull(resource);
 
-        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource);
+        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource, options);
         IReadOnlyList<SearchParameterInfo> parameters = _parametersByType.GetOrAdd(resource.InstanceType, CanonicalReferenceParameters);
         if (parameters.Count == 0)
         {

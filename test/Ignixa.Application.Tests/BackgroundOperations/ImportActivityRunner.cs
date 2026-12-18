@@ -38,15 +38,23 @@ internal static class ImportActivityRunner
     public static async Task<StreamingImportFileOutput> RunAsync(IFhirVersionContext versions, IFhirRepository repository) =>
         JsonSerializer.Deserialize<StreamingImportFileOutput>(await RunActivityAsync(versions, repository))!;
 
+    /// <summary>Imports <paramref name="lines"/> as one NDJSON file, batching <paramref name="batchSize"/> resources per write.</summary>
+    public static async Task<StreamingImportFileOutput> RunAsync(
+        IFhirVersionContext versions, IFhirRepository repository, IEnumerable<string> lines, int batchSize) =>
+        JsonSerializer.Deserialize<StreamingImportFileOutput>(await RunActivityAsync(versions, repository, lines, batchSize))!;
+
     /// <summary>Runs the activity over a file holding <paramref name="fileLines"/> copies of the patient.</summary>
-    public static Task<string> RunActivityAsync(IFhirVersionContext versions, IFhirRepository repository, int fileLines = 1)
+    public static Task<string> RunActivityAsync(IFhirVersionContext versions, IFhirRepository repository, int fileLines = 1) =>
+        RunActivityAsync(versions, repository, Enumerable.Repeat(Patient, fileLines), batchSize: 1);
+
+    private static Task<string> RunActivityAsync(IFhirVersionContext versions, IFhirRepository repository, IEnumerable<string> lines, int batchSize)
     {
         var tenants = Substitute.For<ITenantConfigurationStore>();
         tenants.GetTenantConfigurationAsync(1, Arg.Any<CancellationToken>())
             .Returns(new TenantConfiguration { TenantId = 1, DisplayName = "Import", FhirVersion = "4.0" });
         var blobs = Substitute.For<IBlobStorageClient>();
         blobs.ReadBlobAsync("input.ndjson", Arg.Any<CancellationToken>()).Returns(
-            new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', Enumerable.Repeat(Patient, fileLines)) + "\n")));
+            new MemoryStream(Encoding.UTF8.GetBytes(string.Join('\n', lines) + "\n")));
         var configuration = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?> { ["Import:ConsumerCount"] = "1" })
             .Build();
@@ -56,7 +64,7 @@ internal static class ImportActivityRunner
             .RunAsync(new TaskContext(new OrchestrationInstance { InstanceId = "job" }), Serialize(new StreamingImportFileInput
             {
                 JobId = "job", TenantId = 1, FileUrl = "input.ndjson", ResourceType = "Patient",
-                Mode = "IncrementalLoad", BatchSize = 1, ChannelCapacity = 1
+                Mode = "IncrementalLoad", BatchSize = batchSize, ChannelCapacity = batchSize
             }));
     }
 

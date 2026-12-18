@@ -224,6 +224,54 @@ public class SearchIndexerConverterFailureLoggingTests
         recordingLogger.Entries.ShouldAllBe(e => e.Message.Length < 700 && !e.Message.Contains('\r') && !e.Message.Contains('\n'));
     }
 
+    public static TheoryData<Exception> ConverterFailures =>
+    [
+        new FormatException("simulated unparseable literal"),
+        new FhirPathResourceLimitExceededException("simulated budget exhausted"),
+        new NullReferenceException("simulated converter bug"),
+    ];
+
+    [Theory]
+    [MemberData(nameof(ConverterFailures))]
+    public void GivenAConverterThatThrows_WhenIndexedStrictly_ThenItThrowsAConversionFailureWrappingTheCause(Exception failure)
+    {
+        var indexer = CreateIndexer(failure, new RecordingLogger());
+
+        var exception = Should.Throw<SearchIndexingException>(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), SearchExtractionOptions.Strict));
+
+        exception.Stage.ShouldBe("Conversion");
+        exception.ResourceType.ShouldBe("Patient");
+        exception.InnerException.ShouldBeSameAs(failure);
+        exception.Message.ShouldNotContain("simulated");
+    }
+
+    [Fact]
+    public void GivenAConverterThatThrows_WhenIndexedStrictly_ThenTheFailureIsStillLogged()
+    {
+        var recordingLogger = new RecordingLogger();
+        var indexer = CreateIndexer(new NullReferenceException("simulated converter bug"), recordingLogger);
+
+        Should.Throw<SearchIndexingException>(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), SearchExtractionOptions.Strict));
+
+        recordingLogger.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    [Theory]
+    [InlineData(SearchIndexingFailureMode.LogAndContinue)]
+    [InlineData(SearchIndexingFailureMode.ThrowOnFailure)]
+    public void GivenAConverterThatIsCancelled_WhenIndexed_ThenTheCancellationPropagatesUnwrapped(SearchIndexingFailureMode mode)
+    {
+        var cancellation = new OperationCanceledException();
+        var indexer = CreateIndexer(cancellation, new RecordingLogger());
+
+        var exception = Should.Throw<OperationCanceledException>(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), new SearchExtractionOptions { FailureMode = mode }));
+
+        exception.ShouldBeSameAs(cancellation);
+    }
+
     /// <summary>
     /// Builds an indexer whose converter manager always hands back a converter that throws
     /// <paramref name="toThrow"/>, regardless of which FHIR type or search parameter asked for it.
