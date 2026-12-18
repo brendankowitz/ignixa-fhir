@@ -5,6 +5,7 @@
 
 #nullable enable
 
+using System.Collections.Concurrent;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
@@ -336,6 +337,107 @@ public class SearchIndexerFailureContainmentTests
         indices.Count(i => i.SearchParameter.Code == "code").ShouldBe(1);
         indices.Count(i => i.SearchParameter.Code == "value-quantity").ShouldBe(1);
     }
+
+    [Fact]
+    public void GivenANonCompositeWhoseExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheParameterAndStage()
+    {
+        // Arrange - the same lazy where() failure the containment test above swallows; strict extraction
+        // is what a caller asks for when an incomplete index is worse than a failed write.
+        _searchParameterDefinitionManager.AddNewSearchParameters([BrokenNonComposite()]);
+        var element = ObservationJson().ToElement(_schemaProvider);
+
+        // Act
+        var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
+
+        // Assert
+        exception.SearchParameterUrl.ShouldBe(BrokenNonCompositeUrl);
+        exception.ResourceType.ShouldBe("Observation");
+        exception.Stage.ShouldBe("Evaluation");
+        exception.InnerException.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void GivenACompositeWhoseRootExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheComposite()
+    {
+        _searchParameterDefinitionManager.AddNewSearchParameters([BrokenRootComposite()]);
+        var element = ObservationJson().ToElement(_schemaProvider);
+
+        var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
+
+        exception.SearchParameterUrl.ShouldBe(BrokenCompositeUrl);
+        exception.Stage.ShouldBe("Evaluation");
+    }
+
+    [Fact]
+    public void GivenACompositeWhoseComponentExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheComponentDefinition()
+    {
+        _searchParameterDefinitionManager.AddNewSearchParameters([BrokenComponentComposite()]);
+        var element = ObservationJson().ToElement(_schemaProvider);
+
+        var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
+
+        exception.SearchParameterUrl.ShouldBe(BrokenComponentDefinitionUrl);
+        exception.Stage.ShouldBe("Evaluation");
+    }
+
+    [Fact]
+    public void GivenAnExpressionThatTripsTheIterationGuard_WhenIndexedStrictly_ThenItThrowsWithTheGuardAsTheCause()
+    {
+        _searchParameterDefinitionManager.AddNewSearchParameters([NeverTerminatingSearchParameter()]);
+        var element = ObservationJson().ToElement(_schemaProvider);
+
+        var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
+
+        exception.SearchParameterUrl.ShouldBe(NeverTerminatingUrl);
+        exception.InnerException.ShouldBeAssignableTo<FhirPathEvaluationException>();
+    }
+
+    [Fact]
+    public void GivenATimingWithAnUnparseableEvent_WhenIndexedStrictly_ThenItThrowsAConversionFailureThatDoesNotQuoteTheValue()
+    {
+        var element = ServiceRequestWithTiming("""{"event":["not-a-date"]}""").ToElement(_schemaProvider);
+
+        var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
+
+        exception.ResourceType.ShouldBe("ServiceRequest");
+        exception.Stage.ShouldBe("Conversion");
+        exception.SearchParameterUrl.ShouldEndWith("occurrence");
+        exception.Message.ShouldNotContain("not-a-date");
+    }
+
+    [Fact]
+    public void GivenAFailingParameter_WhenTheSameIndexerExtractsStrictlyAndByDefaultConcurrently_ThenEachCallKeepsItsOwnMode()
+    {
+        // Arrange - one indexer is cached per FHIR version and shared by every caller, so the failure mode must
+        // travel with the call rather than live on the instance.
+        _searchParameterDefinitionManager.AddNewSearchParameters([BrokenNonComposite()]);
+        var element = ObservationJson().ToElement(_schemaProvider);
+        var indexer = CreateIndexer(_loggerFactory);
+        var outcomes = new ConcurrentBag<(bool Strict, bool Threw, int StatusEntries)>();
+
+        // Act
+        Parallel.For(0, 64, i =>
+        {
+            var strict = i % 2 == 0;
+            try
+            {
+                var indices = indexer.Extract(element, strict ? SearchExtractionOptions.Strict : SearchExtractionOptions.Default);
+                outcomes.Add((strict, false, indices.Count(e => e.SearchParameter.Code == "status")));
+            }
+            catch (SearchIndexingException)
+            {
+                outcomes.Add((strict, true, 0));
+            }
+        });
+
+        // Assert
+        outcomes.Count.ShouldBe(64);
+        outcomes.Where(o => o.Strict).ShouldAllBe(o => o.Threw);
+        outcomes.Where(o => !o.Strict).ShouldAllBe(o => !o.Threw && o.StatusEntries == 1);
+    }
+
+    private IReadOnlyCollection<SearchIndexEntry> Strict(IElement element) =>
+        CreateIndexer(_loggerFactory).Extract(element, SearchExtractionOptions.Strict);
 
     private const string BrokenNonCompositeCode = "broken-non-composite";
     private const string BrokenNonCompositeExpression = "Observation.code.coding.where(system + 1 = 'non-composite')";
