@@ -3,18 +3,18 @@
 // Licensed under the MIT License (MIT).See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using EnsureThat;
+using Ignixa.Abstractions;
 using Ignixa.FhirPath;
-using Microsoft.Extensions.Logging;
-using Ignixa.Specification.ValueSets.Normative;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing.Converters;
 using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Search.Models;
-using Ignixa.Abstractions;
+using Ignixa.Specification.ValueSets.Normative;
+using Microsoft.Extensions.Logging;
 
 namespace Ignixa.Search.Indexing;
 
@@ -28,9 +28,8 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
     private readonly IElementToSearchValueConverterManager _fhirElementTypeConverterManager;
     private readonly ILogger<ElementSearchIndexer> _logger;
-    private readonly IReferenceToElementResolver _referenceToElementResolver;
+    private readonly Func<string, IElement> _resolveReferenceDelegate;
     private readonly ISupportedSearchParameterDefinitionManager _searchParameterDefinitionManager;
-    private readonly ConcurrentDictionary<string, List<string>> _targetTypesLookup = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ElementSearchIndexer"/> class.
@@ -52,7 +51,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
         _searchParameterDefinitionManager = searchParameterDefinitionManager;
         _fhirElementTypeConverterManager = fhirElementTypeConverterManager;
-        _referenceToElementResolver = referenceToElementResolver;
+        _resolveReferenceDelegate = referenceToElementResolver.Resolve;
         _logger = logger;
     }
 
@@ -86,15 +85,19 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         // swallowed exception. See the remarks on TypeMatcher.EnsureSingletonInput for the full
         // interaction. Do not set Schema here without first exempting indexing from the singleton rule
         // by some other means.
+        //
+        // RootResource is set alongside Resource so TypedElementExtensions.Select does not allocate a
+        // cloned context on every search parameter evaluation.
         var context = new FhirEvaluationContext
         {
-            ElementResolver = str => _referenceToElementResolver.Resolve(str),
-            Resource = resource
+            ElementResolver = _resolveReferenceDelegate,
+            Resource = resource,
+            RootResource = resource
         };
 
         IEnumerable<SearchParameterInfo> searchParameters = _searchParameterDefinitionManager.GetSearchParameters(resource.InstanceType);
 
-        var scope = new ExtractionScope(resource.InstanceType, DescribeResource(resource), options);
+        var scope = new ExtractionScope(resource, options);
 
         foreach (SearchParameterInfo searchParameter in searchParameters)
         {
@@ -103,9 +106,9 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 continue;
 
             if (searchParameter.Type == SearchParamType.Composite)
-                entries.AddRange(ProcessCompositeSearchParameter(searchParameter, resource, context, scope));
+                ProcessCompositeSearchParameter(searchParameter, resource, context, scope, entries);
             else
-                entries.AddRange(ProcessNonCompositeSearchParameter(searchParameter, resource, context, scope));
+                ProcessNonCompositeSearchParameter(searchParameter, resource, context, scope, entries);
         }
 
         MarkMinMaxValues(entries);
@@ -124,330 +127,562 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     /// </summary>
     internal static void MarkMinMaxValues(IReadOnlyCollection<SearchIndexEntry> searchIndices)
     {
-        var minValues = new Dictionary<Uri, ISupportSortSearchValue>();
-        var maxValues = new Dictionary<Uri, ISupportSortSearchValue>();
-
-        foreach (SearchIndexEntry currentEntry in searchIndices)
+        if (searchIndices.Count == 0)
         {
-            if (currentEntry.Value is not ISupportSortSearchValue currentValue)
-            {
-                continue;
-            }
+            return;
+        }
 
-            if (currentEntry.SearchParameter.SortStatus == SortParameterStatus.Disabled)
-            {
-                continue;
-            }
+        Dictionary<Uri, (ISupportSortSearchValue Min, ISupportSortSearchValue Max)> minMaxValues = null;
 
-            if (minValues.TryGetValue(currentEntry.SearchParameter.Url, out ISupportSortSearchValue existingMinValue))
+        if (searchIndices is List<SearchIndexEntry> list)
+        {
+            for (int i = 0; i < list.Count; i++)
             {
-                if (currentValue.CompareTo(existingMinValue, ComparisonRange.Min) < 0)
-                {
-                    minValues[currentEntry.SearchParameter.Url] = currentValue;
-                }
+                UpdateMinMax(list[i], ref minMaxValues);
             }
-            else
+        }
+        else
+        {
+            foreach (SearchIndexEntry currentEntry in searchIndices)
             {
-                minValues.Add(currentEntry.SearchParameter.Url, currentValue);
-            }
-
-            if (maxValues.TryGetValue(currentEntry.SearchParameter.Url, out ISupportSortSearchValue existingMaxValue))
-            {
-                if (currentValue.CompareTo(existingMaxValue, ComparisonRange.Max) > 0)
-                {
-                    maxValues[currentEntry.SearchParameter.Url] = currentValue;
-                }
-            }
-            else
-            {
-                maxValues.Add(currentEntry.SearchParameter.Url, currentValue);
+                UpdateMinMax(currentEntry, ref minMaxValues);
             }
         }
 
-        foreach (KeyValuePair<Uri, ISupportSortSearchValue> kvp in minValues)
+        if (minMaxValues == null)
         {
-            kvp.Value.IsMin = true;
+            return;
         }
 
-        foreach (KeyValuePair<Uri, ISupportSortSearchValue> kvp in maxValues)
+        foreach ((ISupportSortSearchValue min, ISupportSortSearchValue max) in minMaxValues.Values)
         {
-            kvp.Value.IsMax = true;
+            min.IsMin = true;
+            max.IsMax = true;
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
+    private static void UpdateMinMax(
+        SearchIndexEntry currentEntry,
+        ref Dictionary<Uri, (ISupportSortSearchValue Min, ISupportSortSearchValue Max)> minMaxValues)
+    {
+        if (currentEntry.Value is not ISupportSortSearchValue currentValue)
+        {
+            return;
+        }
+
+        if (currentEntry.SearchParameter.SortStatus == SortParameterStatus.Disabled)
+        {
+            return;
+        }
+
+        minMaxValues ??= new Dictionary<Uri, (ISupportSortSearchValue Min, ISupportSortSearchValue Max)>();
+
+        ref (ISupportSortSearchValue Min, ISupportSortSearchValue Max) bounds =
+            ref CollectionsMarshal.GetValueRefOrAddDefault(minMaxValues, currentEntry.SearchParameter.Url, out bool exists);
+
+        if (!exists)
+        {
+            bounds = (currentValue, currentValue);
+            return;
+        }
+
+        if (currentValue.CompareTo(bounds.Min, ComparisonRange.Min) < 0)
+        {
+            bounds.Min = currentValue;
+        }
+
+        if (currentValue.CompareTo(bounds.Max, ComparisonRange.Max) > 0)
+        {
+            bounds.Max = currentValue;
+        }
+    }
+
+    private void ProcessCompositeSearchParameter(
+        SearchParameterInfo searchParameter,
+        IElement resource,
+        EvaluationContext context,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
     {
         Debug.Assert(searchParameter?.Type == SearchParamType.Composite, "The search parameter must be composite.");
 
-        SearchParameterInfo compositeSearchParameterInfo = searchParameter;
-
-        // This method is itself a yield iterator, so a lazy enumerable escaping here would not be enumerated
-        // until Extract's entries.AddRange, outside ISearchIndexer.Extract's control - turning one malformed
-        // composite expression into a failed create or update of the whole resource. SelectOrLog materializes.
-        IReadOnlyList<IElement> rootObjects = SelectOrLog(resource, searchParameter.Expression, context, searchParameter.Url.ToString(), scope);
-
-        foreach (IElement rootObject in rootObjects)
+        int parameterCheckpoint = entries.Count;
+        try
         {
-            int numberOfComponents = searchParameter.Component.Count;
-            bool skip = false;
-
-            var componentValues = new IReadOnlyList<ISearchValue>[numberOfComponents];
-
-            // For each object extracted from the expression, we will need to evaluate each component.
-            for (int i = 0; i < numberOfComponents; i++)
+            IEnumerable<IElement> rootObjects = resource.Select(searchParameter.Expression, context);
+            if (rootObjects is IReadOnlyList<IElement> rootList)
             {
-                SearchParameterComponentInfo component = searchParameter.Component[i];
-
-                // First find the type of the component.
-                SearchParameterInfo componentSearchParameterDefinition = searchParameter.Component[i].ResolvedSearchParameter;
-
-                // Skip if the component's search parameter is not resolved
-                if (componentSearchParameterDefinition == null)
+                for (int i = 0; i < rootList.Count; i++)
                 {
-                    Log.ComponentNullResolvedSearchParameter(_logger, i, searchParameter.Code);
-                    skip = true;
-                    break;
+                    AppendCompositeEntry(searchParameter, rootList[i], context, scope, entries);
                 }
-
-                // Skip if the component expression is null or empty
-                if (string.IsNullOrEmpty(component.Expression))
-                {
-                    Log.ComponentNullOrEmptyExpression(_logger, i, searchParameter.Code);
-                    skip = true;
-                    break;
-                }
-
-                IReadOnlyList<ISearchValue> extractedComponentValues = ExtractCompositeComponentSearchValues(
-                    componentSearchParameterDefinition.Url.ToString(),
-                    componentSearchParameterDefinition.Type,
-                    componentSearchParameterDefinition.TargetResourceTypes,
-                    rootObject,
-                    component.Expression,
-                    context,
-                    scope);
-
-                // Filter out any search value that's not valid as a composite component.
-                extractedComponentValues = extractedComponentValues
-                    .Where(sv => sv.IsValidAsCompositeComponent)
-                    .ToArray();
-
-                if (!extractedComponentValues.Any())
-                {
-                    // One of the components didn't have any value and therefore it will not be indexed.
-                    skip = true;
-                    break;
-                }
-
-                componentValues[i] = extractedComponentValues;
             }
-
-            if (skip) continue;
-
-            yield return new SearchIndexEntry(compositeSearchParameterInfo, new CompositeIndexSearchValue(componentValues));
+            else
+            {
+                foreach (IElement rootObject in rootObjects)
+                {
+                    AppendCompositeEntry(searchParameter, rootObject, context, scope, entries);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (SearchIndexingException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            RollbackEntries(entries, parameterCheckpoint);
+            string url = searchParameter.Url.ToString();
+            LogEvaluationFailure(ex, searchParameter.Expression, resource.InstanceType, url, scope);
+            ThrowIfStrict(scope, url, EvaluationStage, ex);
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessNonCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
+    private void AppendCompositeEntry(
+        SearchParameterInfo searchParameter,
+        IElement rootObject,
+        EvaluationContext context,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
+    {
+        int numberOfComponents = searchParameter.Component.Count;
+        IReadOnlyList<ISearchValue>[] componentValues = null;
+
+        // For each object extracted from the expression, we will need to evaluate each component.
+        for (int i = 0; i < numberOfComponents; i++)
+        {
+            SearchParameterComponentInfo component = searchParameter.Component[i];
+            SearchParameterInfo componentSearchParameterDefinition = component.ResolvedSearchParameter;
+
+            if (componentSearchParameterDefinition == null)
+            {
+                Log.ComponentNullResolvedSearchParameter(_logger, i, searchParameter.Code);
+                return;
+            }
+
+            if (string.IsNullOrEmpty(component.Expression))
+            {
+                Log.ComponentNullOrEmptyExpression(_logger, i, searchParameter.Code);
+                return;
+            }
+
+            List<ISearchValue> extractedComponentValues = ExtractCompositeComponentSearchValues(
+                componentSearchParameterDefinition,
+                rootObject,
+                component.Expression,
+                context,
+                scope);
+
+            if (extractedComponentValues == null || extractedComponentValues.Count == 0)
+            {
+                return;
+            }
+
+            componentValues ??= new IReadOnlyList<ISearchValue>[numberOfComponents];
+            componentValues[i] = extractedComponentValues;
+        }
+
+        if (componentValues != null)
+        {
+            entries.Add(new SearchIndexEntry(searchParameter, new CompositeIndexSearchValue(componentValues)));
+        }
+    }
+
+    private void ProcessNonCompositeSearchParameter(
+        SearchParameterInfo searchParameter,
+        IElement resource,
+        EvaluationContext context,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
     {
         EnsureArg.IsNotNull(searchParameter, nameof(searchParameter));
         Debug.Assert(searchParameter.Type != SearchParamType.Composite, "The search parameter must be non-composite.");
 
-        // Skip indexing for search parameters with empty or whitespace expressions
         if (string.IsNullOrWhiteSpace(searchParameter.Expression))
         {
-            yield break;
+            return;
         }
 
-        SearchParameterInfo searchParameterInfo = searchParameter;
+        string fhirPathExpression = searchParameter.Expression;
+        IReadOnlyList<string> allowedReferenceResourceTypes = searchParameter.TargetResourceTypes;
+        bool filterTargetTypes = searchParameter.Type == SearchParamType.Reference && allowedReferenceResourceTypes?.Count > 0;
+        string singleAllowedReferenceType = searchParameter.Type == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1
+            ? allowedReferenceResourceTypes[0]
+            : null;
 
-        foreach (ISearchValue searchValue in ExtractSearchValues(
-                     searchParameter.Url.ToString(),
-                     searchParameter.Type,
-                     searchParameter.TargetResourceTypes,
-                     resource,
-                     searchParameter.Expression,
-                     context,
-                     scope))
-            yield return new SearchIndexEntry(searchParameterInfo, searchValue);
+        int parameterCheckpoint = entries.Count;
+        try
+        {
+            IEnumerable<IElement> extractedValues = resource.Select(fhirPathExpression, context);
+            if (extractedValues is IReadOnlyList<IElement> extractedList)
+            {
+                for (int i = 0; i < extractedList.Count; i++)
+                {
+                    ConvertNonCompositeElement(
+                        searchParameter,
+                        extractedList[i],
+                        filterTargetTypes,
+                        allowedReferenceResourceTypes,
+                        singleAllowedReferenceType,
+                        fhirPathExpression,
+                        scope,
+                        entries);
+                }
+            }
+            else
+            {
+                foreach (IElement extractedValue in extractedValues)
+                {
+                    ConvertNonCompositeElement(
+                        searchParameter,
+                        extractedValue,
+                        filterTargetTypes,
+                        allowedReferenceResourceTypes,
+                        singleAllowedReferenceType,
+                        fhirPathExpression,
+                        scope,
+                        entries);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (SearchIndexingException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            RollbackEntries(entries, parameterCheckpoint);
+            string url = searchParameter.Url.ToString();
+            LogEvaluationFailure(ex, fhirPathExpression, resource.InstanceType, url, scope);
+            ThrowIfStrict(scope, url, EvaluationStage, ex);
+        }
     }
 
-    private IReadOnlyList<ISearchValue> ExtractCompositeComponentSearchValues(
-        string searchParameterDefinitionUrl,
-        SearchParamType? componentDefinitionType,
+    private void ConvertNonCompositeElement(
+        SearchParameterInfo searchParameter,
+        IElement extractedValue,
+        bool filterTargetTypes,
         IReadOnlyList<string> allowedReferenceResourceTypes,
+        string singleAllowedReferenceType,
+        string fhirPathExpression,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
+    {
+        // STU3 reference expressions can point to multi-type elements without target-type filtering
+        // in the expression itself; restrict ResourceReference targets here.
+        if (filterTargetTypes &&
+            extractedValue.InstanceType != null &&
+            extractedValue.InstanceType.Equals("ResourceReference", StringComparison.OrdinalIgnoreCase) &&
+            !MatchesAllowedTargetResourceType(extractedValue, allowedReferenceResourceTypes))
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(extractedValue.InstanceType))
+        {
+            Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameter.Url.ToString(), scope.GetResourceIdentity());
+            return;
+        }
+
+        if (!_fhirElementTypeConverterManager.TryGetConverter(
+                extractedValue.InstanceType,
+                GetSearchValueTypeForSearchParamType(searchParameter.Type),
+                out IElementToSearchValueConverter converter))
+        {
+            Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, searchParameter.Url.ToString());
+            return;
+        }
+
+        int converterCheckpoint = entries.Count;
+        try
+        {
+            IEnumerable<ISearchValue> converted = converter.ConvertTo(extractedValue);
+            if (converted == null)
+            {
+                return;
+            }
+
+            if (converted is IReadOnlyList<ISearchValue> convertedList)
+            {
+                for (int i = 0; i < convertedList.Count; i++)
+                {
+                    AppendNonCompositeSearchValue(searchParameter, convertedList[i], singleAllowedReferenceType, entries);
+                }
+            }
+            else
+            {
+                foreach (ISearchValue searchValue in converted)
+                {
+                    AppendNonCompositeSearchValue(searchParameter, searchValue, singleAllowedReferenceType, entries);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
+        {
+            RollbackEntries(entries, converterCheckpoint);
+            string url = searchParameter.Url.ToString();
+            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, url, scope.GetResourceIdentity());
+            ThrowIfStrict(scope, url, ConversionStage, ex);
+        }
+        catch (Exception ex)
+        {
+            RollbackEntries(entries, converterCheckpoint);
+            string url = searchParameter.Url.ToString();
+            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, url, scope.GetResourceIdentity());
+            ThrowIfStrict(scope, url, ConversionStage, ex);
+        }
+    }
+
+    private List<ISearchValue> ExtractCompositeComponentSearchValues(
+        SearchParameterInfo componentDefinition,
         IElement element,
         string fhirPathExpression,
         EvaluationContext context,
         ExtractionScope scope)
     {
-        // Use the component definition type to determine the search value type.
-        // This ensures consistency between indexing and querying.
-        // Only fall back to type inference if the definition type doesn't work.
+        List<ISearchValue> results = null;
+        IReadOnlyList<string> allowedReferenceResourceTypes = componentDefinition.TargetResourceTypes;
 
-        var results = new List<ISearchValue>();
-
-        IReadOnlyList<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
-
-        foreach (IElement extractedValue in extractedValues)
+        try
         {
-            if (string.IsNullOrEmpty(extractedValue.InstanceType))
+            IEnumerable<IElement> extractedValues = element.Select(fhirPathExpression, context);
+            if (extractedValues is IReadOnlyList<IElement> extractedList)
             {
-                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
-                continue;
-            }
-
-            // First, try using the component definition type (preferred approach)
-            SearchParamType? effectiveType = componentDefinitionType;
-            IElementToSearchValueConverter converter = null;
-
-            if (effectiveType.HasValue)
-            {
-                _fhirElementTypeConverterManager.TryGetConverter(
-                    extractedValue.InstanceType,
-                    GetSearchValueTypeForSearchParamType(effectiveType),
-                    out converter);
-            }
-
-            // If the definition type didn't work, fall back to type inference
-            // This handles edge cases like DocumentReference "relationship" parameter
-            if (converter == null)
-            {
-                effectiveType = InferSearchParamTypeFromFhirType(extractedValue.InstanceType);
-
-                if (!effectiveType.HasValue)
+                for (int i = 0; i < extractedList.Count; i++)
                 {
-                    Log.CannotInferSearchParamType(_logger, extractedValue.InstanceType, searchParameterDefinitionUrl);
-                    continue;
-                }
-
-                if (!_fhirElementTypeConverterManager.TryGetConverter(
-                    extractedValue.InstanceType,
-                    GetSearchValueTypeForSearchParamType(effectiveType),
-                    out converter))
-                {
-                    Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, searchParameterDefinitionUrl);
-                    continue;
+                    ConvertCompositeComponentElement(
+                        componentDefinition,
+                        extractedList[i],
+                        allowedReferenceResourceTypes,
+                        fhirPathExpression,
+                        scope,
+                        ref results);
                 }
             }
-
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
-
-            if (searchValues != null)
+            else
             {
-                // For reference components with a single allowed resource type, set the type if not specified
-                if (effectiveType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1)
+                foreach (IElement extractedValue in extractedValues)
                 {
-                    string singleAllowedResourceType = allowedReferenceResourceTypes[0];
-                    foreach (ISearchValue searchValue in searchValues)
-                    {
-                        if (searchValue == null)
-                            continue;
-
-                        if (searchValue is ReferenceSearchValue rsr && string.IsNullOrEmpty(rsr.ResourceType))
-                            results.Add(new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedResourceType, rsr.ResourceId));
-                        else
-                            results.Add(searchValue);
-                    }
-                }
-                else
-                {
-                    results.AddRange(searchValues.Where(sv => sv != null));
+                    ConvertCompositeComponentElement(
+                        componentDefinition,
+                        extractedValue,
+                        allowedReferenceResourceTypes,
+                        fhirPathExpression,
+                        scope,
+                        ref results);
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (SearchIndexingException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            string url = componentDefinition.Url.ToString();
+            LogEvaluationFailure(ex, fhirPathExpression, element.InstanceType, url, scope);
+            ThrowIfStrict(scope, url, EvaluationStage, ex);
+            return null;
         }
 
         return results;
     }
 
-    private IReadOnlyList<ISearchValue> ExtractSearchValues(
-        string searchParameterDefinitionUrl,
-        SearchParamType? searchParameterType,
+    private void ConvertCompositeComponentElement(
+        SearchParameterInfo componentDefinition,
+        IElement extractedValue,
         IReadOnlyList<string> allowedReferenceResourceTypes,
-        IElement element,
         string fhirPathExpression,
-        EvaluationContext context,
-        ExtractionScope scope)
+        ExtractionScope scope,
+        ref List<ISearchValue> results)
     {
-        Debug.Assert(searchParameterType != SearchParamType.Composite, "The search parameter must be non-composite.");
-
-        var results = new List<ISearchValue>();
-
-        IEnumerable<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
-
-        // If there is target set, then filter the extracted values to only those types.
-        if (searchParameterType == SearchParamType.Reference &&
-            allowedReferenceResourceTypes?.Count > 0)
+        if (string.IsNullOrEmpty(extractedValue.InstanceType))
         {
-            List<string> targetResourceTypes = _targetTypesLookup.GetOrAdd(searchParameterDefinitionUrl, _ =>
-            {
-                return allowedReferenceResourceTypes.Select(t => t.ToString()).ToList();
-            });
+            Log.SkippingElementNullOrEmptyInstanceType(_logger, componentDefinition.Url.ToString(), scope.GetResourceIdentity());
+            return;
+        }
 
-            // TODO: The expression for reference search parameters in Stu3 has issues.
-            // The reference search parameter could be pointing to an element that can be multiple types. For example,
-            // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
-            // Some search parameter could refer to this property but restrict to certain types. For example,
-            // Appointment's location search parameter is returned only when Appointment.participant.actor is Location element.
-            // The Stu3 expressions don't have this restriction so everything is being returned. This is addressed in R4 release (see
-            // http://community.fhir.org/t/expression-seems-incorrect-for-reference-search-parameter-thats-only-applicable-to-certain-types/916/2).
-            // Therefore, for now, we will need to compare the reference value itself (which can be internal or external references), and restrict
-            // the values ourselves.
-            extractedValues = extractedValues.Where(ev =>
+        // Prefer the component definition type so indexing stays consistent with querying; fall back
+        // to type inference only when no converter exists for that pair.
+        SearchParamType? effectiveType = componentDefinition.Type;
+        IElementToSearchValueConverter converter = null;
+
+        if (effectiveType.HasValue)
+        {
+            _fhirElementTypeConverterManager.TryGetConverter(
+                extractedValue.InstanceType,
+                GetSearchValueTypeForSearchParamType(effectiveType),
+                out converter);
+        }
+
+        if (converter == null)
+        {
+            effectiveType = InferSearchParamTypeFromFhirType(extractedValue.InstanceType);
+
+            if (!effectiveType.HasValue)
             {
-                if (ev.InstanceType != null &&
-                    ev.InstanceType.Equals("ResourceReference", StringComparison.OrdinalIgnoreCase))
+                Log.CannotInferSearchParamType(_logger, extractedValue.InstanceType, componentDefinition.Url.ToString());
+                return;
+            }
+
+            if (!_fhirElementTypeConverterManager.TryGetConverter(
+                extractedValue.InstanceType,
+                GetSearchValueTypeForSearchParamType(effectiveType),
+                out converter))
+            {
+                Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, componentDefinition.Url.ToString());
+                return;
+            }
+        }
+
+        string singleAllowedReferenceType = effectiveType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1
+            ? allowedReferenceResourceTypes[0]
+            : null;
+
+        int converterCheckpoint = results?.Count ?? 0;
+        try
+        {
+            IEnumerable<ISearchValue> converted = converter.ConvertTo(extractedValue);
+            if (converted == null)
+            {
+                return;
+            }
+
+            if (converted is IReadOnlyList<ISearchValue> convertedList)
+            {
+                for (int i = 0; i < convertedList.Count; i++)
                 {
-                    return ev.Scalar("reference") is string rr && targetResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal));
+                    AppendCompositeSearchValue(convertedList[i], singleAllowedReferenceType, ref results);
                 }
+            }
+            else
+            {
+                foreach (ISearchValue searchValue in converted)
+                {
+                    AppendCompositeSearchValue(searchValue, singleAllowedReferenceType, ref results);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
+        {
+            RollbackEntries(results, converterCheckpoint);
+            string url = componentDefinition.Url.ToString();
+            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, url, scope.GetResourceIdentity());
+            ThrowIfStrict(scope, url, ConversionStage, ex);
+        }
+        catch (Exception ex)
+        {
+            RollbackEntries(results, converterCheckpoint);
+            string url = componentDefinition.Url.ToString();
+            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, url, scope.GetResourceIdentity());
+            ThrowIfStrict(scope, url, ConversionStage, ex);
+        }
+    }
 
+    private static bool MatchesAllowedTargetResourceType(IElement element, IReadOnlyList<string> allowedReferenceResourceTypes)
+    {
+        if (element.Scalar("reference") is not string reference)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < allowedReferenceResourceTypes.Count; i++)
+        {
+            if (reference.Contains(allowedReferenceResourceTypes[i], StringComparison.Ordinal))
+            {
                 return true;
-            });
+            }
         }
 
-        foreach (IElement extractedValue in extractedValues)
+        return false;
+    }
+
+    private static void AppendNonCompositeSearchValue(
+        SearchParameterInfo searchParameter,
+        ISearchValue searchValue,
+        string singleAllowedReferenceType,
+        List<SearchIndexEntry> entries)
+    {
+        if (searchValue == null)
         {
-            if (string.IsNullOrEmpty(extractedValue.InstanceType))
-            {
-                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
-                continue;
-            }
-
-            if (!_fhirElementTypeConverterManager.TryGetConverter(extractedValue.InstanceType, GetSearchValueTypeForSearchParamType(searchParameterType), out IElementToSearchValueConverter converter))
-            {
-                Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, searchParameterDefinitionUrl);
-
-                continue;
-            }
-
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
-
-            if (searchValues != null)
-            {
-                if (searchParameterType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1)
-                {
-                    // For references, if the type is not specified in the reference string, we can set the type on the search value because
-                    // in this case it can only be of one type.
-                    string singleAllowedResourceType = allowedReferenceResourceTypes[0];
-                    foreach (ISearchValue searchValue in searchValues)
-                    {
-                        if (searchValue == null)
-                            continue;
-
-                        if (searchValue is ReferenceSearchValue rsr && string.IsNullOrEmpty(rsr.ResourceType))
-                            results.Add(new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedResourceType, rsr.ResourceId));
-                        else
-                            results.Add(searchValue);
-                    }
-                }
-                else
-                {
-                    // Filter out any null values that converters might return
-                    results.AddRange(searchValues.Where(sv => sv != null));
-                }
-            }
+            return;
         }
 
-        return results;
+        if (singleAllowedReferenceType != null &&
+            searchValue is ReferenceSearchValue rsr &&
+            string.IsNullOrEmpty(rsr.ResourceType))
+        {
+            entries.Add(new SearchIndexEntry(searchParameter, new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedReferenceType, rsr.ResourceId)));
+            return;
+        }
+
+        entries.Add(new SearchIndexEntry(searchParameter, searchValue));
+    }
+
+    private static void AppendCompositeSearchValue(
+        ISearchValue searchValue,
+        string singleAllowedReferenceType,
+        ref List<ISearchValue> results)
+    {
+        if (searchValue == null)
+        {
+            return;
+        }
+
+        ISearchValue valueToAdd = singleAllowedReferenceType != null &&
+            searchValue is ReferenceSearchValue rsr &&
+            string.IsNullOrEmpty(rsr.ResourceType)
+            ? new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedReferenceType, rsr.ResourceId)
+            : searchValue;
+
+        if (!valueToAdd.IsValidAsCompositeComponent)
+        {
+            return;
+        }
+
+        results ??= [];
+        results.Add(valueToAdd);
+    }
+
+    private static void RollbackEntries<T>(List<T> entries, int checkpoint)
+    {
+        if (entries != null && entries.Count > checkpoint)
+        {
+            entries.RemoveRange(checkpoint, entries.Count - checkpoint);
+        }
+    }
+
+    private void LogEvaluationFailure(
+        Exception ex,
+        string fhirPathExpression,
+        string elementType,
+        string searchParameterDefinitionUrl,
+        ExtractionScope scope)
+    {
+        if (IsExpectedEvaluationFailure(ex))
+            Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, elementType, searchParameterDefinitionUrl, scope.GetResourceIdentity());
+        else
+            Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, elementType, searchParameterDefinitionUrl, scope.GetResourceIdentity());
     }
 
     /// <summary>
@@ -491,94 +726,8 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     }
 
     /// <summary>
-    /// Evaluates <paramref name="fhirPathExpression"/> and, unless <paramref name="scope"/> is strict, contains anything
-    /// it throws to the one search parameter being extracted.
-    /// <para>
-    /// Materialized inside the try: <c>Select</c> returns a lazy enumerable, so enumerating it outside would raise
-    /// evaluation errors past this catch and fail the whole write.
-    /// </para>
-    /// </summary>
-    private IReadOnlyList<IElement> SelectOrLog(
-        IElement element,
-        string fhirPathExpression,
-        EvaluationContext context,
-        string searchParameterDefinitionUrl,
-        ExtractionScope scope)
-    {
-        try
-        {
-            return element.Select(fhirPathExpression, context).ToList();
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            if (IsExpectedEvaluationFailure(ex))
-                Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
-            else
-                Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
-
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, EvaluationStage, ex);
-            return [];
-        }
-    }
-
-    /// <summary>
-    /// Runs a converter and, unless <paramref name="scope"/> is strict, contains anything it throws to the one value
-    /// being converted.
-    /// <para>
-    /// Converters are free to return a lazy sequence - several are <c>yield</c> iterators, so no conversion
-    /// work happens until the caller enumerates. That enumeration used to sit outside the try guarding
-    /// <c>element.Select</c>, which meant a single malformed literal (a <c>Timing.event</c> that
-    /// <c>PartialDateTime.Parse</c> rejects, say) escaped the indexer and failed the entire create or update.
-    /// Materializing here puts every converter, lazy or eager, inside this catch.
-    /// </para>
-    /// </summary>
-    private IReadOnlyList<ISearchValue> ConvertOrLog(
-        IElementToSearchValueConverter converter,
-        IElement extractedValue,
-        string fhirPathExpression,
-        string searchParameterDefinitionUrl,
-        ExtractionScope scope)
-    {
-        try
-        {
-            IEnumerable<ISearchValue> converted = converter.ConvertTo(extractedValue);
-
-            // Already-materialized results are passed straight through: the base converter now returns a
-            // List, and copying it again would cost an allocation per indexed element on the write path.
-            // Anything still lazy is materialized here, inside the catch, which is the point of this method.
-            return converted as IReadOnlyList<ISearchValue> ?? converted?.ToList() ?? [];
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
-        {
-            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
-            return [];
-        }
-        catch (Exception ex)
-        {
-            // Unlike a bad literal or an unimplemented FHIRPath function, a NullReferenceException or
-            // InvalidCastException reaching here means the converter itself is broken - it is a code
-            // defect, not a data-quality problem. Under the default mode, failing the whole write over it
-            // would still be worse than the one missing search parameter (see SelectOrLog above), so this
-            // stays contained unless the caller asked for strict. But it must not be logged identically to
-            // an expected miss: Error, not Warning, so it surfaces to whatever is watching Error-level logs
-            // instead of blending into routine "this literal didn't parse" noise.
-            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
-            return [];
-        }
-    }
-
-    /// <summary>
-    /// Thrown from inside a catch block, never inside a try, so no containment catch in this class can swallow it.
+    /// Thrown from inside a catch block; outer extraction catches rethrow <see cref="SearchIndexingException"/>
+    /// without rolling back or re-logging so strict failures propagate unchanged.
     /// </summary>
     private static void ThrowIfStrict(ExtractionScope scope, string searchParameterDefinitionUrl, string stage, Exception failure)
     {
@@ -657,13 +806,14 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         }
     }
 
-    /// <param name="ResourceType">The type of the resource being indexed.</param>
-    /// <param name="ResourceIdentity">
-    /// The "ResourceType/id" label every failure is logged with. Without it the logs name an expression and a type
-    /// but not which resource carried them, so a resource left unindexed cannot be found again to reindex it.
-    /// </param>
+    /// <param name="Resource">The resource being indexed; identity is formatted lazily on failure paths.</param>
     /// <param name="Options">This call's failure handling.</param>
-    private readonly record struct ExtractionScope(string ResourceType, string ResourceIdentity, SearchExtractionOptions Options);
+    private readonly record struct ExtractionScope(IElement Resource, SearchExtractionOptions Options)
+    {
+        public string ResourceType => Resource.InstanceType;
+
+        public string GetResourceIdentity() => DescribeResource(Resource);
+    }
 
     private static partial class Log
     {

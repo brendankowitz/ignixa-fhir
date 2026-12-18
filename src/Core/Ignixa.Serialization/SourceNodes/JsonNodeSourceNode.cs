@@ -24,6 +24,8 @@ public class JsonNodeSourceNode : ISourceNavigator
     private const char _shadowNodePrefix = '_';
     internal const char ChoiceTypeSuffix = '*';
 
+    private static readonly Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> EmptyNodes = [];
+
     private readonly JsonNode? _contentNode;
     private readonly int? _arrayIndex;
     private readonly JsonNode? _valueNode;
@@ -120,46 +122,109 @@ public class JsonNodeSourceNode : ISourceNavigator
 
     public IEnumerable<ISourceNavigator> Children(string? name = null)
     {
-        if (_cachedNodes == null)
-        {
-            var list = new Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>>();
-
-            if (_contentNode is JsonObject obj && obj.Count > 0)
-            {
-                // ProcessObjectProperties handles shadow property pairing, extensions, and choice types
-                // JsonObject.Select returns (Key, Value) where Value is nullable
-                foreach ((string, Lazy<IEnumerable<ISourceNavigator>>) item in ProcessObjectProperties(
-                    obj.Select(x => (x.Key, x.Value)),
-                    Location))
-                {
-                    list.Add(item.Item1, item.Item2);
-                }
-            }
-
-            _cachedNodes = list;
-        }
+        Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> cachedNodes = GetOrCreateCachedNodes();
 
         if (string.IsNullOrWhiteSpace(name))
         {
-            return _cachedNodes.SelectMany(x => x.Value.Value);
+            return cachedNodes.Count == 0 ? [] : cachedNodes.SelectMany(x => x.Value.Value);
         }
 
         // Handle choice type suffix (e.g., "value*" matches "valueString", "valueCode", etc.)
         if (name.EndsWith(ChoiceTypeSuffix))
         {
             string matchPrefix = name.TrimEnd(ChoiceTypeSuffix);
-            return _cachedNodes
+            return cachedNodes
                 .Where(x => x.Key.StartsWith(matchPrefix, StringComparison.Ordinal))
                 .SelectMany(x => x.Value.Value)
                 .ToArray();
         }
 
-        if (_cachedNodes.TryGetValue(name, out Lazy<IEnumerable<ISourceNavigator>> exactMatch))
+        if (cachedNodes.TryGetValue(name, out Lazy<IEnumerable<ISourceNavigator>> exactMatch))
         {
             return exactMatch.Value;
         }
 
         return [];
+    }
+
+    internal IEnumerable<ISourceNavigator> ChildrenWithPrefix(string prefix)
+    {
+        Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> cachedNodes = GetOrCreateCachedNodes();
+        if (cachedNodes.Count == 0)
+        {
+            return [];
+        }
+
+        List<ISourceNavigator>? matches = null;
+        IEnumerable<ISourceNavigator>? singleMatch = null;
+        foreach (KeyValuePair<string, Lazy<IEnumerable<ISourceNavigator>>> kvp in cachedNodes)
+        {
+            if (kvp.Key.Length > prefix.Length && kvp.Key.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                IEnumerable<ISourceNavigator> children = kvp.Value.Value;
+                if (singleMatch is null && matches is null)
+                {
+                    singleMatch = children;
+                }
+                else
+                {
+                    if (matches is null)
+                    {
+                        matches = [.. singleMatch!];
+                        singleMatch = null;
+                    }
+
+                    matches.AddRange(children);
+                }
+            }
+        }
+
+        return matches ?? singleMatch ?? [];
+    }
+
+    private Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> GetOrCreateCachedNodes()
+    {
+        var cached = Volatile.Read(ref _cachedNodes);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        if (_contentNode is JsonObject obj)
+        {
+            // JsonObject lazily materializes its internal dictionary on first access, so concurrent
+            // readers on a shared element must serialize the one-time property scan.
+            lock (obj)
+            {
+                cached = Volatile.Read(ref _cachedNodes);
+                if (cached is not null)
+                {
+                    return cached;
+                }
+
+                Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> list;
+                if (obj.Count == 0)
+                {
+                    list = EmptyNodes;
+                }
+                else
+                {
+                    list = new Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>>();
+                    foreach ((string, Lazy<IEnumerable<ISourceNavigator>>) item in ProcessObjectProperties(
+                        obj.Select(x => (x.Key, x.Value)),
+                        Location))
+                    {
+                        list.Add(item.Item1, item.Item2);
+                    }
+                }
+
+                Volatile.Write(ref _cachedNodes, list);
+                return list;
+            }
+        }
+
+        Volatile.Write(ref _cachedNodes, EmptyNodes);
+        return EmptyNodes;
     }
 
     /// <summary>
