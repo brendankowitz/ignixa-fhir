@@ -33,6 +33,7 @@ namespace Ignixa.Validation.Checks;
 public sealed class StructuralShapeCheck : IValidationCheck
 {
     private readonly string _elementName;
+    private readonly string _shadowName;
     private readonly bool _isPrimitive;
     private readonly bool _isCollection;
     private readonly bool _isBackbone;
@@ -49,6 +50,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
     public StructuralShapeCheck(string elementName, bool isPrimitive, bool isCollection, bool isBackbone, string primitiveType)
     {
         _elementName = elementName ?? throw new ArgumentNullException(nameof(elementName));
+        _shadowName = "_" + _elementName;
         _isPrimitive = isPrimitive;
         _isCollection = isCollection;
         _isBackbone = isBackbone;
@@ -64,15 +66,18 @@ public sealed class StructuralShapeCheck : IValidationCheck
             return ValidationResult.Success();
         }
 
-        var basePath = string.IsNullOrEmpty(element.Location) ? _elementName : $"{element.Location}.{_elementName}";
-
-        var issues = new List<ValidationIssue>();
-        var hasShadow = parent.TryGetPropertyValue("_" + _elementName, out var shadowNode);
-
         var hasValue = parent.TryGetPropertyValue(_elementName, out var valueNode);
+        var hasShadow = parent.TryGetPropertyValue(_shadowName, out var shadowNode);
+        if (!hasValue && !hasShadow)
+        {
+            return ValidationResult.Success();
+        }
+
+        List<ValidationIssue>? issues = null;
+
         if (hasValue)
         {
-            ValidateProperty(valueNode, shadowNode, basePath, issues);
+            ValidateProperty(element, valueNode, shadowNode, ref issues);
         }
 
         // A primitive-extension shadow ("_x") that is itself null carries neither a value nor
@@ -80,7 +85,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
         // the FHIR convention of surfacing the logical element rather than the shadow key.
         if (_isPrimitive && !hasValue && hasShadow && shadowNode is null)
         {
-            issues.Add(NullValue(basePath));
+            AddIssue(ref issues, NullValue(FormatPath(element)));
         }
 
         // Validate the primitive-extension shadow's own shape (complex-vs-primitive, scalar-vs-array,
@@ -88,13 +93,13 @@ public sealed class StructuralShapeCheck : IValidationCheck
         // handled separately, so skip a present-but-null shadow here.
         if (hasShadow && shadowNode is not null)
         {
-            ValidateShadow(shadowNode, valueNode, basePath, issues);
+            ValidateShadow(element, shadowNode, valueNode, ref issues);
         }
 
-        return issues.Count > 0 ? ValidationResult.Failure(issues) : ValidationResult.Success();
+        return issues is null ? ValidationResult.Success() : ValidationResult.Failure(issues);
     }
 
-    private void ValidateProperty(JsonNode? valueNode, JsonNode? shadowNode, string basePath, List<ValidationIssue> issues)
+    private void ValidateProperty(IElement element, JsonNode? valueNode, JsonNode? shadowNode, ref List<ValidationIssue>? issues)
     {
         if (valueNode is null)
         {
@@ -105,7 +110,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
                 return;
             }
 
-            issues.Add(NullValue(basePath));
+            AddIssue(ref issues, NullValue(FormatPath(element)));
             return;
         }
 
@@ -113,21 +118,21 @@ public sealed class StructuralShapeCheck : IValidationCheck
 
         if (kind == JsonValueKind.Array)
         {
-            ValidateArray((JsonArray)valueNode, shadowNode as JsonArray, basePath, issues);
+            ValidateArray(element, (JsonArray)valueNode, shadowNode as JsonArray, ref issues);
             return;
         }
 
         // A non-array value for a collection element violates the array requirement.
         if (_isCollection)
         {
-            issues.Add(NotAnArray(basePath));
+            AddIssue(ref issues, NotAnArray(FormatPath(element)));
             return;
         }
 
-        ValidateScalar(valueNode, kind, basePath, issues);
+        ValidateScalar(element, valueNode, kind, itemIndex: -1, ref issues);
     }
 
-    private void ValidateArray(JsonArray array, JsonArray? shadowArray, string basePath, List<ValidationIssue> issues)
+    private void ValidateArray(IElement element, JsonArray array, JsonArray? shadowArray, ref List<ValidationIssue>? issues)
     {
         // A scalar (0..1) element given a JSON array.
         if (!_isCollection)
@@ -135,7 +140,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
             // ele-1: an empty array has no content, regardless of type.
             if (array.Count == 0)
             {
-                issues.Add(Ele1Empty(basePath));
+                AddIssue(ref issues, Ele1Empty(FormatPath(element)));
                 return;
             }
 
@@ -146,25 +151,24 @@ public sealed class StructuralShapeCheck : IValidationCheck
             // an element is a collection in one FHIR version and a scalar in another.
             if (_isPrimitive || array.Count > 1)
             {
-                issues.Add(UnexpectedArray(basePath));
+                AddIssue(ref issues, UnexpectedArray(FormatPath(element)));
                 return;
             }
 
             // Single complex item in a scalar array: validate the item shape, not the wrapping.
-            ValidateScalar(array[0], array[0]?.GetValueKind(), basePath, issues);
+            ValidateScalar(element, array[0], array[0]?.GetValueKind(), itemIndex: -1, ref issues);
             return;
         }
 
         // ele-1: an empty array has no content.
         if (array.Count == 0)
         {
-            issues.Add(Ele1Empty(basePath));
+            AddIssue(ref issues, Ele1Empty(FormatPath(element)));
             return;
         }
 
         for (var i = 0; i < array.Count; i++)
         {
-            var itemPath = $"{basePath}[{i}]";
             var item = array[i];
 
             // A null primitive array entry is legal when the paired "_x" shadow array supplies an
@@ -174,50 +178,50 @@ public sealed class StructuralShapeCheck : IValidationCheck
                 continue;
             }
 
-            ValidateScalar(item, item?.GetValueKind(), itemPath, issues);
+            ValidateScalar(element, item, item?.GetValueKind(), itemIndex: i, ref issues);
         }
     }
 
     private static JsonNode? ShadowItemAt(JsonArray? shadowArray, int index) =>
         shadowArray is not null && index < shadowArray.Count ? shadowArray[index] : null;
 
-    private void ValidateScalar(JsonNode? node, JsonValueKind? kind, string path, List<ValidationIssue> issues)
+    private void ValidateScalar(IElement element, JsonNode? node, JsonValueKind? kind, int itemIndex, ref List<ValidationIssue>? issues)
     {
         if (node is null || kind is null)
         {
-            issues.Add(NullValue(path));
+            AddIssue(ref issues, NullValue(FormatPath(element, itemIndex)));
             return;
         }
 
         switch (kind.Value)
         {
             case JsonValueKind.Object:
-                ValidateObject((JsonObject)node, path, issues);
+                ValidateObject(element, (JsonObject)node, itemIndex, ref issues);
                 return;
 
             case JsonValueKind.Array:
                 // Nested array (e.g. an array element that is itself an array) is never valid.
-                issues.Add(UnexpectedArray(path));
+                AddIssue(ref issues, UnexpectedArray(FormatPath(element, itemIndex)));
                 return;
 
             default:
                 // A scalar JSON value at a complex element is invalid.
                 if (!_isPrimitive)
                 {
-                    issues.Add(PrimitiveAtComplex(path, kind.Value));
+                    AddIssue(ref issues, PrimitiveAtComplex(FormatPath(element, itemIndex), kind.Value));
                 }
 
                 return;
         }
     }
 
-    private void ValidateObject(JsonObject obj, string path, List<ValidationIssue> issues)
+    private void ValidateObject(IElement element, JsonObject obj, int itemIndex, ref List<ValidationIssue>? issues)
     {
         // A JSON object at a primitive element is invalid; the legal home for id/extension on a
         // primitive is the "_x" shadow key, which is handled separately and never reaches here.
         if (_isPrimitive)
         {
-            issues.Add(ObjectAtPrimitive(path));
+            AddIssue(ref issues, ObjectAtPrimitive(FormatPath(element, itemIndex)));
             return;
         }
 
@@ -228,7 +232,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
         // (CodeableConcept, HumanName), not backbones.
         if (!_isBackbone && !HasMeaningfulContent(obj))
         {
-            issues.Add(Ele1Empty(path));
+            AddIssue(ref issues, Ele1Empty(FormatPath(element, itemIndex)));
         }
     }
 
@@ -259,13 +263,13 @@ public sealed class StructuralShapeCheck : IValidationCheck
     /// scalar, array aligned 1:1 for a collection), may carry only id/extension content, and a null
     /// primitive slot paired with an id-only shadow slot violates the empty-value (ele-1) rule.
     /// </summary>
-    private void ValidateShadow(JsonNode shadowNode, JsonNode? valueNode, string basePath, List<ValidationIssue> issues)
+    private void ValidateShadow(IElement element, JsonNode shadowNode, JsonNode? valueNode, ref List<ValidationIssue>? issues)
     {
         // A shadow on a complex element is never valid: id/extension on a complex datatype live on the
         // element itself, not a "_x" sibling.
         if (!_isPrimitive)
         {
-            issues.Add(ShadowOnComplex(basePath));
+            AddIssue(ref issues, ShadowOnComplex(FormatPath(element)));
             return;
         }
 
@@ -276,25 +280,25 @@ public sealed class StructuralShapeCheck : IValidationCheck
             // A repeated primitive's shadow must be a JSON array aligned with the value array.
             if (kind != JsonValueKind.Array)
             {
-                issues.Add(ShadowNotArray(basePath));
+                AddIssue(ref issues, ShadowNotArray(FormatPath(element)));
                 return;
             }
 
-            ValidateShadowArray((JsonArray)shadowNode, valueNode as JsonArray, basePath, issues);
+            ValidateShadowArray(element, (JsonArray)shadowNode, valueNode as JsonArray, ref issues);
             return;
         }
 
         // A scalar primitive's shadow must be a JSON object (Element), not a primitive or an array.
         if (kind != JsonValueKind.Object)
         {
-            issues.Add(ShadowNotObject(basePath));
+            AddIssue(ref issues, ShadowNotObject(FormatPath(element)));
             return;
         }
 
-        ValidateShadowElementAt((JsonObject)shadowNode, basePath, requireContent: false, issues);
+        ValidateShadowElementAt(element, (JsonObject)shadowNode, itemIndex: -1, requireContent: false, ref issues);
     }
 
-    private void ValidateShadowArray(JsonArray shadowArray, JsonArray? valueArray, string basePath, List<ValidationIssue> issues)
+    private void ValidateShadowArray(IElement element, JsonArray shadowArray, JsonArray? valueArray, ref List<ValidationIssue>? issues)
     {
         for (var i = 0; i < shadowArray.Count; i++)
         {
@@ -306,7 +310,7 @@ public sealed class StructuralShapeCheck : IValidationCheck
 
             if (slot.GetValueKind() != JsonValueKind.Object)
             {
-                issues.Add(ShadowSlotNotObject($"{basePath}[{i}]"));
+                AddIssue(ref issues, ShadowSlotNotObject(FormatPath(element, i)));
                 continue;
             }
 
@@ -315,14 +319,14 @@ public sealed class StructuralShapeCheck : IValidationCheck
             // value nor children.
             var valueSlot = valueArray is not null && i < valueArray.Count ? valueArray[i] : null;
             var requireContent = valueSlot is null;
-            ValidateShadowElementAt((JsonObject)slot, $"{basePath}[{i}]", requireContent, issues);
+            ValidateShadowElementAt(element, (JsonObject)slot, itemIndex: i, requireContent, ref issues);
         }
     }
 
-    private void ValidateShadowElementAt(JsonObject element, string path, bool requireContent, List<ValidationIssue> issues)
+    private void ValidateShadowElementAt(IElement element, JsonObject shadowElement, int itemIndex, bool requireContent, ref List<ValidationIssue>? issues)
     {
         var hasExtension = false;
-        foreach (var (key, _) in element)
+        foreach (var (key, _) in shadowElement)
         {
             if (string.Equals(key, "id", StringComparison.Ordinal))
             {
@@ -336,13 +340,34 @@ public sealed class StructuralShapeCheck : IValidationCheck
             }
 
             // An Element carrying a primitive value or any property other than id/extension is invalid.
-            issues.Add(ShadowUnknownKey(path, key));
+            AddIssue(ref issues, ShadowUnknownKey(FormatPath(element, itemIndex), key));
         }
 
         if (requireContent && !hasExtension)
         {
-            issues.Add(Ele1Empty(path));
+            AddIssue(ref issues, Ele1Empty(FormatPath(element, itemIndex)));
         }
+    }
+
+    private static void AddIssue(ref List<ValidationIssue>? issues, ValidationIssue issue)
+    {
+        issues ??= [];
+        issues.Add(issue);
+    }
+
+    private string FormatPath(IElement element, int itemIndex = -1)
+    {
+        var location = element.Location;
+        if (itemIndex >= 0)
+        {
+            return string.IsNullOrEmpty(location)
+                ? $"{_elementName}[{itemIndex}]"
+                : $"{location}.{_elementName}[{itemIndex}]";
+        }
+
+        return string.IsNullOrEmpty(location)
+            ? _elementName
+            : $"{location}.{_elementName}";
     }
 
     private ValidationIssue ShadowOnComplex(string path) =>

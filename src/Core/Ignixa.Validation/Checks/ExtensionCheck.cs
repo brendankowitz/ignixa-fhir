@@ -83,9 +83,15 @@ internal sealed class ExtensionCheck : IValidationCheck, ISingletonCheck
             return ValidationResult.Success();
         }
 
-        var results = new List<ValidationResult>();
-        Walk(element, ExtensionHost.ForResource(element), settings, state, results);
-        return ValidationResult.Combine(results);
+        List<ValidationIssue>? issues = null;
+        Walk(element, ExtensionHost.ForResource(element), settings, state, ref issues);
+        if (issues is null)
+        {
+            return ValidationResult.Success();
+        }
+
+        var hasErrors = issues.Exists(i => i.Severity is IssueSeverity.Error or IssueSeverity.Fatal);
+        return new ValidationResult(isValid: !hasErrors, issues: issues);
     }
 
     /// <summary>
@@ -110,7 +116,7 @@ internal sealed class ExtensionCheck : IValidationCheck, ISingletonCheck
             {
                 case JsonObject child when !child.ContainsKey("resourceType") && HasExtension(child):
                     return true;
-                case JsonArray array when array.OfType<JsonObject>().Any(item => !item.ContainsKey("resourceType") && HasExtension(item)):
+                case JsonArray array when HasExtension(array):
                     return true;
             }
         }
@@ -118,8 +124,21 @@ internal sealed class ExtensionCheck : IValidationCheck, ISingletonCheck
         return false;
     }
 
+    private static bool HasExtension(JsonArray array)
+    {
+        for (var i = 0; i < array.Count; i++)
+        {
+            if (array[i] is JsonObject item && !item.ContainsKey("resourceType") && HasExtension(item))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Visits every descendant of <paramref name="node"/> outside nested resources, validating the extensions.</summary>
-    private void Walk(IElement node, ExtensionHost host, ValidationSettings settings, ValidationState state, List<ValidationResult> results)
+    private void Walk(IElement node, ExtensionHost host, ValidationSettings settings, ValidationState state, ref List<ValidationIssue>? issues)
     {
         foreach (var child in node.Children())
         {
@@ -130,53 +149,53 @@ internal sealed class ExtensionCheck : IValidationCheck, ISingletonCheck
 
             if (child.Name is not ("extension" or "modifierExtension"))
             {
-                Walk(child, host.Child(child), settings, state, results);
+                Walk(child, host.Child(child), settings, state, ref issues);
                 continue;
             }
 
             if (!state.TryDescend(out var descended))
             {
-                results.Add(new ValidationResult(true, [ValidationIssue.NestingLimitExceeded(state.Location.InstancePath, child.Name)]));
+                AddIssue(ValidationIssue.NestingLimitExceeded(state.Location.InstancePath, child.Name), ref issues);
                 continue;
             }
 
             var nested = descended.WithLocation(child.Location);
             string? url = child.Children("url") is [{ Value: { } value }, ..] ? value.ToString() : null;
-            bool defined = ValidateExtension(child, url, host, settings, nested, results);
-            Walk(child, host.Extension(child, url, defined), settings, nested, results);
+            bool defined = ValidateExtension(child, url, host, settings, nested, ref issues);
+            Walk(child, host.Extension(child, url, defined), settings, nested, ref issues);
         }
     }
 
     /// <summary>Validates one extension used on <paramref name="host"/>; true when it was validated against a loaded definition.</summary>
-    private bool ValidateExtension(IElement extension, string? url, ExtensionHost host, ValidationSettings settings, ValidationState state, List<ValidationResult> results)
+    private bool ValidateExtension(IElement extension, string? url, ExtensionHost host, ValidationSettings settings, ValidationState state, ref List<ValidationIssue>? issues)
     {
         bool absolute = AbsoluteUris.IsAbsolute(url);
         if (url is { Length: > 0 } relative && !absolute && !host.IsExtension && settings.Depth != ValidationDepth.Compatibility)
         {
             // Only a complex extension's sub-extensions may be named relatively (R4 extensibility).
-            results.Add(ValidationResult.Failure(ValidationIssue.FromTemplate(IssueSeverity.Error, "extension-url-relative", extension.Location, IssueTemplates.ExtensionUrlRelative, relative)));
+            AddIssue(ValidationIssue.FromTemplate(IssueSeverity.Error, "extension-url-relative", extension.Location, IssueTemplates.ExtensionUrlRelative, relative), ref issues);
         }
 
         if (settings.Depth != ValidationDepth.Full)
         {
-            results.Add(_datatype.Value.Validate(extension, settings, state));
+            Collect(_datatype.Value.Validate(extension, settings, state), ref issues);
             return false;
         }
 
         if (absolute && url is { } absoluteUrl && Definition(absoluteUrl) is { } definition)
         {
-            results.Add(definition.Validate(extension, settings, state));
-            results.Add(ValidateUse(extension, absoluteUrl, host));
+            Collect(definition.Validate(extension, settings, state), ref issues);
+            ValidateUse(extension, absoluteUrl, host, ref issues);
             return true;
         }
 
-        results.Add(_datatype.Value.Validate(extension, settings, state));
+        Collect(_datatype.Value.Validate(extension, settings, state), ref issues);
         if (url is { } named && (absolute || host.IsExtension))
         {
             // A url-less extension is an error the datatype's cardinality already reports, a relative top-level one is
             // reported above.
             var template = host.InDefinedExtension && !absolute ? IssueTemplates.ExtensionSliceNotValidated : IssueTemplates.ExtensionDefinitionNotLoaded;
-            results.Add(new ValidationResult(true, [ValidationIssue.FromTemplate(IssueSeverity.Information, "extension-definition-unchecked", extension.Location, template, named)]));
+            AddIssue(ValidationIssue.FromTemplate(IssueSeverity.Information, "extension-definition-unchecked", extension.Location, template, named), ref issues);
         }
 
         return false;
@@ -187,31 +206,48 @@ internal sealed class ExtensionCheck : IValidationCheck, ISingletonCheck
     /// extension, and on an element one of its contexts allows. A context the matcher cannot decide, or a schema that does
     /// not describe contexts, leaves the context reported as not checked.
     /// </summary>
-    private ValidationResult ValidateUse(IElement extension, string url, ExtensionHost host)
+    private void ValidateUse(IElement extension, string url, ExtensionHost host, ref List<ValidationIssue>? issues)
     {
         if (_schema is not IExtensionDefinitionInfo described || described.GetExtensionDefinition(url) is not { } info)
         {
-            return new ValidationResult(true, [ValidationIssue.FromTemplate(IssueSeverity.Information, "extension-context-unchecked", extension.Location, IssueTemplates.ExtensionContextNotDescribed, url)]);
+            AddIssue(ValidationIssue.FromTemplate(IssueSeverity.Information, "extension-context-unchecked", extension.Location, IssueTemplates.ExtensionContextNotDescribed, url), ref issues);
+            return;
         }
 
-        var issues = new List<ValidationIssue>();
         bool asModifier = extension.Name == "modifierExtension";
         if (info.IsModifier != asModifier)
         {
-            issues.Add(ValidationIssue.FromTemplate(
-                IssueSeverity.Error,
-                "extension-modifier-mismatch",
-                extension.Location,
-                info.IsModifier ? IssueTemplates.ExtensionModifierNotInModifierExtension : IssueTemplates.ExtensionNotModifierInModifierExtension,
-                url));
+            AddIssue(
+                ValidationIssue.FromTemplate(
+                    IssueSeverity.Error,
+                    "extension-modifier-mismatch",
+                    extension.Location,
+                    info.IsModifier ? IssueTemplates.ExtensionModifierNotInModifierExtension : IssueTemplates.ExtensionNotModifierInModifierExtension,
+                    url),
+                ref issues);
         }
 
         if (info.Contexts.Count > 0 && !info.Contexts.Any(host.Allows))
         {
-            issues.Add(ContextIssue(extension, url, info.Contexts, host));
+            AddIssue(ContextIssue(extension, url, info.Contexts, host), ref issues);
+        }
+    }
+
+    private static void Collect(ValidationResult result, ref List<ValidationIssue>? issues)
+    {
+        if (result.Issues.Count == 0)
+        {
+            return;
         }
 
-        return new ValidationResult(!issues.Any(issue => issue.Severity == IssueSeverity.Error), issues);
+        issues ??= [];
+        issues.AddRange(result.Issues);
+    }
+
+    private static void AddIssue(ValidationIssue issue, ref List<ValidationIssue>? issues)
+    {
+        issues ??= [];
+        issues.Add(issue);
     }
 
     /// <summary>

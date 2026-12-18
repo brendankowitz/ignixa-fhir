@@ -65,13 +65,6 @@ public class NestedComplexTypeCheck : IValidationCheck
     /// <returns>A validation result indicating success or failure of nested element validation.</returns>
     public ValidationResult Validate(IElement element, ValidationSettings settings, ValidationState state)
     {
-        // Nested issues are collected regardless of the nested result's validity. Gating on
-        // !IsValid would discard every non-failing Warning raised below the root - including the
-        // ones FhirPathInvariantCheck emits when the engine refuses to evaluate a constraint, which
-        // exist precisely to be reported without failing the resource.
-        var issues = new List<ValidationIssue>();
-        var isValid = true;
-
         // Get all instances of this element (may be array)
         // Never a choice element (those nest through ChoiceVariantNestedCheck), so the exact name decides absence.
         if (RawMembers.CertainlyAbsent(element, ElementName, _shadowName))
@@ -94,22 +87,36 @@ public class NestedComplexTypeCheck : IValidationCheck
                 issues: new[] { ValidationIssue.NestingLimitExceeded(state.Location.InstancePath, ElementName) });
         }
 
+        // Nested issues are collected regardless of the nested result's validity. Gating on
+        // !IsValid would discard every non-failing Warning raised below the root - including the
+        // ones FhirPathInvariantCheck emits when the engine refuses to evaluate a constraint, which
+        // exist precisely to be reported without failing the resource.
+        List<ValidationIssue>? issues = null;
+        var isValid = true;
+
         // If this is a collection, validate each element with index
         if (IsCollection)
         {
             for (int i = 0; i < elementNodes.Count; i++)
             {
                 var elementNode = elementNodes[i];
-
-                // Build path: "agent[0]", "agent[1]", etc.
-                string elementPath = $"{ElementName}[{i}]";
-                var nestedState = descended.WithLocation(elementPath);
+                var nestedState = descended.WithIndexedLocation(ElementName, i);
 
                 // Validate nested element using the nested schema
                 var nestedResult = NestedSchema.Validate(elementNode, settings, nestedState);
-                issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
-                    elementNode.Location, $"'{elementPath}' ({NestedSchema.ResourceType})"));
-                isValid &= nestedResult.IsValid;
+                if (nestedResult.Issues.Count > 0)
+                {
+                    issues ??= [];
+                    issues.AddRange(nestedResult.Issues);
+                    isValid &= nestedResult.IsValid;
+                }
+                else if (!nestedResult.IsValid)
+                {
+                    issues ??= [];
+                    issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
+                        elementNode.Location, $"'{ElementName}[{i}]' ({NestedSchema.ResourceType})"));
+                    isValid = false;
+                }
             }
         }
         else
@@ -120,11 +127,21 @@ public class NestedComplexTypeCheck : IValidationCheck
 
             // Validate nested element using the nested schema
             var nestedResult = NestedSchema.Validate(elementNode, settings, nestedState);
-            issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
-                elementNode.Location, $"'{ElementName}' ({NestedSchema.ResourceType})"));
-            isValid &= nestedResult.IsValid;
+            if (nestedResult.Issues.Count > 0)
+            {
+                issues ??= [];
+                issues.AddRange(nestedResult.Issues);
+                isValid &= nestedResult.IsValid;
+            }
+            else if (!nestedResult.IsValid)
+            {
+                issues ??= [];
+                issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
+                    elementNode.Location, $"'{ElementName}' ({NestedSchema.ResourceType})"));
+                isValid = false;
+            }
         }
 
-        return new ValidationResult(isValid, issues);
+        return issues is null ? ValidationResult.Success() : new ValidationResult(isValid, issues);
     }
 }

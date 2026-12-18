@@ -159,6 +159,14 @@ public record ValidationState
         };
     }
 
+    internal ValidationState WithIndexedLocation(string elementName, int index)
+    {
+        return this with
+        {
+            Location = new LocationState(elementName, index)
+        };
+    }
+
     /// <summary>
     /// The Bundle or Parameters resource whose entry is being validated, when it is; null otherwise. An entry resource is
     /// an independent resource (its own <c>%resource</c> and <c>%rootResource</c>), but its references to sibling entries
@@ -218,6 +226,9 @@ public record ValidationState
     /// </summary>
     public class GlobalState
     {
+        private Dictionary<string, object>? _cache;
+        private Dictionary<IElement, ReferenceIndex>? _referenceIndexes;
+
         /// <summary>
         /// Gets or sets the number of resources validated in this run.
         /// </summary>
@@ -226,9 +237,7 @@ public record ValidationState
         /// <summary>
         /// Gets a cache for expensive computations (e.g., compiled FHIRPath expressions).
         /// </summary>
-        public Dictionary<string, object> Cache { get; } = new();
-
-        private readonly Dictionary<IElement, ReferenceIndex> _referenceIndexes = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<string, object> Cache => _cache ??= new();
 
         /// <summary>
         /// The reference index over <paramref name="root"/>, built on first use and then shared by the run: every Reference
@@ -238,6 +247,7 @@ public record ValidationState
         /// </summary>
         internal ReferenceIndex ReferenceIndexFor(IElement root)
         {
+            _referenceIndexes ??= new Dictionary<IElement, ReferenceIndex>(ReferenceEqualityComparer.Instance);
             if (!_referenceIndexes.TryGetValue(root, out var index))
             {
                 index = ReferenceIndex.Build(root);
@@ -269,10 +279,33 @@ public record ValidationState
     /// </summary>
     public class LocationState
     {
+        private string? _instancePath;
+        private readonly string? _lazyElementName;
+        private readonly int _lazyIndex;
+
+        /// <summary>
+        /// Initializes a new instance of the <see cref="LocationState"/> class.
+        /// </summary>
+        public LocationState()
+        {
+            _instancePath = string.Empty;
+            _lazyIndex = -1;
+        }
+
+        internal LocationState(string elementName, int index)
+        {
+            _lazyElementName = elementName;
+            _lazyIndex = index;
+        }
+
         /// <summary>
         /// Gets or sets the FHIRPath expression for the current element (e.g., "Patient.name[0]").
         /// </summary>
-        public string InstancePath { get; set; } = string.Empty;
+        public string InstancePath
+        {
+            get => _instancePath ??= $"{_lazyElementName}[{_lazyIndex}]";
+            set => _instancePath = value;
+        }
 
         /// <summary>
         /// Gets or sets the StructureDefinition path (e.g., "Patient.name").

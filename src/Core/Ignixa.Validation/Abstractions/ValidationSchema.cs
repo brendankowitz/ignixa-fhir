@@ -18,6 +18,10 @@ public sealed class ValidationSchema
     private readonly IReadOnlyList<IValidationCheck> _universalChecks;  // Depth.Minimal
     private readonly IReadOnlyList<IValidationCheck> _specChecks;       // Depth.Spec
     private readonly IReadOnlyList<IValidationCheck> _profileChecks;    // Depth.Full
+    // Populated lazily rather than in the constructor because StructureDefinitionSchemaBuilder reserves
+    // a ValidationSchema instance before filling its check lists (so cyclic contentReferences can link
+    // back to it) and only finishes mutating _profileChecks before returning the schema to callers.
+    private IValidationCheck[]? _compatibilityChecks;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ValidationSchema"/> class.
@@ -222,12 +226,9 @@ public sealed class ValidationSchema
         }
         else if (settings.Depth == ValidationDepth.Compatibility)
         {
-            foreach (var check in _profileChecks)
+            foreach (var check in GetCompatibilityChecks())
             {
-                if (check is ICompatibilityConformanceCheck)
-                {
-                    Collect(check.Validate(element, settings, state), ref issues);
-                }
+                Collect(check.Validate(element, settings, state), ref issues);
             }
         }
 
@@ -238,6 +239,34 @@ public sealed class ValidationSchema
 
         var hasErrors = issues.Exists(i => i.Severity is IssueSeverity.Error or IssueSeverity.Fatal);
         return new ValidationResult(isValid: !hasErrors, issues: issues);
+    }
+
+    private IValidationCheck[] GetCompatibilityChecks()
+    {
+        var cached = Volatile.Read(ref _compatibilityChecks);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var filtered = FilterCompatibilityChecks(_profileChecks);
+        Volatile.Write(ref _compatibilityChecks, filtered);
+        return filtered;
+    }
+
+    private static IValidationCheck[] FilterCompatibilityChecks(IReadOnlyList<IValidationCheck> profileChecks)
+    {
+        List<IValidationCheck>? matched = null;
+        for (var i = 0; i < profileChecks.Count; i++)
+        {
+            if (profileChecks[i] is ICompatibilityConformanceCheck)
+            {
+                matched ??= [];
+                matched.Add(profileChecks[i]);
+            }
+        }
+
+        return matched is null ? [] : [.. matched];
     }
 
     private static void Collect(ValidationResult result, ref List<ValidationIssue>? issues)
