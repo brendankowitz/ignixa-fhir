@@ -104,17 +104,16 @@ public class FhirPathInvariantCheck : IValidationCheck
         // schema-backed creator so created instances are first-class nodes.
         _instanceCreator = new Lazy<Func<InstanceCreationRequest, IElement?>>(() =>
             new SourceNodeInstanceFactory(_schema).Create);
+        // PublicationOnly does not cache exceptions: a transient runtime failure (such as stack exhaustion
+        // during AST building on a tight stack) propagates rather than permanently poisoning the invariant,
+        // while a genuine invalid-expression failure still returns null and is published once.
         _compiledExpression = new Lazy<FhirPath.Expressions.Expression?>(() =>
         {
             try
             {
                 return _parser.Parse(_constraint.Expression);
             }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
+            catch (Exception ex) when (IsInvalidExpressionFailure(ex))
             {
                 // Logged without messages: the parser's message quotes the constraint's expression text.
                 _logger?.LogError(
@@ -123,8 +122,12 @@ public class FhirPathInvariantCheck : IValidationCheck
                     LogSafeText.DescribeWithoutMessages(ex));
                 return null;
             }
-        });
+        }, LazyThreadSafetyMode.PublicationOnly);
     }
+
+    private static bool IsInvalidExpressionFailure(Exception ex) =>
+        ex is (FormatException { InnerException: not InsufficientExecutionStackException })
+            or ArgumentException;
 
     /// <summary>
     /// Backwards-compatible ctor preserving the historical

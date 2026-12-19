@@ -294,6 +294,7 @@ public class FhirPathDelegateCompiler
             // keeps an element only when its criteria evaluates to a non-empty, true result.
             return focusResults.Where(item =>
             {
+                ctx.Budget.Step();
                 ctx.CancellationToken.ThrowIfCancellationRequested();
 
                 return _fallbackEvaluator.CompareEquality(

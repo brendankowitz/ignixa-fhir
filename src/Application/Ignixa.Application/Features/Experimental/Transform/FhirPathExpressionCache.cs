@@ -4,7 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics;
-using Ignixa.Application.Infrastructure;
+using System.Runtime.ExceptionServices;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.FhirPath.Expressions;
 using Ignixa.FhirPath.Parser;
@@ -63,7 +63,7 @@ public class FhirPathExpressionCache
         if (_cache.TryGetValue(expression, out var compiled))
         {
             Interlocked.Increment(ref _cacheHits);
-            _logger.LogTrace("FHIRPath cache hit: {Expression}", expression.SanitizeExpressionForLog());
+            _logger.LogTrace("FHIRPath cache hit");
             return compiled;
         }
 
@@ -77,14 +77,19 @@ public class FhirPathExpressionCache
         {
             result = _compiler.Parse(expression);
         }
+        catch (FormatException ex) when (ex.InnerException is InsufficientExecutionStackException stackEx)
+        {
+            // A deep parse that ran out of thread stack is a transient runtime failure, not invalid syntax.
+            ExceptionDispatchInfo.Capture(stackEx).Throw();
+            throw;
+        }
         catch (FormatException ex)
         {
-            // A request-supplied expression that does not parse is a client error; logged by type, because the
-            // parser's message quotes the expression.
+            // A request-supplied expression that does not parse is a client error; logged by type only, because
+            // both the parser's message and the expression text can contain user-supplied literals.
             _logger.LogWarning(
-                "Failed to parse FHIRPath expression ({ExceptionType}): {Expression}",
-                ex.GetType().Name,
-                expression.SanitizeExpressionForLog());
+                "Failed to parse FHIRPath expression ({ExceptionType})",
+                ex.GetType().Name);
             throw;
         }
         finally
@@ -100,9 +105,8 @@ public class FhirPathExpressionCache
         _cache.GetOrAdd(expression, _ => result);
 
         _logger.LogDebug(
-            "Compiled FHIRPath expression (took {Ms}ms): {Expression}",
-            stopwatch.ElapsedMilliseconds,
-            expression.SanitizeExpressionForLog());
+            "Compiled FHIRPath expression (took {Ms}ms)",
+            stopwatch.ElapsedMilliseconds);
 
         return result;
     }

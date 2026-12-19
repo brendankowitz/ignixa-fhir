@@ -183,7 +183,18 @@ internal static class ValueOrdering
         ArgumentNullException.ThrowIfNull(right);
 
         leftValue = left.Value;
-        return TryExpressIn(right, left.Unit, units, out rightValue);
+        if (TryExpressIn(right, left.Unit, units, out rightValue))
+        {
+            return true;
+        }
+
+        if (TryExpressIn(left, right.Unit, units, out leftValue))
+        {
+            rightValue = right.Value;
+            return true;
+        }
+
+        return false;
     }
 
     /// <summary>
@@ -616,6 +627,8 @@ internal static class ValueOrdering
         return byBucket != 0 ? byBucket : leftKey.Magnitude.CompareTo(rightKey.Magnitude);
     }
 
+    private const decimal SmallestPositiveDecimal = 0.0000000000000000000000000001m;
+
     /// <summary>
     /// Reduces a quantity to a sort key: which comparable group it belongs to, and where in that group.
     /// </summary>
@@ -646,13 +659,33 @@ internal static class ValueOrdering
         var dimension = units.GetDimensionality(ucum);
         var scale = dimension is null ? null : units.Convert(1m, ucum, dimension);
 
-        return scale is null
-            ? (false, CalendarDuration.IsCalendarKeyword(quantity.Unit) ? ucum + " calendar" : ucum, quantity.Value)
-            : (true, dimension!, Rescale(quantity.Value, scale.Value));
+        if (scale is not null)
+        {
+            return (true, dimension!, Rescale(quantity.Value, scale.Value));
+        }
+
+        // Every compatible linear unit belongs in its canonical dimension bucket even when its one-unit scale
+        // underflows decimal (calendar units a/mo return null for Convert(0m, ...) and stay non-canonical).
+        if (dimension is not null && units.Convert(0m, ucum, dimension) is not null)
+        {
+            if (quantity.Value == 0m)
+            {
+                return (true, dimension, 0m);
+            }
+
+            if (units.Convert(quantity.Value, ucum, dimension) is { } direct)
+            {
+                return (true, dimension, direct);
+            }
+
+            return (true, dimension, quantity.Value < 0m ? -SmallestPositiveDecimal : SmallestPositiveDecimal);
+        }
+
+        return (false, CalendarDuration.IsCalendarKeyword(quantity.Unit) ? ucum + " calendar" : ucum, quantity.Value);
     }
 
     /// <summary>
-    /// Expresses a value in its dimension's base unit, saturating rather than throwing.
+    /// Expresses a value in its dimension's base unit, saturating rather than throwing or collapsing nonzero values to zero.
     /// </summary>
     /// <remarks>
     /// Saturation keeps the key monotone in the true magnitude, so an out-of-range product costs a tie
@@ -665,7 +698,13 @@ internal static class ValueOrdering
     {
         try
         {
-            return value * scale;
+            var scaled = value * scale;
+            if (scaled == 0m && value != 0m)
+            {
+                return value < 0m ? -SmallestPositiveDecimal : SmallestPositiveDecimal;
+            }
+
+            return scaled;
         }
         catch (OverflowException)
         {
@@ -725,7 +764,7 @@ internal static class ValueOrdering
             case long longValue:
                 result = longValue;
                 return true;
-            case string text when IsNumericInstanceType(element.InstanceType):
+            case string text when IsNumericInstanceType(element.InstanceType) && text.Length <= MaxNumericTextLength:
                 return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out result);
             default:
                 result = 0d;

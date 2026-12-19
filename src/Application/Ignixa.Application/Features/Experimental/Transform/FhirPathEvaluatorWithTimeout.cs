@@ -4,8 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
-using Ignixa.Application.Infrastructure;
+using Ignixa.Domain.Exceptions;
 using Ignixa.FhirPath.Evaluation;
+using Ignixa.FhirPath.Expressions;
 using Microsoft.Extensions.Logging;
 
 namespace Ignixa.Application.Features.Experimental.Transform;
@@ -86,11 +87,15 @@ public class FhirPathEvaluatorWithTimeout
     /// <param name="element">The root element to evaluate against</param>
     /// <param name="cancellationToken">Observed throughout evaluation.</param>
     /// <returns>The matching elements, materialised so every evaluation error surfaces here.</returns>
+    /// <exception cref="BadRequestException">
+    /// <paramref name="expression"/> is not valid FHIRPath. Classified here, where the expression is compiled: past
+    /// this point a <see cref="FormatException"/> is about the data a transform was given, not about the map's text.
+    /// </exception>
     /// <exception cref="FhirPathResourceLimitExceededException">The evaluation exceeded its time limit or budget.</exception>
     /// <exception cref="OperationCanceledException"><paramref name="cancellationToken"/> was cancelled.</exception>
     public IReadOnlyList<IElement> Evaluate(string expression, IElement element, CancellationToken cancellationToken)
     {
-        var compiled = _expressionCache.GetOrCompile(expression);
+        var compiled = Compile(expression);
         var context = new EvaluationContext { Limits = _limits, CancellationToken = cancellationToken };
 
         try
@@ -101,22 +106,37 @@ public class FhirPathEvaluatorWithTimeout
         }
         catch (OperationCanceledException)
         {
-            _logger.LogDebug("FHIRPath evaluation cancelled: {Expression}", expression.SanitizeExpressionForLog());
+            _logger.LogDebug("FHIRPath evaluation cancelled");
             throw;
         }
         catch (FhirPathResourceLimitExceededException)
         {
-            _logger.LogWarning("FHIRPath evaluation exceeded an evaluation limit: {Expression}", expression.SanitizeExpressionForLog());
+            _logger.LogWarning("FHIRPath evaluation exceeded an evaluation limit");
             throw;
         }
         catch (Exception ex)
         {
             // Logged by type: an evaluation error's message can quote values from the source resource.
             _logger.LogError(
-                "FHIRPath evaluation failed ({ExceptionType}): {Expression}",
-                ex.GetType().Name,
-                expression.SanitizeExpressionForLog());
+                "FHIRPath evaluation failed ({ExceptionType})",
+                ex.GetType().Name);
             throw;
+        }
+    }
+
+    private Expression Compile(string expression)
+    {
+        try
+        {
+            return _expressionCache.GetOrCompile(expression);
+        }
+        catch (FormatException ex)
+        {
+            // The parser's contract for an expression it cannot parse or that exceeds its size limits: the map the
+            // request supplied is invalid. The cache has logged it.
+            throw new BadRequestException(
+                "A FHIRPath expression in the map is not valid.",
+                ex);
         }
     }
 }

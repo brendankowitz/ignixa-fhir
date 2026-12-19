@@ -134,9 +134,12 @@ internal sealed class RegexSubstitution
 
             if (next == '{')
             {
-                var close = substitution.IndexOf('}', i + 2);
-                if (close > 0)
+                // A braced reference cannot contain '$'; if '$' precedes '}', .NET treats "${" as literal and
+                // still expands the embedded '$' reference. Stopping at '$' also keeps unclosed "${" scans linear.
+                var stop = substitution.AsSpan(i + 2).IndexOfAny('}', '$');
+                if (stop >= 0 && substitution[i + 2 + stop] == '}')
                 {
+                    var close = i + 2 + stop;
                     group++;
                     literal += close - i + 1;
                     i = close + 1;
