@@ -162,7 +162,8 @@
       "matchPackageNames": [
         "/^Microsoft\\.Extensions\\.(Caching\\.Memory|Configuration(\\.(Abstractions|Binder|Json|CommandLine|EnvironmentVariables))?|DependencyInjection(\\.Abstractions)?|FileSystemGlobbing|Http|Options(\\.ConfigurationExtensions)?|Logging(\\.(Console|Abstractions))?|Hosting\\.Abstractions|Localization\\.Abstractions)$/",
         "System.Collections.Immutable",
-        "System.Security.Cryptography.Xml"
+        "System.Security.Cryptography.Xml",
+        "Microsoft.Bcl.Cryptography"
       ],
       "matchCurrentVersion": "/^10\\./",
       "allowedVersions": "/^10\\./"

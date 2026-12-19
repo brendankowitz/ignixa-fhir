@@ -141,6 +141,8 @@
     <PackageVersion Include="Microsoft.Extensions.Localization.Abstractions" Version="11.0.0" />
     <PackageVersion Include="System.Collections.Immutable" Version="11.0.0" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="11.0.0" />
+    <!-- Transitive from Microsoft.IdentityModel.Tokens; patched for GHSA-jhxf-6qff-p2jg and GHSA-7rv9-x6r7-hp7m (11.0.0 is affected). -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="11.0.1" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <PackageVersion Include="Microsoft.AspNetCore.WebUtilities" Version="2.3.14" />
@@ -164,5 +166,7 @@
     <PackageVersion Include="Microsoft.Extensions.Localization.Abstractions" Version="10.0.10" />
     <PackageVersion Include="System.Collections.Immutable" Version="10.0.10" />
     <PackageVersion Include="System.Security.Cryptography.Xml" Version="10.0.10" />
+    <!-- Transitive from Microsoft.IdentityModel.Tokens; patched for GHSA-jhxf-6qff-p2jg. -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 </Project>

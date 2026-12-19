@@ -20,7 +20,12 @@ dotnet add package Ignixa.PackageManagement
 ### Exact-Version Acquisition from a Standard NPM Registry (Opt-in)
 
 `NpmPackageAcquirer` is separate from the legacy `NpmPackageLoader` and its
-Simplifier direct-download protocol. It reads the selected version's NPM metadata,
+Simplifier direct-download protocol. It first requests `/{package}/{version}`. On
+HTTP 404 only, it requests `/{package}` from the same registry and selects the exact
+`versions[version]` entry, supporting Azure Artifacts without resolving dist-tags.
+Authentication failures, invalid metadata, and integrity failures do not trigger this
+alternate lookup. Both metadata responses use the same size, depth, time, and trust limits.
+It reads the selected version's NPM metadata,
 authorizes `dist.tarball`, verifies SHA-512 over the compressed bytes, and calls
 the strict extractor before returning or caching anything.
 
