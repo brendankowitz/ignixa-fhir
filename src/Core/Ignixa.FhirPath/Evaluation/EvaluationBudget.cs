@@ -140,25 +140,14 @@ internal sealed class EvaluationBudget
     /// <exception cref="FhirPathResourceLimitExceededException">The string would be too long, or the step budget is exhausted.</exception>
     public void EnsureStringLength(long length, string site)
     {
-        EnsureStringFits(length, site);
-        Charge(length / CharactersPerStep);
-    }
-
-    /// <summary>
-    /// Checks <paramref name="length"/> against <see cref="FhirPathEvaluationLimits.MaxStringLength"/> without
-    /// charging for it, for a running total that <see cref="EnsureStringLength"/> charges once it is complete.
-    /// </summary>
-    /// <param name="length">The length reached so far.</param>
-    /// <param name="site">The operator or function building it, for the message.</param>
-    /// <exception cref="FhirPathResourceLimitExceededException">The string would be too long.</exception>
-    public void EnsureStringFits(long length, string site)
-    {
         if (length > Limits.MaxStringLength)
         {
             throw new FhirPathResourceLimitExceededException(string.Create(
                 CultureInfo.InvariantCulture,
                 $"{site} would build a string of {length} characters, more than the evaluation's limit of {Limits.MaxStringLength}."));
         }
+
+        Charge(length / CharactersPerStep);
     }
 
     /// <summary>
@@ -167,47 +156,16 @@ internal sealed class EvaluationBudget
     /// </summary>
     /// <param name="startTimestamp">A <see cref="Stopwatch.GetTimestamp"/> reading taken before the work.</param>
     /// <exception cref="FhirPathResourceLimitExceededException">The step budget or the deadline is exhausted.</exception>
-    public void ChargeElapsed(long startTimestamp)
-    {
+    public void ChargeElapsed(long startTimestamp) =>
         Charge(ElapsedSteps(startTimestamp));
-    }
 
     /// <summary>
-    /// Charges the whole steps of time elapsed on <paramref name="meter"/> that have not yet been billed, for work
-    /// metered across several checkpoints: each checkpoint measures against the original timestamp so fractional ticks
-    /// between checkpoints are carried forward without truncation drift.
-    /// </summary>
-    /// <param name="meter">
-    /// The operation-local meter whose charged watermark is advanced before limits are enforced, so a charge that
-    /// throws is not counted again by a later <see cref="RecordElapsed(ref ElapsedMeter)"/> on the same meter.
-    /// </param>
-    /// <exception cref="FhirPathResourceLimitExceededException">The step budget or the deadline is exhausted.</exception>
-    /// <exception cref="OperationCanceledException">The evaluation was cancelled.</exception>
-    public void ChargeElapsed(ref ElapsedMeter meter)
-    {
-        var steps = meter.TakeWholeSteps(Stopwatch.GetTimestamp());
-        if (steps > 0)
-        {
-            Charge(steps);
-        }
-
-        CheckCancellationAndDeadline();
-    }
-
-    /// <summary>
-    /// Charges any remaining unbilled elapsed time on <paramref name="meter"/> at operation completion, ensuring at
-    /// least one step is billed across the whole operation.
-    /// </summary>
-    public void FinishElapsed(ref ElapsedMeter meter) =>
-        Charge(meter.TakeRemainingSteps(Stopwatch.GetTimestamp()));
-
-    /// <summary>
-    /// Adds any remaining unbilled elapsed time on <paramref name="meter"/> to the count without enforcing any limit,
-    /// for work that ended in an exception: the exception in flight is the outcome, and a charge must not replace it.
+    /// Adds the time elapsed since <paramref name="startTimestamp"/> to the count without enforcing any limit, for
+    /// work that ended in an exception: the exception in flight is the outcome, and a charge must not replace it.
     /// The next charge enforces the limits on the total.
     /// </summary>
-    public void RecordElapsed(ref ElapsedMeter meter) =>
-        _steps += meter.TakeRemainingSteps(Stopwatch.GetTimestamp());
+    public void RecordElapsed(long startTimestamp) =>
+        _steps += ElapsedSteps(startTimestamp);
 
     /// <summary>
     /// Charges for scanning or transforming <paramref name="length"/> characters of existing text - case mapping,
@@ -284,58 +242,11 @@ internal sealed class EvaluationBudget
         }
     }
 
-    private static long ElapsedSteps(long startTimestamp) =>
-        Math.Max(1, WholeSteps(Stopwatch.GetTimestamp() - startTimestamp, Stopwatch.Frequency));
-
-    internal static long WholeSteps(long elapsedTicks, long frequency)
+    private static long ElapsedSteps(long startTimestamp)
     {
-        if (elapsedTicks <= 0)
-        {
-            return 0;
-        }
-
-        var steps = (Int128)elapsedTicks * 1_000_000_000 / ((Int128)frequency * NanosecondsPerStep);
-        return steps >= long.MaxValue ? long.MaxValue : (long)steps;
-    }
-
-    /// <summary>
-    /// Operation-local cumulative elapsed-time meter: measures each checkpoint against the original timestamp so
-    /// fractional stopwatch ticks are preserved across checkpoints rather than truncated and billed again.
-    /// </summary>
-    internal struct ElapsedMeter
-    {
-        private readonly long _startTimestamp;
-        private readonly long _frequency;
-        private long _chargedSteps;
-
-        public ElapsedMeter(long startTimestamp)
-            : this(startTimestamp, Stopwatch.Frequency)
-        {
-        }
-
-        internal ElapsedMeter(long startTimestamp, long frequency)
-        {
-            _startTimestamp = startTimestamp;
-            _frequency = frequency;
-        }
-
-        public long TakeWholeSteps(long now) =>
-            AdvanceTo(WholeSteps(now - _startTimestamp, _frequency));
-
-        public long TakeRemainingSteps(long now) =>
-            AdvanceTo(Math.Max(1, WholeSteps(now - _startTimestamp, _frequency)));
-
-        private long AdvanceTo(long total)
-        {
-            var delta = total - _chargedSteps;
-            if (delta <= 0)
-            {
-                return 0;
-            }
-
-            _chargedSteps = total;
-            return delta;
-        }
+        var elapsed = Stopwatch.GetElapsedTime(startTimestamp);
+        var steps = (long)(elapsed.TotalNanoseconds / NanosecondsPerStep);
+        return Math.Max(1, steps);
     }
 
     /// <summary>

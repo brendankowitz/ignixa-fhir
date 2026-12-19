@@ -4,9 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
-using Ignixa.Application.Infrastructure;
 using Ignixa.Domain.Exceptions;
-using Ignixa.FhirPath;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.FhirPath.Expressions;
 using Microsoft.Extensions.Logging;
@@ -108,21 +106,20 @@ public class FhirPathEvaluatorWithTimeout
         }
         catch (OperationCanceledException)
         {
-            _logger.LogDebug("FHIRPath evaluation cancelled: {Expression}", expression.SanitizeExpressionForLog());
+            _logger.LogDebug("FHIRPath evaluation cancelled");
             throw;
         }
         catch (FhirPathResourceLimitExceededException)
         {
-            _logger.LogWarning("FHIRPath evaluation exceeded an evaluation limit: {Expression}", expression.SanitizeExpressionForLog());
+            _logger.LogWarning("FHIRPath evaluation exceeded an evaluation limit");
             throw;
         }
         catch (Exception ex)
         {
             // Logged by type: an evaluation error's message can quote values from the source resource.
             _logger.LogError(
-                "FHIRPath evaluation failed ({ExceptionType}): {Expression}",
-                ex.GetType().Name,
-                expression.SanitizeExpressionForLog());
+                "FHIRPath evaluation failed ({ExceptionType})",
+                ex.GetType().Name);
             throw;
         }
     }

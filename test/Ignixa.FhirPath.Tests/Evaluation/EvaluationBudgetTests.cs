@@ -501,67 +501,6 @@ public class EvaluationBudgetTests
     }
 
     [Fact]
-    public void GivenATenMegahertzClock_WhenElapsedMeterIsPolledEveryTwoHundredNanoseconds_ThenFractionalTicksAreNotDoubleBilled()
-    {
-        // Arrange - at 10 MHz, 1 tick = 100 ns and 1 step = 250 ns (2.5 ticks). 1,001 intervals of 200 ns = 200,200 ns = 800 whole steps.
-        const long TenMegahertz = 10_000_000;
-        var meter = new EvaluationBudget.ElapsedMeter(startTimestamp: 1_000, frequency: TenMegahertz);
-        long total = 0;
-
-        // Act
-        for (var i = 1; i <= 1_001; i++)
-        {
-            total += meter.TakeWholeSteps(1_000 + (i * 2L));
-        }
-
-        // Assert
-        total.ShouldBe(800);
-        meter.TakeRemainingSteps(1_000 + (1_001 * 2L)).ShouldBe(0);
-    }
-
-    [Fact]
-    public void GivenSubStepIntervals_WhenElapsedMeterAccumulatesAcrossCheckpoints_ThenTotalMatchesSingleCheckpoint()
-    {
-        // Arrange
-        const long TenMegahertz = 10_000_000;
-        var multi = new EvaluationBudget.ElapsedMeter(startTimestamp: 0, frequency: TenMegahertz);
-        var single = new EvaluationBudget.ElapsedMeter(startTimestamp: 0, frequency: TenMegahertz);
-        long multiTotal = 0;
-
-        // Act - repeated identical timestamps and 100 ns increments across 25 ticks (10 whole steps)
-        multiTotal += multi.TakeWholeSteps(0);
-        for (var tick = 1; tick <= 25; tick++)
-        {
-            multiTotal += multi.TakeWholeSteps(tick);
-            multiTotal += multi.TakeWholeSteps(tick);
-        }
-
-        var singleTotal = single.TakeWholeSteps(25);
-
-        // Assert
-        multiTotal.ShouldBe(10);
-        multiTotal.ShouldBe(singleTotal);
-    }
-
-    [Fact]
-    public void GivenOneGigahertzClockAndFailureRecording_WhenElapsedMeterBillsBeforeThrow_ThenRemainingDoesNotRebill()
-    {
-        // Arrange
-        const long OneGigahertz = 1_000_000_000;
-        var meter = new EvaluationBudget.ElapsedMeter(startTimestamp: 100, frequency: OneGigahertz);
-
-        // Act
-        var charged = meter.TakeWholeSteps(100 + 2_500); // 10 steps
-        var remainingAtSameTime = meter.TakeRemainingSteps(100 + 2_500);
-        var remainingLater = meter.TakeRemainingSteps(100 + 3_000); // +2 steps
-
-        // Assert
-        charged.ShouldBe(10);
-        remainingAtSameTime.ShouldBe(0);
-        remainingLater.ShouldBe(2);
-    }
-
-    [Fact]
     public void GivenACancelledToken_WhenSplitPreflightCrossesCheckpoint_ThenItCancelsBeforeCollectionLimit()
     {
         // Arrange - token cancelled after budget creation; collection limit is above CheckInterval (1024) but below total parts.

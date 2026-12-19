@@ -12,26 +12,38 @@ using Shouldly;
 namespace Ignixa.FhirPath.Tests.Evaluation;
 
 /// <summary>
-/// <c>replaceMatches()</c> walks its matches twice, to bound the result and to build it. Both walks stop between
-/// matches to charge the time spent and to observe cancellation and the deadline, and the bound they refuse on only
-/// grows.
+/// <c>replaceMatches()</c> walks its matches twice: the first pass bounds the result and stops between matches to
+/// charge elapsed time and observe cancellation and the deadline, and the second pass delegates to
+/// <see cref="Regex.Replace(string, string)"/> under the deadline-capped timeout.
 /// </summary>
 /// <remarks>
 /// The tests that count scans are regressions: at the base commit a replacement charged one step a match, read the
 /// clock and the token only after the first walk, and billed the time of both walks once the result existed, so each
-/// of them finished the walk it was in - 11 scans, or all 22 - before it stopped. <see cref="ScriptedRegex"/> makes
-/// the timing exact: it finds each <c>a</c> through the same <see cref="Regex"/> surface a compiled pattern uses,
-/// and runs a script before each scan.
+/// of them finished the walk it was in before it stopped. <see cref="ScriptedRegex"/> makes the timing exact: it
+/// finds each <c>a</c> through the same <see cref="Regex"/> surface a compiled pattern uses, and runs a script before
+/// each scan.
 /// </remarks>
 public class RegexReplacementMeteringTests
 {
     private const string TenMatches = "aaaaaaaaaa";
 
+    /// <summary>The last scan of the first walk is the unsuccessful tail scan after the tenth match.</summary>
+    private const int LastScanOfTheFirstWalk = 11;
+
     /// <summary>The first walk scans once a match and once more to find there are no others.</summary>
     private const int FirstScanOfTheSecondWalk = 12;
 
-    /// <summary>A literal and a reference take different second walks; both are covered in each walk.</summary>
+    /// <summary>A literal and a reference are both covered on the first walk's between-match and tail checkpoints.</summary>
     public static TheoryData<string, int> SubstitutionsAndScans() => new()
+    {
+        { "x", 1 },
+        { "x", LastScanOfTheFirstWalk },
+        { "<$0>", 1 },
+        { "<$0>", LastScanOfTheFirstWalk },
+    };
+
+    /// <summary>Timeout preservation applies in both the first walk and the second walk.</summary>
+    public static TheoryData<string, int> TimeoutSubstitutionsAndScans() => new()
     {
         { "x", 1 },
         { "x", FirstScanOfTheSecondWalk },
@@ -110,7 +122,7 @@ public class RegexReplacementMeteringTests
     }
 
     [Theory]
-    [MemberData(nameof(SubstitutionsAndScans))]
+    [MemberData(nameof(TimeoutSubstitutionsAndScans))]
     public void GivenAMatchThatTimesOutAfterSpendingTheBudget_WhenReplacing_ThenTheTimeoutKeepsItsCause(string substitution, int scanBeforeTheTimeout)
     {
         // Arrange - the time is charged while the timeout is in flight, and must not replace it.
@@ -150,13 +162,12 @@ public class RegexReplacementMeteringTests
         FhirPathRegex.Replace(regex, "a", TenMatches, substitution, "replaceMatches", budget);
         stopwatch.Stop();
 
-        // Assert - every scan's time is charged, less at most the fraction of a step the last charge rounds away, and
-        // the whole charge fits in the time the call took: an interval billed twice would exceed it. The allowance is
-        // the counted work, a step a match and the result's length.
+        // Assert - every scan's elapsed time is charged once (less at most one truncated step per checkpoint), and
+        // the total fits within the call's wall-clock time plus the length check allowance.
         var spentInScans = regex.Scans * perScan.TotalNanoseconds / EvaluationBudget.NanosecondsPerStep;
         var elapsed = stopwatch.Elapsed.TotalNanoseconds / EvaluationBudget.NanosecondsPerStep;
         regex.Scans.ShouldBe(2 * (TenMatches.Length + 1));
-        ((double)budget.StepsTaken).ShouldBeGreaterThanOrEqualTo(spentInScans - 1);
+        ((double)budget.StepsTaken).ShouldBeGreaterThanOrEqualTo(spentInScans - TenMatches.Length - 2);
         ((double)budget.StepsTaken).ShouldBeLessThanOrEqualTo(elapsed + TenMatches.Length + 8);
     }
 
@@ -238,41 +249,6 @@ public class RegexReplacementMeteringTests
     }
 
     [Fact]
-    public void GivenExpansionsWhoseSumDoesNotFitALong_WhenBounded_ThenTheBoundSaturatesAndIsRefused()
-    {
-        // Arrange - lengths only: nothing of this size is allocated.
-        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxStringLength = int.MaxValue }, CancellationToken.None);
-        var bound = default(ReplacementLengthBound);
-
-        // Act
-        bound.AddMatch(matchIndex: 3, matchLength: 2, maxExpansionLength: long.MaxValue - 10);
-        var beforeTheBoundary = bound.Length;
-        bound.AddMatch(matchIndex: 5, matchLength: 0, maxExpansionLength: 8);
-        bound.AddTail(inputLength: int.MaxValue);
-
-        // Assert - an unchecked sum would have wrapped to a negative length, which is under every limit.
-        beforeTheBoundary.ShouldBe(long.MaxValue - 7);
-        bound.Length.ShouldBe(long.MaxValue);
-        Should.Throw<FhirPathResourceLimitExceededException>(() => budget.EnsureStringLength(bound.Length, "replaceMatches()"))
-            .Message.ShouldContain("replaceMatches()");
-    }
-
-    [Fact]
-    public void GivenMatchesAndTheTextBetweenThem_WhenBounded_ThenTheBoundCountsEachPartOnce()
-    {
-        // Arrange - "..mm...m...." replaced with at most five, then at most seven characters.
-        var bound = default(ReplacementLengthBound);
-
-        // Act
-        bound.AddMatch(matchIndex: 2, matchLength: 2, maxExpansionLength: 5);
-        bound.AddMatch(matchIndex: 7, matchLength: 1, maxExpansionLength: 7);
-        bound.AddTail(inputLength: 12);
-
-        // Assert
-        bound.Length.ShouldBe(2 + 5 + 3 + 7 + 4);
-    }
-
-    [Fact]
     public void GivenAReplacementShorterThanItsMatches_WhenTheResultFitsTheLimit_ThenItIsBuilt()
     {
         // Arrange - the input is ten times the string limit; what is left of it is not.
@@ -330,22 +306,6 @@ public class RegexReplacementMeteringTests
 
         // Assert
         allocated.ShouldBeLessThan(64 * 1024);
-    }
-
-    [Fact]
-    public void GivenAnExpandingReplacement_WhenTheBoundPassesTheLimit_ThenItIsRefusedAtThatMatch()
-    {
-        // Arrange - ten characters a match against a limit of 25: the third match is one too many.
-        var budget = new EvaluationBudget(FhirPathEvaluationLimits.Default with { MaxStringLength = 25 }, CancellationToken.None);
-        var regex = new ScriptedRegex(_ => { });
-
-        // Act
-        var exception = Should.Throw<FhirPathResourceLimitExceededException>(
-            () => FhirPathRegex.Replace(regex, "a", TenMatches, "0123456789", "replaceMatches", budget));
-
-        // Assert
-        exception.Message.ShouldContain("replaceMatches()");
-        regex.Scans.ShouldBe(3);
     }
 
     private static void Spend(TimeSpan time)

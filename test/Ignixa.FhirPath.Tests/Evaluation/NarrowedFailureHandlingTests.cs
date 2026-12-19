@@ -151,15 +151,62 @@ public class NarrowedFailureHandlingTests
     [InlineData("0 'm2' = 1 'fm2'", false)]
     [InlineData("0 'm3' < 1 'pm3'", true)]
     [InlineData("1 'pm3' > 0 'm3'", true)]
+    [InlineData("0 'pm2' = 0 'Mm2'", true)]
+    [InlineData("0 'Mm2' = 0 'pm2'", true)]
+    [InlineData("1 'pm2' = 0 'Mm2'", false)]
+    [InlineData("0 'Mm2' = 1 'pm2'", false)]
     public void GivenZeroQuantitiesWithAUnitTooSmallForUcumArithmetic_WhenComparing_ThenBothOrdersAgree(string expression, bool expected)
     {
         // Act & Assert
         Evaluate(expression).Single().Value.ShouldBe(expected);
     }
 
+    [Theory]
+    [InlineData("(0 'm2' | 1 'fm2').min() = 0 'm2'")]
+    [InlineData("(1 'fm2' | 0 'm2').min() = 0 'm2'")]
+    [InlineData("(0 'Mm2' | 1 'pm2').min() = 0 'Mm2'")]
+    [InlineData("(1 'pm2' | 0 'Mm2').min() = 0 'Mm2'")]
+    public void GivenZeroAndNonZeroQuantitiesWithUnderflowingUnit_WhenTakingMin_ThenBothOrdersReturnZero(string expression)
+    {
+        // Act & Assert
+        Evaluate(expression).Single().Value.ShouldBe(true);
+    }
+
+    [Theory]
+    [InlineData("(0 'pm2' | 0 'Mm2').count()", 1)]
+    [InlineData("(0 'Mm2' | 0 'pm2').count()", 1)]
+    [InlineData("(0 'pm2'.combine(0 'Mm2')).distinct().count()", 1)]
+    [InlineData("(0 'Mm2'.combine(0 'pm2')).distinct().count()", 1)]
+    public void GivenZeroQuantitiesWithExtremeScaleRatio_WhenDeduplicating_ThenBothOrdersMatchEquality(string expression, int expectedCount)
+    {
+        // Act & Assert
+        Evaluate(expression).Single().Value.ShouldBe(expectedCount);
+    }
+
+    [Theory]
+    [InlineData("0.1 'g' ~ 0 'mg'", false)]
+    [InlineData("0 'mg' ~ 0.1 'g'", false)]
+    [InlineData("0.01 'km2' = 1 'pm2'", false)]
+    [InlineData("1 'pm2' = 0.01 'km2'", false)]
+    [InlineData("(1 'pm2' | 0.01 'km2').max() = 0.01 'km2'", true)]
+    [InlineData("(0.01 'km2' | 1 'pm2').max() = 0.01 'km2'", true)]
+    [InlineData("(1 'm2' | 0 'fm2').sort().first() = 0 'fm2'", true)]
+    [InlineData("(0 'fm2' | 1 'm2').sort().first() = 0 'fm2'", true)]
+    [InlineData("(0 'fm2' | (-1 'fm2')).sort().first() = -1 'fm2'", true)]
+    [InlineData("((-1 'fm2') | 0 'fm2').sort().first() = -1 'fm2'", true)]
+    [InlineData("(1 'm2' | 0 'fm2' | (-1 'fm2')).sort().first() = -1 'fm2'", true)]
+    [InlineData("((-1 'fm2') | 0 'fm2' | 1 'm2').sort().last() = 1 'm2'", true)]
+    [InlineData("(0 'fm2' | (-0.00001 'pm2')).sort().first() = -0.00001 'pm2'", true)]
+    [InlineData("((-0.00001 'pm2') | 0 'fm2').sort().first() = -0.00001 'pm2'", true)]
+    public void GivenExtremeAndScaledQuantities_WhenEquatingComparingOrSorting_ThenBothOrdersAgree(string expression, bool expected)
+    {
+        // Act & Assert
+        Evaluate(expression).Single().Value.ShouldBe(expected);
+    }
+
     /// <summary>
-    /// A comparison tries aligning units in either direction. When both nonzero operands require dividing by or
-    /// canonicalising a unit too small for UCUM's decimal arithmetic, both directions fail and the result is empty.
+    /// When aligning units requires dividing by or canonicalising a unit too small for UCUM's decimal arithmetic,
+    /// conversion returns null and the comparison or division yields empty rather than throwing DivideByZeroException.
     /// </summary>
     [Theory]
     [InlineData("1 'fm2' < 1 'm2'")]

@@ -25,7 +25,8 @@ public class GeneralizeSetting
     {
         EnsureArg.IsNotNull(ruleSettings);
 
-        var cases = ParseCases(ruleSettings);
+        var casesStr = ruleSettings.GetValueOrDefault(RuleKeys.Cases)?.ToString();
+        var cases = JsonNode.Parse(casesStr!)?.AsObject() ?? [];
 
         if (!Enum.TryParse<GeneralizationOtherValuesOperation>(
                 ruleSettings.GetValueOrDefault(RuleKeys.OtherValues)?.ToString(), true, out var otherValues))
@@ -66,35 +67,29 @@ public class GeneralizeSetting
 
         var supportedOtherValuesOperations = Enum.GetNames(typeof(GeneralizationOtherValuesOperation))
             .ToHashSet(StringComparer.InvariantCultureIgnoreCase);
-        if (ruleSettings.TryGetValue(RuleKeys.OtherValues, out var otherValues) &&
-            !supportedOtherValuesOperations.Contains(otherValues?.ToString() ?? string.Empty))
+        if (ruleSettings.ContainsKey(RuleKeys.OtherValues) &&
+            !supportedOtherValuesOperations.Contains(ruleSettings[RuleKeys.OtherValues].ToString()!))
         {
-            throw new ConfigurationException($"OtherValues setting is invalid at {otherValues}.");
-        }
-    }
-
-    private static JsonObject ParseCases(Dictionary<string, object> ruleSettings)
-    {
-        var casesText = ruleSettings.GetValueOrDefault(RuleKeys.Cases)?.ToString();
-        if (string.IsNullOrWhiteSpace(casesText))
-        {
-            throw new ConfigurationException("Generalize cases must be a JSON object, but none was given.");
-        }
-
-        try
-        {
-            return JsonNode.Parse(casesText) as JsonObject
-                ?? throw new ConfigurationException("Generalize cases must be a JSON object.");
-        }
-        catch (JsonException ex)
-        {
-            throw new ConfigurationException("Invalid JSON in Generalize cases.", ex);
+            throw new ConfigurationException($"OtherValues setting is invalid at {ruleSettings[RuleKeys.OtherValues]}.");
         }
     }
 
     private static void ValidateCases(Dictionary<string, object> ruleSettings)
     {
-        foreach (var (key, value) in ParseCases(ruleSettings))
+        JsonObject cases;
+        try
+        {
+            var casesStr = ruleSettings.GetValueOrDefault(RuleKeys.Cases)?.ToString();
+            cases = JsonNode.Parse(casesStr!)?.AsObject()
+                ?? throw new JsonException("Cases is null");
+        }
+        catch (JsonException ex)
+        {
+            throw new ConfigurationException(
+                $"Invalid Json format {ruleSettings.GetValueOrDefault(RuleKeys.Cases)}", ex);
+        }
+
+        foreach (var (key, value) in cases)
         {
             try
             {

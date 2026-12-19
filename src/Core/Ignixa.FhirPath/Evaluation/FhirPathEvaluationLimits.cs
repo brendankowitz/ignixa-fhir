@@ -129,9 +129,9 @@ public sealed record FhirPathEvaluationLimits
     /// The wall-clock time one evaluation may take, or <see langword="null"/> for no time limit.
     /// </summary>
     /// <remarks>
-    /// Checked every 1,024 steps, before each regex call and between the matches <c>replaceMatches()</c> finds; a
-    /// regex call's match timeout is also capped to the remaining wall-clock budget (quantized to fixed cacheable
-    /// fractions). Exceeding it raises
+    /// Checked every 1,024 steps, before each regex call and between matches during the <c>replaceMatches()</c>
+    /// length pre-scan; a regex call's match timeout is also capped to the remaining wall-clock budget (quantized to
+    /// fixed cacheable fractions). Exceeding it raises
     /// <see cref="FhirPathResourceLimitExceededException"/>, not <see cref="OperationCanceledException"/>: the
     /// deadline is the host's limit on the expression, and the token is for the caller abandoning the request.
     /// </remarks>

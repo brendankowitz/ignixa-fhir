@@ -5,7 +5,6 @@
 
 using System.Diagnostics;
 using System.Globalization;
-using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Ignixa.FhirPath.Evaluation.Functions;
@@ -139,7 +138,7 @@ internal static class FhirPathRegex
     public static bool IsMatch(Regex regex, string pattern, string input, string functionName, EvaluationBudget budget)
     {
         budget.CheckCancellationAndDeadline();
-        var meter = new EvaluationBudget.ElapsedMeter(Stopwatch.GetTimestamp());
+        var start = Stopwatch.GetTimestamp();
         var completed = false;
         try
         {
@@ -153,7 +152,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeElapsed(budget, ref meter, completed);
+            ChargeElapsed(budget, start, completed);
         }
     }
 
@@ -166,9 +165,9 @@ internal static class FhirPathRegex
     /// The output length is bounded before anything is built, by walking the matches with
     /// <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> - which finds match bounds only, never captures,
     /// and is under the same timeout - and counting an upper bound on each expansion
-    /// (<see cref="RegexSubstitution"/>, <see cref="ReplacementLengthBound"/>). A pattern that matches the empty
-    /// string at every position multiplies the input by the substitution, the regex analogue of
-    /// <c>replace('', s)</c>, and this is what stops it, at the match that takes the bound over the limit.
+    /// (<see cref="RegexSubstitution"/>). A pattern that matches the empty string at every position multiplies the
+    /// input by the substitution, the regex analogue of <c>replace('', s)</c>, and this is what stops it before
+    /// anything is allocated.
     /// </para>
     /// <para>
     /// A group can only be as long as the match on the linear engine, which has no lookarounds; the backtracking
@@ -176,15 +175,10 @@ internal static class FhirPathRegex
     /// input instead.
     /// </para>
     /// <para>
-    /// Matching happens twice, once to bound the output and once to build it, and neither pass is one library call:
-    /// both stop between matches to charge the time since the last stop and to observe cancellation and the
-    /// deadline, so the time many matches take drains the budget while they are found rather than after the result
-    /// exists. Each match of the first pass is also a step. The second pass runs
-    /// <see cref="Regex.Replace(string, MatchEvaluator)"/> when the substitution has a reference, expanding it with
-    /// <see cref="Match.Result(string)"/>; that overload always computes captures, which the linear engine's timeout
-    /// does not cover and only a substitution with a reference is bounded for, so a literal substitution is
-    /// assembled here from match bounds instead. Neither differs from <see cref="Regex.Replace(string, string)"/> in
-    /// what it produces.
+    /// Matching happens twice: the first pass charges elapsed time and checks cancellation and the deadline between
+    /// matches (because <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> restarts the per-match timeout on
+    /// each match), and the second pass runs a single <see cref="Regex.Replace(string, string)"/> call under the
+    /// deadline-capped timeout.
     /// </para>
     /// </remarks>
     /// <exception cref="FhirPathResourceLimitExceededException">
@@ -197,27 +191,37 @@ internal static class FhirPathRegex
         ArgumentNullException.ThrowIfNull(budget);
 
         var shape = RegexSubstitution.Parse(substitution);
+        var linear = (regex.Options & RegexOptions.NonBacktracking) != 0;
         budget.CheckCancellationAndDeadline();
 
-        // Cumulative elapsed-time meter for this call: every checkpoint bills only newly completed whole steps.
-        var meter = new EvaluationBudget.ElapsedMeter(Stopwatch.GetTimestamp());
+        long length = input.Length;
+        var matched = false;
+        var mark = Stopwatch.GetTimestamp();
         var completed = false;
 
         try
         {
-            var length = EnsureReplacementFits(regex, input, shape, functionName + "()", budget, ref meter, out var matched);
-            var replaced = input;
-            if (matched)
+            foreach (var match in regex.EnumerateMatches(input))
             {
-                replaced = shape.Literal is { } literal
-                    ? ReplaceWithLiteral(regex, input, literal, length, budget, ref meter)
-                    : regex.Replace(input, match =>
-                    {
-                        budget.ChargeElapsed(ref meter);
-                        return match.Result(substitution);
-                    });
+                var checkpoint = mark;
+                mark = Stopwatch.GetTimestamp();
+                budget.ChargeElapsed(checkpoint);
+                budget.CheckCancellationAndDeadline();
+
+                var groupBound = linear ? match.Length : input.Length;
+                var delta = shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound) - match.Length;
+                length = SaturatingAdd(length, delta);
+                matched = true;
             }
 
+            var tailCheckpoint = mark;
+            mark = Stopwatch.GetTimestamp();
+            budget.ChargeElapsed(tailCheckpoint);
+            budget.CheckCancellationAndDeadline();
+
+            budget.EnsureStringLength(length, functionName + "()");
+
+            var replaced = matched ? regex.Replace(input, substitution) : input;
             completed = true;
             return replaced;
         }
@@ -227,7 +231,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeElapsed(budget, ref meter, completed);
+            ChargeElapsed(budget, mark, completed);
         }
     }
 
@@ -281,71 +285,27 @@ internal static class FhirPathRegex
     /// limits are enforced on it; one that is ending in an exception - a timeout, cancellation, an exhausted limit -
     /// only has its time recorded, so the charge cannot replace the exception in flight.
     /// </summary>
-    private static void ChargeElapsed(EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter, bool completed)
+    private static void ChargeElapsed(EvaluationBudget budget, long startTimestamp, bool completed)
     {
         if (completed)
         {
-            budget.FinishElapsed(ref meter);
+            budget.ChargeElapsed(startTimestamp);
             budget.CheckCancellationAndDeadline();
         }
         else
         {
-            budget.RecordElapsed(ref meter);
+            budget.RecordElapsed(startTimestamp);
         }
     }
 
-    /// <summary>
-    /// Walks the matches without building anything and returns the most characters the replacement can produce,
-    /// having charged for a string of that length.
-    /// </summary>
-    /// <param name="matched">Whether there is anything to replace.</param>
-    private static int EnsureReplacementFits(
-        Regex regex,
-        string input,
-        RegexSubstitution shape,
-        string site,
-        EvaluationBudget budget,
-        ref EvaluationBudget.ElapsedMeter meter,
-        out bool matched)
+    private static long SaturatingAdd(long total, long delta)
     {
-        var linear = (regex.Options & RegexOptions.NonBacktracking) != 0;
-        var bound = default(ReplacementLengthBound);
-        matched = false;
-
-        foreach (var match in regex.EnumerateMatches(input))
+        if (delta >= 0)
         {
-            budget.Step();
-            budget.ChargeElapsed(ref meter);
-
-            var groupBound = linear ? match.Length : input.Length;
-            bound.AddMatch(match.Index, match.Length, shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound));
-            budget.EnsureStringFits(bound.Length, site);
-            matched = true;
+            return total > long.MaxValue - delta ? long.MaxValue : total + delta;
         }
 
-        bound.AddTail(input.Length);
-        budget.EnsureStringLength(bound.Length, site);
-        budget.ChargeElapsed(ref meter);
-        return (int)bound.Length;
-    }
-
-    /// <summary>
-    /// Replaces every match with <paramref name="literal"/>, from match bounds alone.
-    /// </summary>
-    /// <param name="length">The length of the result, which <see cref="EnsureReplacementFits"/> has proved fits.</param>
-    private static string ReplaceWithLiteral(Regex regex, string input, string literal, int length, EvaluationBudget budget, ref EvaluationBudget.ElapsedMeter meter)
-    {
-        var builder = new StringBuilder(length);
-        var position = 0;
-
-        foreach (var match in regex.EnumerateMatches(input))
-        {
-            budget.ChargeElapsed(ref meter);
-            builder.Append(input, position, match.Index - position).Append(literal);
-            position = match.Index + match.Length;
-        }
-
-        return builder.Append(input, position, input.Length - position).ToString();
+        return total == long.MaxValue ? long.MaxValue : total + delta;
     }
 
     private static string Key(char kind, RegexOptions options, TimeSpan timeout, string pattern) =>

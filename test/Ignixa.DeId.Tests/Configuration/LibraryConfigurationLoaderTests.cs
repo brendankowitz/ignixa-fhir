@@ -121,42 +121,6 @@ public class LibraryConfigurationLoaderTests
         Should.Throw<ConfigurationException>(() => _loader.LoadFromLibrary(library));
     }
 
-    public static TheoryData<object?> NonObjectCases => new()
-    {
-        new List<string> { "$this" },
-        new List<string>(),
-        5,
-        1.5,
-        null,
-    };
-
-    [Theory]
-    [MemberData(nameof(NonObjectCases))]
-    public void GivenLibraryWithGeneralizeCasesThatAreNotAnObject_WhenLoadingConfiguration_ThenConfigurationExceptionIsThrown(
-        object? cases)
-    {
-        // Arrange
-        var library = LibraryConfigurationLoader.CreateLibraryResource("lib-generalize", "BAD", GeneralizeOptions(cases));
-
-        // Act & Assert
-        Should.Throw<ConfigurationException>(() => _loader.LoadFromLibrary(library));
-    }
-
-    [Fact]
-    public void GivenLibraryWithGeneralizeCasesThatAreAnObject_WhenLoadingConfiguration_ThenReturnsDeIdOptions()
-    {
-        // Arrange
-        var cases = new Dictionary<string, string> { ["$this < @2000"] = "@1990" };
-        var library = LibraryConfigurationLoader.CreateLibraryResource("lib-generalize", "OK", GeneralizeOptions(cases));
-
-        // Act
-        var result = _loader.LoadFromLibrary(library);
-
-        // Assert
-        result.Rules.Length.ShouldBe(1);
-        result.Rules[0].Method.ShouldBe("generalize");
-    }
-
     [Fact]
     public void GivenNonLibraryResource_WhenLoadingConfiguration_ThenThrowsInvalidOperationException()
     {
@@ -450,18 +414,4 @@ public class LibraryConfigurationLoaderTests
         loadedOptions.Rules[0].Method.ShouldBe(originalOptions.Rules[0].Method);
         loadedOptions.Parameters.EnablePartialZipCodesForRedact.ShouldBe(originalOptions.Parameters.EnablePartialZipCodesForRedact);
     }
-
-    private static DeIdOptions GeneralizeOptions(object? cases) => new()
-    {
-        FhirVersion = "R4",
-        Rules =
-        [
-            new FhirPathRule
-            {
-                Path = "Patient.birthDate",
-                Method = "generalize",
-                Settings = ImmutableDictionary<string, object>.Empty.Add("cases", cases!)
-            }
-        ]
-    };
 }

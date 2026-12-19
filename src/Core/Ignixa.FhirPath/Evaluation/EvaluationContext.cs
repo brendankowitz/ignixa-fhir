@@ -112,7 +112,7 @@ public record EvaluationContext
         ImmutableDictionary<string, ImmutableList<IElement>>.Empty.WithComparers(StringComparer.Ordinal);
 
     /// <summary>Steps charged for entering a per-item scope; see <see cref="PushThis"/>.</summary>
-    internal const int ScopeSteps = 4;
+    private const int ScopeSteps = 4;
 
     private readonly FhirPathEvaluationLimits _limits = FhirPathEvaluationLimits.Default;
 

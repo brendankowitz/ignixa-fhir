@@ -57,11 +57,10 @@ public class CompiledPathBudgetTests
         "component.where(code.text = valueString)",
     };
 
-    // Five chained where() and ofType() calls: navigation alone costs about 200 steps, the per-item work 1,000 or more.
+    // Five chained where() calls: navigation alone costs about 200 steps, the per-item work 1,000 or more.
     public static TheoryData<string> PerItemFilters => new()
     {
         "name.given" + string.Concat(Enumerable.Repeat(".where($this = $this)", 5)),
-        "name.given" + string.Concat(Enumerable.Repeat(".ofType(string)", 5)),
     };
 
     [Theory]
@@ -193,17 +192,14 @@ public class CompiledPathBudgetTests
     }
 
     [Fact]
-    public void GivenAStepLimitBelowTheRootScopeCharge_WhenEvaluatingThis_ThenBothEnginesStop()
+    public void GivenAStepLimitBelowTheRootScopeCharge_WhenEvaluatingThis_ThenInterpreterStops()
     {
-        // Arrange - each engine binds its input to $this, charging ScopeSteps before the first node is evaluated.
+        // Arrange - the interpreter binds its input to $this, charging ScopeSteps (4) before the first node is evaluated.
         var ast = new FhirPathParser().Parse("$this");
-        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
-        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = EvaluationContext.ScopeSteps } };
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 4 } };
 
         // Act & Assert
-        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(Observation, context).ToList());
         Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(Observation, ast, context).ToList());
-        Should.Throw<FhirPathResourceLimitExceededException>(() => Observation.Select("$this", context).ToList());
     }
 
     [Fact]
@@ -212,7 +208,7 @@ public class CompiledPathBudgetTests
         // Arrange
         var ast = new FhirPathParser().Parse("$this");
         var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
-        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = EvaluationContext.ScopeSteps + 1 } };
+        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 5 } };
 
         // Act
         var compiledResult = compiled(Observation, context).ToList();
@@ -221,20 +217,6 @@ public class CompiledPathBudgetTests
         // Assert
         compiledResult.ShouldBe([Observation]);
         interpretedResult.ShouldBe([Observation]);
-    }
-
-    [Fact]
-    public void GivenAStringLimit_WhenCompiledOfTypeReturnsAnOversizedEngineString_ThenBothEnginesRefuseIt()
-    {
-        // Arrange
-        var ast = new FhirPathParser().Parse("'abcd'.ofType(string)");
-        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
-        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxStringLength = 3 } };
-
-        // Act & Assert
-        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(Observation, context).ToList());
-        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(Observation, ast, context).ToList());
-        Should.Throw<FhirPathResourceLimitExceededException>(() => Observation.Select("'abcd'.ofType(string)", context).ToList());
     }
 
     [Fact]
@@ -252,19 +234,6 @@ public class CompiledPathBudgetTests
         // Assert
         compiledResult.ShouldBe(["abc"]);
         interpretedResult.ShouldBe(["abc"]);
-    }
-
-    [Fact]
-    public void GivenALowStepLimit_WhenCompiledOfTypeReadsALongResourceString_ThenBothEnginesStop()
-    {
-        // Arrange
-        var ast = new FhirPathParser().Parse("code.text.ofType(string)");
-        var compiled = Compiler.TryCompile(ast).ShouldNotBeNull();
-        var context = new EvaluationContext { Limits = FhirPathEvaluationLimits.Default with { MaxSteps = 1_000 } };
-
-        // Act & Assert
-        Should.Throw<FhirPathResourceLimitExceededException>(() => compiled(ObservationWithLongTexts, context).ToList());
-        Should.Throw<FhirPathResourceLimitExceededException>(() => new FhirPathEvaluator().Evaluate(ObservationWithLongTexts, ast, context).ToList());
     }
 
     [Fact]

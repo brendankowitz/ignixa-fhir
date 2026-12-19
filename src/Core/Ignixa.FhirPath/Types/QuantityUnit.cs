@@ -203,18 +203,22 @@ public class QuantityUnitConverter : IQuantityUnitConverter
             // A nonzero source too small for UCUM's decimal arithmetic reads as zero too, and converting it would
             // answer 0: comparisons would then depend on which operand is converted.
             if (canonical == null || (value != 0m && HasZeroMagnitude(canonical)))
-                return null;
+                return value == 0m ? 0m : null;
 
             // (source in canonical units) / (one target unit in canonical units) = source in target units
             var ratio = canonical.Value / to.CanonicalOne.Value;
 
-            // Exponential has explicit conversion to decimal
-            return (decimal)ratio;
+            // Reject nonzero conversions whose ratio underflows decimal's 28-digit scale to zero (e.g. 1 'pm2' -> 'Mm2').
+            var converted = (decimal)ratio;
+            if (value != 0m && converted == 0m)
+                return null;
+
+            return converted;
         }
         catch (Exception ex) when (IsUnitAlgebraFailure(ex) || ex is DivideByZeroException)
         {
-            // Conversion failed (incompatible units or invalid unit codes)
-            return null;
+            // Compatible linear units always map exact zero to zero even when their scale ratio overflows decimal.
+            return value == 0m ? 0m : null;
         }
     }
 

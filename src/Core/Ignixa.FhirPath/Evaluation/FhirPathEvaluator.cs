@@ -208,7 +208,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// Yields <paramref name="items"/> unchanged, charging the text of each String at the budget's character rate as
     /// it is read.
     /// </summary>
-    internal static IEnumerable<IElement> ChargeStringInputs(IEnumerable<IElement> items, EvaluationBudget budget)
+    private static IEnumerable<IElement> ChargeStringInputs(IEnumerable<IElement> items, EvaluationBudget budget)
     {
         foreach (var item in items)
         {
@@ -231,7 +231,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// its next step. Only engine-built values (<see cref="ISystemValueElement"/>) are checked: strings read from
     /// the resource are not limited.
     /// </remarks>
-    internal static IEnumerable<IElement> BoundEngineStrings(IEnumerable<IElement> results, EvaluationBudget budget, string functionName)
+    private static IEnumerable<IElement> BoundEngineStrings(IEnumerable<IElement> results, EvaluationBudget budget, string functionName)
     {
         foreach (var result in results)
         {
