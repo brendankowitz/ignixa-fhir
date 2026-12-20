@@ -141,7 +141,7 @@ public class FhirPathCatchAllGuardTests
         {
             if (StartsWith(source, i, "//"))
             {
-                i = Blank(source, output, i, source.IndexOf('\n', i) is var end and >= 0 ? end : source.Length);
+                i = Blank(source, output, i, source.IndexOf("\n", i, StringComparison.Ordinal) is var end and >= 0 ? end : source.Length);
             }
             else if (StartsWith(source, i, "/*"))
             {
