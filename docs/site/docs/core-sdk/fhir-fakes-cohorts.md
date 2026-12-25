@@ -151,7 +151,7 @@ print it with `ignixa-cohort model show`.
 | `messiness` | `scale` and the per-fault, per-kind rates (`messiness.faults.<Fault>.<Kind>`). |
 | `fidelity` | Tier per provider (`labs`, `charting`): `independent`, `baseline` or `correlated`. |
 | `quirks` | The flavor's systematic temporal quirks (see [Systematic quirks](#systematic-quirks)). |
-| `support` | How much data each section rests on, and the `verify` thresholds (`support.verification`). |
+| `support` | What each section rests on, and the `verify` thresholds (`support.verification`). |
 
 Distributions are closed families sampled by inverse transform from one uniform number: `const`, `categorical`
 (`weights`), `quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`); categorical and mixture
@@ -506,7 +506,7 @@ it which kind each record is with a **kind map**.
 | `MedicationAdministration` | `HospitalMedicationAdministration`, `IcuMedicationAdministration` |
 | `Organization`, `Location` | `Organization`, `Location` |
 
-Records whose kind does not resolve are counted in the learned model's `support.unresolvedRecordsByResourceType`.
+Records whose kind does not resolve are ignored; `learn` prints how many there were of each resource type.
 
 ```bash
 # Learn a model layer (a --model file) from a directory, a .zip, or a .ndjson / .ndjson.gz file
@@ -523,11 +523,21 @@ ignixa-cohort verify --model ./my.cohort.json --sample ./my-corpus --kinds ./my-
 ```
 
 **Hygiene.** `learn` suppresses every learned cell (category, catalog entry, quantile table, correlation) resting on fewer
-than `--min-patients-per-cell` patients (default 10), keeps no row-level values, and records each section's `support`.
-Rates are learned only for catalogued faults. It fails with `file:line` and a nonzero exit, and writes nothing, on a bad
-line, a truncated archive or a corpus with no resolvable records. When no cell meets `--min-patients-per-cell`, it still
-writes the layer (which then changes nothing but `support`) and warns on standard error. A model learned from a corpus carries that corpus's
-terms of use: keep it where those terms allow, and do not commit it to a public repository.
+than `--min-patients-per-cell` patients (default 10) and keeps no row-level values. So that no suppressed group can be
+worked out by subtraction, a section's `support` gives only patients, rounded down to a multiple of that minimum, and how
+many cells were suppressed; `learn` prints the exact counts of odd records on standard output instead. A reference range or
+a number of decimals that only a few patients' results show is not learned either. Rates are learned only for catalogued
+faults. `learn` fails with `file:line` and a nonzero exit, and writes nothing, on a bad line, a truncated archive or a
+corpus with no resolvable records. When no cell meets `--min-patients-per-cell`, it still writes the layer (which then
+changes nothing but `support`) and warns on standard error. A model learned from a corpus carries that corpus's terms of
+use: keep it where those terms allow, and do not commit it to a public repository.
+
+**Values the discharge cuts.** The engine ends an ICU stay and an order's doses at the discharge, so `learn` estimates
+`topology.icuLosDays` and `chains.requestToAdministration.children` as they were before that cut (a product-limit
+estimate). For doses it needs an order's `authoredOn`, its hospital stay's end, and its frequency: a timing abbreviation in
+`dosageInstruction.timing.code`, or `timing.repeat` with a `frequency` per `period` of hours or days.
+`support.chains.administrations` says `planned` when it had them, and `given` when the table is the doses as recorded, which
+a run then cuts again.
 
 **Code systems.** Each learned catalog entry names the system most of its code's records use when that is not the
 catalog's standard terminology, so a run labels the corpus's local codes as the corpus does. A record counts as a
@@ -546,22 +556,29 @@ derives panels: it weighs the sample over the model's own panels, however thin s
 
 **`verify`** re-learns the sample with the same analyzers and diffs every section against the model (distribution
 distances, count percentiles, chain rates against binomial intervals, correlation distance, fault rates), validates a
-deterministic sample of resources as R4, censuses references and checks that every fault is catalogued. Thresholds are the
-model's `support.verification`. It writes `verify.json` and `verify.md`, both or neither: to `_verify` under a sample
-directory, to `<file>.verify` beside a sample file, or to `--report`. It exits 0 only when no check fails (warnings and
-skips do not fail) and at least one statistical check is measured (or `--allow-unmeasured` is given), and the reports'
-`passed` and the summary line say the same. Without `--kinds` it recognizes the
-profiles the engine writes under the model.
+deterministic sample of resources against the R4 core definitions, their invariants included, censuses references and
+checks that every fault is catalogued. Thresholds are the model's `support.verification`. It writes `verify.json` and
+`verify.md`, both or neither: to `_verify` under a sample directory, to `<file>.verify` beside a sample file, or to
+`--report`. It exits 0 only when no check fails (warnings and skips do not fail) and at least one statistical check is
+measured (or `--allow-unmeasured` is given), and the reports' `passed` and the summary line say the same. Without `--kinds`
+it recognizes the profiles the engine writes under the model.
 
 A sample too small to measure is not a pass. Statistical checks (quantiles, counts, shares, weights, correlations,
 baselines, fault rates) are skipped for cells resting on fewer than 10 patients, learn's default
-`--min-patients-per-cell`. When none of them can be measured, `verify` still writes its reports (with `passed: false`)
-but exits 1 with
+`--min-patients-per-cell`, when the model puts few enough patients there. A code, item or group that the model shows in
+clearly more of the sample's patients fails instead: a run without its most common diagnosis is not a small sample. When
+none of them can be measured, `verify` still writes its reports (with `passed: false`) but exits 1 with
 `no statistical check could be measured: the sample is too small for --min-patients-per-cell 10`, unless
 `--allow-unmeasured` accepts that (it then warns and exits as the checks say). When fewer than half are measured,
 standard error says `measured K of M statistical checks`. A volume group the model draws but the sample holds none of
 (cultures in a three-patient run, say) fails only when the sample's encounters make that absence unlikely, beyond `z`
-standard errors of the events the model expects there; otherwise its check is skipped as too few.
+standard errors of the events the model expects there; otherwise its check is skipped as too few. Where
+`volumes.maxResourcesPerPatient` cuts a kind for some patients, its counts, chains and baselines are skipped with that
+reason.
+
+What `verify` can see depends on the sample's size, as each check allows for sampling error. Doubled lab volumes fail with
+150 patients. Doubled planned doses per order need about 3,000: the discharge hides most of the extra ones, and at 1,000
+patients the difference is still within the allowance. Verify as many patients as the change you want to catch needs.
 
 ## Determinism and Engine Versions
 

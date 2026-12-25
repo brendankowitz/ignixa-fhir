@@ -56,7 +56,7 @@ Verification tolerance, authored: each is the floor `ignixa-cohort verify` allow
 | `support.verification.counts` | 0.1 | Verification tolerance, authored. Relative excess of a volume count percentile beyond its sampling band; a doubled lab density measures about 0.65 to 1 on a 200-patient sample. |
 | `support.verification.shares` | 0.01 | Verification tolerance, authored. Share floor: four-decimal rounding of learned shares. |
 | `support.verification.weights` | 0.05 | Verification tolerance, authored. Weight floor for categoricals and catalogs, covering the renormalization over suppressed codes. |
-| `support.verification.distinctPickWeights` | 0.06 | Verification tolerance, authored. Weight floor for catalogs whose codes never repeat within a parent, including the distinct-pick estimator's bias of about 0.03. |
+| `support.verification.distinctPickWeights` | 0.06 | Verification tolerance, authored. Weight floor for catalogs whose codes never repeat within a parent, whose picks within one parent are not independent. |
 | `support.verification.correlation` | 0.05 | Verification tolerance, authored. Floor for a learned panel correlation element. |
 | `support.verification.baselines` | 0.1 | Verification tolerance, authored. Floor for a learned between-patient share or lag-1. On clean samples of the default model at the correlated tier (200 patients at lab density 0.5, and 1,000 to 1,500 patients at lab density 0.1; 26 seeds), the worst error per sample, sampling included, was 0.06 to 0.17 for the share and 0.05 to 0.11 for lag-1. |
 | `support.verification.faultRates` | 0.0005 | Verification tolerance, authored. Floor for a catalogued fault's learned rate on a kind against `min(1, scale × rate)`: the learner counts each fault over the records that could show it, the engine's injection probability, so only six-decimal rounding and slack remain beside the binomial allowance over the fault's trials. Messiness the learner cannot classify is reported as a warning, never a failure. |
@@ -79,8 +79,8 @@ Verification tolerance, authored: each is the floor `ignixa-cohort verify` allow
 | Value | Source |
 |---|---|
 | `timeZone` | The engine's owned US Eastern rule (ADR 2611, "Owned time"). |
-| `interAdmissionGapDays` | Shaped around published readmission rates: about 20% of Medicare patients are readmitted within 30 days and about a third within 90 days (Jencks, Williams and Coleman, N Engl J Med 2009;360:1418–28); about a third of this cohort's gaps fall within 30 days, as fits patients who are readmitted at all. |
-| `edToAdmissionHours` | Median about 5 hours: the CMS Hospital Inpatient Quality Reporting measure ED-1 (median time from ED arrival to ED departure for admitted patients) is typically 4–6 hours nationally. The spread around the median is authored (illustrative). |
+| `interAdmissionGapDays` | Shaped around published readmission rates: about 20% of Medicare patients are readmitted within 30 days and about a third within 90 days (Jencks, Williams and Coleman, N Engl J Med 2009;360:1418–28); 22% of this cohort's gaps fall within 30 days and 42% within 90. |
+| `edToAdmissionHours` | Median 6.5 hours, somewhat above the 4–6 hours typical nationally of the CMS Hospital Inpatient Quality Reporting measure ED-1 (median time from ED arrival to ED departure for admitted patients). The median and the spread around it are authored (illustrative). |
 
 ## `topology`
 
