@@ -33,10 +33,13 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <para>Memory: per distinct Patient naming a facility, two 64-bit hashes (about 28 bytes with dictionary overhead);
 /// per coded hospital encounter, a hash and two code indices (about 28 bytes). Repeats merge order-independently:
 /// the least facility hash, the least code index.</para>
+/// <para>The engine ends an ICU stay with its hospital stay, so an ICU stay filling its hospital stay may have been drawn
+/// longer: <c>icuLosDays</c> is estimated with those as cut (<see cref="CutValues"/>), or, when <c>asObserved</c>, as a
+/// verifier compares it with the engine's cut stays, is the table of the lengths recorded.</para>
 /// <para>Units are not learned. <c>support.topology</c> also adds <c>unlinkedEncounters</c> and <c>untimedStays</c> from
-/// the census and a <c>note</c> on the two biases a round trip shows.</para>
+/// the census and a <c>note</c>.</para>
 /// </remarks>
-internal sealed class TopologyAnalyzer(StayCensus census) : IModelSectionAnalyzer
+internal sealed class TopologyAnalyzer(StayCensus census, bool asObserved = false) : IModelSectionAnalyzer
 {
     private const int DayDecimals = 3;
     private const int CountDecimals = 2;
@@ -45,9 +48,8 @@ internal sealed class TopologyAnalyzer(StayCensus census) : IModelSectionAnalyze
     private const byte NoCode = byte.MaxValue;
 
     private const string Note =
-        "icuLosDays is measured from the ICU stays as recorded; the engine clamps each ICU stay to its hospital stay, so a "
-        + "round trip learns it shorter than the generating model's. losBins are fixed at the default model's edges "
-        + "(short below 2 days, medium below 7, long), not learned.";
+        "icuLosDays is estimated as before the end of the hospital stay cut any ICU stay, as the engine cuts what it draws from "
+        + "it. losBins are fixed at the default model's edges (short below 2 days, medium below 7, long), not learned.";
 
     // Every code of each system, ordinal-sorted; a stay's code is stored as its index.
     private static readonly string[] AdmitSources =
@@ -92,7 +94,7 @@ internal sealed class TopologyAnalyzer(StayCensus census) : IModelSectionAnalyze
         var cells = new SectionCells(options);
         QuantileSketch staysPerPatient = cells.NewSketch();
         QuantileSketch losDays = cells.NewSketch();
-        QuantileSketch icuLosDays = cells.NewSketch();
+        var icuLosDays = new CutValues();
         var admitSources = new CategoryTally();
         var dispositions = new CategoryTally();
         var facilityPatients = new Dictionary<ulong, int>();
@@ -137,22 +139,19 @@ internal sealed class TopologyAnalyzer(StayCensus census) : IModelSectionAnalyze
             icu = icu.Add(patientIcu);
         }
 
-        int icuPatients = 0;
-        ulong previous = 0;
-        foreach ((ulong patient, double days) in census.IcuStays)
+        foreach ((ulong patient, double days, bool fillsStay) in census.IcuStays)
         {
-            icuLosDays.Add(days, patient);
-            icuPatients += icuPatients == 0 || patient != previous ? 1 : 0;
-            previous = patient;
+            icuLosDays.Add(days, isCut: fillsStay && !asObserved, patient);
         }
 
+        (QuantileSketch icuDays, int icuPatients) = icuLosDays.Uncut(cells);
         int patients = census.Patients.Count;
         var cellSupport = new CellSupport();
         Record(cells.Quantiles("staysPerPatient", staysPerPatient, patients, CountDecimals), "staysPerPatient", patients, staysPerPatient.Count);
         Record(cells.Quantiles("losDays", losDays, losPatients, DayDecimals), "losDays", losPatients, losDays.Count);
         Record(cells.Share("edShare", edStays, stays, patients, ed.WithHit, ed.WithMiss), "edShare", patients, stays);
         Record(cells.Share("icuShare", icuStays, stays, patients, icu.WithHit, icu.WithMiss), "icuShare", patients, stays);
-        Record(cells.Quantiles("icuLosDays", icuLosDays, icuPatients, DayDecimals), "icuLosDays", icuPatients, icuLosDays.Count);
+        Record(cells.Quantiles("icuLosDays", icuDays, icuPatients, DayDecimals), "icuLosDays", icuPatients, icuLosDays.Count);
         long admitted = cells.Categorical("admitSource", EncounterTerminology.WeightedAdmitSources, admitSources);
         Record(admitted > 0, "admitSource", admitSources.Patients, admitted);
         long discharged = cells.Categorical("dischargeDisposition", EncounterTerminology.WeightedDischargeDispositions, dispositions);

@@ -108,10 +108,37 @@ internal sealed class QuantileSketch
     }
 
     /// <summary>Adds a finite value that belongs to no known patient.</summary>
-    public void Add(double value) => Add(value, patient: null);
+    public void Add(double value) => Add(value, patient: null, count: 1);
 
     /// <summary>Adds a finite value of <paramref name="patient"/> (a <see cref="PatientKeys"/> key).</summary>
-    public void Add(double value, ulong patient) => Add(value, (ulong?)patient);
+    public void Add(double value, ulong patient) => Add(value, patient, count: 1);
+
+    /// <summary>Adds <paramref name="count"/> (at least 1) copies of a finite value of <paramref name="patient"/>, when known.</summary>
+    public void Add(double value, ulong? patient, long count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), "Quantile values must be finite.");
+        }
+
+        // Adding +0.0 turns -0.0 into +0.0, so the two zeros share a bucket.
+        value += 0.0;
+        ulong key = OrderedKey(value) >> _shift;
+        if (!_buckets.TryGetValue(key, out Bucket? bucket))
+        {
+            bucket = new Bucket(value, PatientsPerWindow);
+            _buckets.Add(key, bucket);
+        }
+
+        bucket.Add(value, patient, count);
+        Count += count;
+        _sorted = null;
+        while (_buckets.Count > _capacity)
+        {
+            Coarsen();
+        }
+    }
 
     /// <summary>
     /// Returns <paramref name="count"/> knots at the equally spaced probabilities 0 to 1: knot i is the value at the
@@ -227,31 +254,6 @@ internal sealed class QuantileSketch
         return (bits & SignBit) == 0 ? bits | SignBit : ~bits;
     }
 
-    private void Add(double value, ulong? patient)
-    {
-        if (!double.IsFinite(value))
-        {
-            throw new ArgumentOutOfRangeException(nameof(value), "Quantile values must be finite.");
-        }
-
-        // Adding +0.0 turns -0.0 into +0.0, so the two zeros share a bucket.
-        value += 0.0;
-        ulong key = OrderedKey(value) >> _shift;
-        if (!_buckets.TryGetValue(key, out Bucket? bucket))
-        {
-            bucket = new Bucket(value, PatientsPerWindow);
-            _buckets.Add(key, bucket);
-        }
-
-        bucket.Add(value, patient);
-        Count++;
-        _sorted = null;
-        while (_buckets.Count > _capacity)
-        {
-            Coarsen();
-        }
-    }
-
     // Merges each pair of neighbouring keys. Buckets are visited in key order so the merge never depends on dictionary
     // enumeration order; at MaxShift every value falls in one of two buckets (negative, positive), within any capacity.
     private void Coarsen()
@@ -340,9 +342,9 @@ internal sealed class QuantileSketch
 
         public int PatientCount => _patients?.Count ?? 0;
 
-        public void Add(double value, ulong? patient)
+        public void Add(double value, ulong? patient, long count)
         {
-            Count++;
+            Count += count;
             Min = Math.Min(Min, value);
             Max = Math.Max(Max, value);
             if (patient is { } key && patientCap > 0)

@@ -60,8 +60,14 @@ internal sealed class StayCensus
     /// <summary>Every ED visit and ICU stay linked to a hospital stay of its patient, ordered by encounter key.</summary>
     public IReadOnlyList<CensusSegment> Segments => Assemble().Segments;
 
-    /// <summary>The length in fractional days of every timed, linked ICU stay, with its patient; ordered.</summary>
-    public IReadOnlyList<(ulong Patient, double Days)> IcuStays => Assemble().IcuStays;
+    /// <summary>
+    /// The length in fractional days of every timed, linked ICU stay, with its patient and whether it fills its hospital stay,
+    /// whose end then cut it; ordered.
+    /// </summary>
+    public IReadOnlyList<(ulong Patient, double Days, bool FillsStay)> IcuStays => Assemble().IcuStays;
+
+    /// <summary>The discharge of the timed hospital stay with key <paramref name="encounter"/>, in epoch seconds; null for none.</summary>
+    public long? DischargeOf(ulong encounter) => Assemble().Discharges.TryGetValue(encounter, out long discharge) ? discharge : null;
 
     /// <summary>ED and ICU encounters whose <c>partOf</c> names no hospital stay of their patient, and encounters of no patient.</summary>
     public long UnlinkedEncounters => Assemble().Unlinked;
@@ -199,7 +205,7 @@ internal sealed class StayCensus
             stays.Add(new CensusStay(entry.Patient, key, entry.Start, entry.End, entry.Timed, entry.Timed, EdArrival: null, HasEd: false, HasIcu: false));
         }
 
-        List<(ulong Patient, double Days)> icuStays = [];
+        List<(ulong Patient, double Days, bool FillsStay)> icuStays = [];
         List<CensusSegment> segments = [];
         foreach ((ulong key, Entry entry) in _encounters)
         {
@@ -226,7 +232,8 @@ internal sealed class StayCensus
                 stays[index] = stay with { HasIcu = true };
                 if (entry.Timed)
                 {
-                    icuStays.Add((entry.Patient, (entry.End - entry.Start) / (double)CivilCalendar.SecondsPerDay));
+                    bool fillsStay = stay.HospitalTimed && entry.Start <= stay.Admit && entry.End >= stay.Discharge;
+                    icuStays.Add((entry.Patient, (entry.End - entry.Start) / (double)CivilCalendar.SecondsPerDay, fillsStay));
                 }
             }
         }
@@ -251,10 +258,11 @@ internal sealed class StayCensus
 
         _assembled = new Assembled(
             patients,
-            [.. icuStays.OrderBy(stay => stay.Patient).ThenBy(stay => stay.Days)],
+            [.. icuStays.OrderBy(stay => stay.Patient).ThenBy(stay => stay.Days).ThenBy(stay => stay.FillsStay)],
             [.. segments.OrderBy(segment => segment.Encounter)],
             unlinked,
-            ordered.LongCount(stay => !stay.Timed));
+            ordered.LongCount(stay => !stay.Timed),
+            ordered.Where(stay => stay.HospitalTimed).ToDictionary(stay => stay.Encounter, stay => stay.Discharge));
 
         // Everything later reads comes from the assembled stays; the per-encounter entries are no longer needed.
         _encounters.Clear();
@@ -267,8 +275,9 @@ internal sealed class StayCensus
 
     private sealed record Assembled(
         IReadOnlyList<ReadOnlyMemory<CensusStay>> Patients,
-        IReadOnlyList<(ulong Patient, double Days)> IcuStays,
+        IReadOnlyList<(ulong Patient, double Days, bool FillsStay)> IcuStays,
         IReadOnlyList<CensusSegment> Segments,
         long Unlinked,
-        long Untimed);
+        long Untimed,
+        IReadOnlyDictionary<ulong, long> Discharges);
 }

@@ -108,12 +108,12 @@ public sealed class ModelLearner
     }
 
     private ModelLearner(KindMap kinds, LearnOptions options, CohortModel baseModel, bool forVerification)
-        : this(kinds, options, new StayCensus(), FaultsFor(options, baseModel, forVerification), baseModel, derivePanels: !forVerification)
+        : this(kinds, options, new StayCensus(), FaultsFor(options, baseModel, forVerification), baseModel, forVerification)
     {
     }
 
-    private ModelLearner(KindMap kinds, LearnOptions options, StayCensus census, FaultCensus faults, CohortModel baseModel, bool derivePanels)
-        : this(kinds, options, BuiltInAnalyzers(census, faults, options, baseModel, derivePanels), census, faults)
+    private ModelLearner(KindMap kinds, LearnOptions options, StayCensus census, FaultCensus faults, CohortModel baseModel, bool forVerification)
+        : this(kinds, options, BuiltInAnalyzers(census, faults, options, baseModel, forVerification), census, faults)
     {
     }
 
@@ -316,24 +316,25 @@ public sealed class ModelLearner
     /// Creates a learner for a sample verified against <paramref name="expected"/> (<see cref="Verification.ModelVerifier"/>):
     /// as the public constructor, except that panels are only ever weighed over the expected model's panels, never
     /// derived, so a sample whose draws fall mostly on thin panels still yields panels named and composed as the model's,
-    /// and that a code too thin for the fault census to know its own system is held to the one the model declares for it.
+    /// that a code too thin for the fault census to know its own system is held to the one the model declares for it, and
+    /// that ICU stays and doses are taken as recorded, cut by the discharge as the engine cuts them, not as drawn.
     /// </summary>
     internal static ModelLearner ForVerification(KindMap kinds, LearnOptions options, CohortModel expected) =>
         new(kinds, options, expected ?? throw new ArgumentNullException(nameof(expected)), forVerification: true);
 
     // The section analyzers, in the order they observe and complete; the order is part of the learned output's contract.
-    private static IReadOnlyList<IModelSectionAnalyzer> BuiltInAnalyzers(StayCensus census, FaultCensus faults, LearnOptions options, CohortModel baseModel, bool derivePanels)
+    private static IReadOnlyList<IModelSectionAnalyzer> BuiltInAnalyzers(StayCensus census, FaultCensus faults, LearnOptions options, CohortModel baseModel, bool forVerification)
     {
         var items = new ItemAnalyzer(options, faults);
         return
         [
             new PopulationAnalyzer(census),
             new TimelineAnalyzer(census),
-            new TopologyAnalyzer(census),
+            new TopologyAnalyzer(census, asObserved: forVerification),
             new VolumeAnalyzer(census),
-            new ChainAnalyzer(),
             items,
-            new PanelAnalyzer(baseModel.Panels, faults, items, derivePanels: derivePanels),
+            new ChainAnalyzer(forVerification ? null : new DoseCuts(census, items, baseModel.Items.Drug)),
+            new PanelAnalyzer(baseModel.Panels, faults, items, derivePanels: !forVerification),
             new BaselineAnalyzer(faults),
             new MessinessAnalyzer(faults),
         ];

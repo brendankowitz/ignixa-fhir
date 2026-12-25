@@ -68,6 +68,7 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
     private readonly CatalogAnalyzer _catalogs;
     private readonly Dictionary<string, ItemTally>[] _items = [.. Measured.Select(_ => new Dictionary<string, ItemTally>(StringComparer.Ordinal))];
     private HashSet<string>? _learnedLabCodes;
+    private HashSet<string>? _learnedDrugCodes;
     private long _uncodedRecords;
     private long _recordsWithoutValue;
 
@@ -95,6 +96,14 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
     /// <exception cref="InvalidOperationException">The analyzer has not completed.</exception>
     public IReadOnlySet<string> LearnedLabCodes =>
         _learnedLabCodes ?? throw new InvalidOperationException("The items analyzer has not completed; it must complete before an analyzer reads its lab codes.");
+
+    /// <summary>
+    /// The codes this analyzer wrote to <c>items.drug</c>, replacing the base model's formulary; null when it learned none, so
+    /// the base model's stays (<see cref="ChainAnalyzer"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The analyzer has not completed.</exception>
+    public IReadOnlySet<string>? LearnedDrugCodes =>
+        _learnedLabCodes is null ? throw new InvalidOperationException("The items analyzer has not completed; it must complete before an analyzer reads its drug codes.") : _learnedDrugCodes;
 
     public void Observe(ResourceKind kind, JsonElement resource)
     {
@@ -177,6 +186,7 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
 
         var support = new JsonObject();
         _catalogs.Complete(section, cells, cellSupport, support);
+        _learnedDrugCodes = section["drug"] is JsonObject drugs ? new HashSet<string>(drugs.Select(entry => entry.Key), StringComparer.Ordinal) : null;
         if (section.Count > 0)
         {
             modelOut[Section] = section;

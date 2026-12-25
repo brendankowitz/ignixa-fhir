@@ -201,5 +201,6 @@ internal sealed class SectionCells(LearnOptions options)
     /// <summary>Rounds half away from zero to <paramref name="decimals"/> (0 to 15) without ever giving -0.</summary>
     public static double Round(double value, int decimals) => Math.Round(value, decimals, MidpointRounding.AwayFromZero) + 0.0;
 
-    private bool IsThin(int patients) => patients > 0 && patients < _minPatients;
+    /// <summary>Whether <paramref name="patients"/> are some, but too few for a cell.</summary>
+    public bool IsThin(int patients) => patients > 0 && patients < _minPatients;
 }
