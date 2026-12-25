@@ -21,9 +21,10 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// (<c>volumes.edTriage</c>, every <c>items.edTriage</c> entry, category <c>survey</c>) and vital-sign rounds
 /// (<c>volumes.edVitalSigns</c>, every <c>items.edVitalSigns</c> entry, category <c>vital-signs</c>), referencing the ED
 /// encounter. An absent volume group or an empty catalog emits nothing of its kind. Quantity values follow
-/// <c>fidelity.charting</c> (<see cref="ValueProcess"/>): each round is its catalog's item group, with no cross-item
-/// correlation (the model has no correlation section for charting; <c>panels</c> are lab panels), so the <c>correlated</c>
-/// tier adds only AR(1) chains over a segment's rounds, in time order (effective instant, then round index).
+/// <c>fidelity.charting</c> (<see cref="ValueProcess"/>): each round is its catalog's item group. Its blood
+/// pressures are correlated and ordered in every tier (<see cref="BloodPressureGroup"/>); no other items are correlated (the
+/// model has no correlation section for charting; <c>panels</c> are lab panels), so the <c>correlated</c> tier adds only AR(1)
+/// chains over a segment's rounds, in time order (effective instant, then round index).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -316,7 +317,7 @@ internal sealed class ChartingProvider : ICohortProvider
     }
 
     // One quantity-valued kind charted in rounds: each round happens at one instant and charts every item of its catalog.
-    // The round is the items' group: under the correlated tier they chain by AR(1) but are not correlated with each other.
+    // The round is the items' group: under the correlated tier they chain by AR(1).
     private sealed class Rounds
     {
         private readonly ResourceKind _kind;

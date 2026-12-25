@@ -18,7 +18,7 @@ namespace Ignixa.FhirFakes.Cohort.Engine;
 /// <remarks>
 /// <para>
 /// <see cref="FidelityTier.Independent"/>: an item's value is its distribution sampled at the uniform of its value scope
-/// (<see cref="MeasuredItem.Scope"/>) and the measurement's slot, unchanged since the first engine.
+/// (<see cref="MeasuredItem.Scope"/>) and the measurement's slot.
 /// </para>
 /// <para>
 /// <see cref="FidelityTier.Baseline"/> and <see cref="FidelityTier.Correlated"/>: the value is the distribution sampled at
@@ -31,7 +31,11 @@ namespace Ignixa.FhirFakes.Cohort.Engine;
 /// exactly as configured; otherwise more weakly.
 /// </para>
 /// <para>
-/// A value is a pure function of its own draws in <see cref="FidelityTier.Independent"/> and
+/// Blood pressures of one group are coherent in every tier (<see cref="BloodPressureGroup"/>): the normal scores they draw,
+/// their baselines' included, are correlated before anything else, and their values are ordered after sampling.
+/// </para>
+/// <para>
+/// A value is a pure function of its own draws (and those of the blood pressures charted with it) in <see cref="FidelityTier.Independent"/> and
 /// <see cref="FidelityTier.Baseline"/>, so dropping trailing measurements keeps every remaining value. Under
 /// <see cref="FidelityTier.Correlated"/> it also depends on the measurements before it in time, which the stay's whole set
 /// of draws determines: values are deterministic given that set, but a different count (another density) changes them.
@@ -83,7 +87,7 @@ internal sealed class ValueProcess
         _values = new ScaledDecimal[maxGroupSize];
         if (tier == FidelityTier.Independent)
         {
-            _scores = [];
+            _scores = new double[maxGroupSize];
             _baselineScores = [];
             _baselines = [];
             _previous = [];
@@ -160,8 +164,14 @@ internal sealed class ValueProcess
                 values[k] = items[k].Sample(_patient.Uniform(_providerId, items[k].Scope, slot));
             }
 
+            if (group.BloodPressure is { } pressures)
+            {
+                SampleTogether(pressures, items, slot, values);
+            }
+
             return values;
         }
+
         bool correlated = _tier == FidelityTier.Correlated;
         Span<double> within = _scores.AsSpan(0, items.Length);
         for (int k = 0; k < items.Length; k++)
@@ -173,6 +183,8 @@ internal sealed class ValueProcess
         {
             group.Correlation?.Mix(within);
         }
+
+        group.BloodPressure?.Mix(within);
 
         for (int k = 0; k < items.Length; k++)
         {
@@ -190,11 +202,31 @@ internal sealed class ValueProcess
             }
 
             double z = (item.BetweenWeight * Baseline(item.Index)) + (item.WithinWeight * e);
-            values[k] = item.Sample(Math.Clamp(DeterministicMath.NormalCdf(z), MinProbability, MaxProbability));
+            values[k] = item.Sample(Probability(z));
         }
 
+        group.BloodPressure?.Order(values);
         return values;
     }
+
+    // Under the independent tier, replaces the blood pressures' values by correlated, ordered ones from the same draws.
+    private void SampleTogether(BloodPressureGroup pressures, ReadOnlySpan<MeasuredItem> items, ulong slot, Span<ScaledDecimal> values)
+    {
+        foreach (int k in pressures.Positions)
+        {
+            _scores[k] = Score(_patient.Uniform(_providerId, items[k].Scope, slot));
+        }
+
+        pressures.Mix(_scores);
+        foreach (int k in pressures.Positions)
+        {
+            values[k] = items[k].Sample(Probability(_scores[k]));
+        }
+
+        pressures.Order(values);
+    }
+
+    private static double Probability(double score) => Math.Clamp(DeterministicMath.NormalCdf(score), MinProbability, MaxProbability);
 
     private static double Score(double u) => DeterministicMath.NormalQuantile(Math.Clamp(u, MinProbability, MaxProbability));
 
@@ -215,6 +247,8 @@ internal sealed class ValueProcess
             {
                 group.Correlation?.Mix(scores);
             }
+
+            group.BloodPressure?.Mix(scores);
 
             for (int k = 0; k < members.Length; k++)
             {
