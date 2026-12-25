@@ -6,6 +6,7 @@
 using System.Text;
 using System.Text.Json;
 using Ignixa.FhirFakes.Cohort.Emit;
+using Ignixa.FhirFakes.Cohort.Primitives;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Emit;
@@ -64,6 +65,20 @@ public class DosageTemplateTests
             "{\"method\":{\"coding\":[{\"system\":\"http://snomed.info/sct\",\"code\":\"422145002\"}]}," +
             "\"dose\":{\"value\":0.5,\"unit\":\"g\",\"system\":\"http://unitsofmeasure.org\",\"code\":\"g\"}," +
             "\"rateQuantity\":{\"value\":1.25,\"unit\":\"g/h\",\"system\":\"http://unitsofmeasure.org\",\"code\":\"g/h\"}}");
+    }
+
+    [Fact]
+    public void GivenAnotherDose_WhenAnIcuDosageIsAppended_ThenOnlyTheDosesNumberDiffers()
+    {
+        // Arrange
+        var destination = new byte[Infusion.IcuAdministrationDosageMaxLength];
+        int position = 0;
+
+        // Act
+        Infusion.AppendIcuAdministrationDosage(new ScaledDecimal(125, 3), destination, ref position);
+
+        // Assert
+        Text(destination.AsSpan(0, position)).ShouldBe(Text(Infusion.IcuAdministrationDosage).Replace("\"value\":0.5,", "\"value\":0.125,", StringComparison.Ordinal));
     }
 
     [Fact]

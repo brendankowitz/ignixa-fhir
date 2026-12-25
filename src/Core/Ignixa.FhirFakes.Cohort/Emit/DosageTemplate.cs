@@ -6,6 +6,7 @@
 using System.Buffers;
 using System.Globalization;
 using System.Text;
+using Ignixa.FhirFakes.Cohort.Primitives;
 using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 using Ignixa.FhirFakes.Terminology;
 
@@ -33,6 +34,10 @@ internal sealed class DosageTemplate
     private readonly byte[][] _dispenseInstructions;
     private readonly byte[] _administrationDosage;
     private readonly byte[] _icuAdministrationDosage;
+
+    // The ICU dosage around its dose's number, for a dose other than the entry's.
+    private readonly byte[] _icuBeforeDose;
+    private readonly byte[] _icuAfterDose;
 
     /// <param name="dose">The amount per administration in <paramref name="unit"/>, finite and above 0.</param>
     /// <param name="unit">The UCUM code of the dose.</param>
@@ -116,7 +121,24 @@ internal sealed class DosageTemplate
         byte[] dispenseTiming = Timing(repeat, timingCode);
         _dispenseInstructions = [Dosage(dispenseTiming, routeConcept), Dosage(dispenseTiming, routeConcept, maxDose)];
         _administrationDosage = Dosage(administrationText, methodConcept, dosePart);
-        _icuAdministrationDosage = Dosage(methodConcept, dosePart, ratePart);
+        _icuBeforeDose = Segment(output =>
+        {
+            output.Write("{"u8);
+            output.Write(methodConcept);
+            output.Write(",\"dose\":{\"value\":"u8);
+        });
+        _icuAfterDose = Segment(output =>
+        {
+            QuantityUnit(output, unit);
+            if (ratePart.Length > 0)
+            {
+                output.Write(","u8);
+                output.Write(ratePart);
+            }
+
+            output.Write("}"u8);
+        });
+        _icuAdministrationDosage = [.. _icuBeforeDose, .. Encoding.ASCII.GetBytes(doseText), .. _icuAfterDose];
     }
 
     /// <summary>Whether the entry is infused at a rate, which <see cref="IcuAdministrationDosage"/> then carries.</summary>
@@ -127,6 +149,17 @@ internal sealed class DosageTemplate
 
     /// <summary>An ICU administration's dosage: <c>{method, dose, rateQuantity}</c>, the rate only when <see cref="HasRate"/>.</summary>
     public ReadOnlySpan<byte> IcuAdministrationDosage => _icuAdministrationDosage;
+
+    /// <summary>The most bytes <see cref="AppendIcuAdministrationDosage"/> writes.</summary>
+    public int IcuAdministrationDosageMaxLength => _icuBeforeDose.Length + ScaledDecimal.MaxFormattedLength + _icuAfterDose.Length;
+
+    /// <summary>Appends <see cref="IcuAdministrationDosage"/> with <paramref name="dose"/>, in the entry's unit, in place of its dose.</summary>
+    public void AppendIcuAdministrationDosage(ScaledDecimal dose, Span<byte> destination, ref int position)
+    {
+        Append(_icuBeforeDose, destination, ref position);
+        position += dose.Format(destination[position..]);
+        Append(_icuAfterDose, destination, ref position);
+    }
 
     /// <summary>
     /// An order's dosage instruction: <c>{text, timing{repeat{duration, durationUnit}, code}, route, doseAndRate,
@@ -219,6 +252,12 @@ internal sealed class DosageTemplate
     {
         output.Write("{\"value\":"u8);
         Raw(output, value);
+        QuantityUnit(output, unit);
+    }
+
+    // The rest of a quantity after its value, to its closing brace.
+    private static void QuantityUnit(ArrayBufferWriter<byte> output, string unit)
+    {
         output.Write(",\"unit\":\""u8);
         AppendEscaped(output, unit);
         output.Write(QuantitySystemOpen);

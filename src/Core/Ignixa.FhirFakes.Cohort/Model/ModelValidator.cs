@@ -668,6 +668,13 @@ internal static class ModelValidator
             else
             {
                 UcumUnit(dosing.RateUnit, "rateUnit");
+                if (dosing.Unit is not null && Ucum.IsCode(dosing.Unit) && Ucum.IsCode(dosing.RateUnit)
+                    && Ucum.InfusionSeconds(1, dosing.Unit, 1, dosing.RateUnit) is null)
+                {
+                    errors.Add(new ModelError(
+                        $"{path}.rateUnit",
+                        $"rateUnit must be an amount per h or min in the kind of unit the dose has ('{dosing.Unit}'), since an infusion lasts its dose over its rate, but is '{dosing.RateUnit}'."));
+                }
             }
         }
         else if (dosing.RateUnit is not null)

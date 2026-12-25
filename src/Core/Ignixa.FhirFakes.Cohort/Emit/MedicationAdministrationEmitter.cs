@@ -125,7 +125,14 @@ internal sealed class MedicationAdministrationEmitter
         if (values.Dosage is { } dosage)
         {
             Append(DosageOpen, span, ref position);
-            Append(DosageOf(dosage), span, ref position);
+            if (_icu && values.DoseGiven is { } dose)
+            {
+                dosage.AppendIcuAdministrationDosage(dose, span, ref position);
+            }
+            else
+            {
+                Append(DosageOf(dosage), span, ref position);
+            }
         }
 
         Append(Tail, span, ref position);
@@ -151,7 +158,7 @@ internal sealed class MedicationAdministrationEmitter
 
         if (values.Dosage is { } dosage)
         {
-            length += DosageOpen.Length + DosageOf(dosage).Length;
+            length += DosageOpen.Length + (_icu && values.DoseGiven.HasValue ? dosage.IcuAdministrationDosageMaxLength : DosageOf(dosage).Length);
         }
 
         return values.RequestId is { } request

@@ -30,7 +30,8 @@ namespace Ignixa.FhirFakes.Cohort.Verification;
 /// <c>corpus</c>) fails the panel check rather than comparing different panels that share a name.</para>
 /// <para>Each comparison is against what the engine writes under the model, not the raw table: values rounded to the
 /// item's decimals or to whole counts (a tolerance of half a unit, <see cref="NumericCdf.KolmogorovSmirnov"/>), counts
-/// scaled by their density and capped at the catalog size where codes are distinct, ICU stays clamped to their hospital
+/// scaled by their density and capped at the catalog size where codes are distinct, administrations as many as an order's
+/// frequency gives before the discharge (<see cref="SimulatedAdministrations"/>), ICU stays clamped to their hospital
 /// stay, a culture's growth driven by its test's positivity, and correlations and baselines as the fidelity tier applies
 /// them (none under <c>independent</c>, shares only under <c>baseline</c>, and under <c>correlated</c> a panel's
 /// correlation as the baselines and the AR(1) chains dilute it).</para>
@@ -67,15 +68,17 @@ internal sealed class ModelVerifier
     // Coded catalogs whose codes never repeat within a parent, so their learned weights carry the distinct-pick bias.
     private static readonly string[] DistinctPickCatalogs = ["antibiotic", "diagnosis", "homeMedication", "organism"];
 
+    private readonly EffectiveModel _expected;
     private readonly CohortModel _model;
     private readonly JsonObject _learned;
     private readonly VerificationThresholds _thresholds;
     private readonly int _minPatientsPerCell;
     private readonly List<VerificationCheck> _checks = [];
 
-    private ModelVerifier(CohortModel model, JsonObject learned, VerificationThresholds thresholds)
+    private ModelVerifier(EffectiveModel expected, JsonObject learned, VerificationThresholds thresholds)
     {
-        _model = model;
+        _expected = expected;
+        _model = expected.Model;
         _learned = learned;
         _thresholds = thresholds;
         _minPatientsPerCell = (int)Math.Max(1, Count(learned[Support]?["minPatientsPerCell"]));
@@ -90,7 +93,7 @@ internal sealed class ModelVerifier
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(learned);
         VerificationThresholds thresholds = VerificationThresholds.Of(expected.Model);
-        var verifier = new ModelVerifier(expected.Model, learned, thresholds);
+        var verifier = new ModelVerifier(expected, learned, thresholds);
         verifier.Population();
         verifier.Timeline();
         verifier.Topology();
@@ -376,7 +379,16 @@ internal sealed class ModelVerifier
                     ChainNames.OrganismToSusceptibility => PositiveCount(_model.Items.Antibiotic.Values.Select(item => item.Weight)),
                     _ => null,
                 };
-                Quantiles(Section, Path(Section, name, "children"), cap is { } count ? children.CappedAt(count) : children, learned?["children"], tolerance: 0.5);
+                if (cap is { } count)
+                {
+                    children = children.CappedAt(count);
+                }
+                else if (name == ChainNames.RequestToAdministration && learned?["children"] is not null)
+                {
+                    children = SimulatedAdministrations.PerOrder(_expected) ?? children;
+                }
+
+                Quantiles(Section, Path(Section, name, "children"), children, learned?["children"], tolerance: 0.5);
             }
         }
     }

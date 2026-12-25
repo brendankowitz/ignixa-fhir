@@ -104,6 +104,40 @@ public class ModelVerifierTests
         check.Note!.ShouldContain("trials");
     }
 
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(0.5, false)]
+    [InlineData(2, false)]
+    public void GivenARunWhosePlannedAdministrationsAreScaled_WhenVerified_ThenTheAdministrationsPerOrderCheckFailsUnlessTheyAreTheModels(double factor, bool passes)
+    {
+        // Arrange
+        EffectiveModel model = OrdersModel();
+        JsonArray scaled = [.. model.Model.Chains[ChainNames.RequestToAdministration].Children.Knots!.Select(knot => (JsonNode)Math.Max(1, knot * factor))];
+        var children = new JsonObject { ["chains"] = new JsonObject { [ChainNames.RequestToAdministration] = new JsonObject { ["children"] = new JsonObject { ["knots"] = scaled } } } };
+        (JsonObject learned, _) = VerifierSamples.LearnInProcess(VerifierSamples.Patched(model, children.ToJsonString()), model, 3_000, VerifierSamples.Seed);
+
+        // Act
+        VerificationCheck check = AdministrationsPerOrder(model, learned);
+
+        // Assert
+        check.Status.ShouldBe(passes ? CheckStatus.Pass : CheckStatus.Fail, check.ToString());
+    }
+
+    [Fact]
+    public void GivenARunGivingEveryPlannedDose_WhenVerified_ThenTheAdministrationsPerOrderCheckFails()
+    {
+        // Arrange: as if the orders' frequencies and discharges cut no dose, each order's administrations follow the planned table.
+        EffectiveModel model = OrdersModel();
+        (JsonObject learned, _) = VerifierSamples.LearnInProcess(model, model, 1_000, VerifierSamples.Seed);
+        learned["chains"]![ChainNames.RequestToAdministration]!["children"] = model.Merged["chains"]![ChainNames.RequestToAdministration]!["children"]!.DeepClone();
+
+        // Act
+        VerificationCheck check = AdministrationsPerOrder(model, learned);
+
+        // Assert
+        check.Status.ShouldBe(CheckStatus.Fail, check.ToString());
+    }
+
     [Fact]
     public void GivenSample_WhenVerified_ThenEveryMeasuredStatisticRestsOnARecordedSupportCell()
     {
@@ -518,6 +552,20 @@ public class ModelVerifierTests
     }
 
     // The layer as the learner writes it when the sample holds no culture: the group is not learned and listed as such.
+    // The default model with only its medication orders and their chains, thinned.
+    private static EffectiveModel OrdersModel()
+    {
+        EffectiveModel model = ModelLoader.LoadDefault();
+        var volumes = new JsonObject(model.Merged["volumes"]!.AsObject().Where(group => group.Key != "medication").Select(group => KeyValuePair.Create(group.Key, (JsonNode?)null)))
+        {
+            ["medication"] = new JsonObject { ["density"] = 0.3 },
+        };
+        return VerifierSamples.Patched(model, new JsonObject { ["volumes"] = volumes }.ToJsonString());
+    }
+
+    private static VerificationCheck AdministrationsPerOrder(EffectiveModel model, JsonObject learned) =>
+        ModelVerifier.Verify(model, learned).Checks.Single(check => check.Path == "$.chains.requestToAdministration.children");
+
     private static JsonObject WithoutMicrobiology(JsonObject learned)
     {
         learned["volumes"]!.AsObject().Remove("microbiology");
