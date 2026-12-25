@@ -3,8 +3,10 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json.Nodes;
+using System.Xml;
 using Ignixa.FhirFakes.Cohort.Emit;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
@@ -148,6 +150,7 @@ internal static class ModelValidator
         ValidateVolumes(model.Volumes, losBins, errors);
         ValidateChains(model.Chains, errors);
         ValidateItems(model.Items, model.Messiness, errors);
+        ValidateCodes(model.Items, errors);
         ValidateCodeSystems(model.Items, model.Canonicals, errors);
         ValidatePanels(model.Panels, model.Items.Lab, labVolumes: model.Volumes.Lab is not null, errors);
         ValidateCodedVolumes(model.Volumes, model.Items, errors);
@@ -175,6 +178,66 @@ internal static class ModelValidator
     /// parses as an absolute file: URI, so file URIs are rejected explicitly.
     /// </summary>
     public static bool IsAbsoluteUri(string? url) => url is not null && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri) && !uri.IsFile;
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a FHIR <c>code</c> (and may be a unit, which is written as one): characters and
+    /// single spaces between them, no space at either end.
+    /// </summary>
+    public static bool IsCode([NotNullWhen(true)] string? value)
+    {
+        if (!IsText(value) || char.IsWhiteSpace(value[0]) || char.IsWhiteSpace(value[^1]))
+        {
+            return false;
+        }
+
+        for (int i = 1; i < value.Length; i++)
+        {
+            if (char.IsWhiteSpace(value[i]) && char.IsWhiteSpace(value[i - 1]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Whether <paramref name="value"/> is a FHIR <c>string</c> with something to read, of characters that JSON and the XHTML
+    /// of a narrative can both hold: no control character but tab, line feed and carriage return.
+    /// </summary>
+    public static bool IsText([NotNullWhen(true)] string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < value.Length; i++)
+        {
+            if (i + 1 < value.Length && char.IsSurrogatePair(value[i], value[i + 1]))
+            {
+                i++;
+            }
+            else if (!XmlConvert.IsXmlChar(value[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    // Every catalog is keyed by the code its records carry. Drug codes have a rule of their own (ValidateDrugs).
+    private static void ValidateCodes(ItemsSection items, List<ModelError> errors)
+    {
+        foreach ((string catalog, IReadOnlyDictionary<string, string?> systems) in items.CodeSystems().Where(catalog => catalog.Name != "drug"))
+        {
+            foreach (string code in systems.Keys)
+            {
+                Code(code, ModelPath.Property(ModelPath.Property("$.items", catalog), code), "The key", errors);
+            }
+        }
+    }
 
     // A catalog entry's system is an absolute URI other than the local code system: the engine writes code-system
     // fallbacks there, so a code declared in it could not be told from a fallback.
@@ -336,11 +399,7 @@ internal static class ModelValidator
         foreach ((string key, UnitSpec unit) in units)
         {
             string path = ModelPath.Property("$.topology.units", key);
-            if (string.IsNullOrWhiteSpace(unit.Name))
-            {
-                errors.Add(new ModelError($"{path}.name", "name is required."));
-            }
-
+            Text(unit.Name, path, "name", errors);
             if (unit.Role is null || LocationTerminology.RoleType(unit.Role) is null)
             {
                 errors.Add(new ModelError($"{path}.role", $"role must be one of {string.Join(", ", LocationTerminology.Roles)} but is '{unit.Role}'."));
@@ -478,7 +537,7 @@ internal static class ModelValidator
             string path = ModelPath.Property("$.items.microTest", code);
             Text(test.Display, path, "display", errors);
             Weight(test.Weight, path, errors);
-            Text(test.SpecimenType, path, "specimenType", errors);
+            Code(test.SpecimenType, $"{path}.specimenType", "specimenType", errors);
             Text(test.SpecimenDisplay, path, "specimenDisplay", errors);
             if (test.Positivity is { } positivity)
             {
@@ -549,10 +608,7 @@ internal static class ModelValidator
         foreach ((string code, CodedItemSpec item) in catalog)
         {
             string path = ModelPath.Property(catalogPath, code);
-            if (string.IsNullOrWhiteSpace(item.Display))
-            {
-                errors.Add(new ModelError($"{path}.display", "display is required."));
-            }
+            Text(item.Display, path, "display", errors);
 
             Weight(item.Weight, path, errors);
             if (!procedures)
@@ -579,7 +635,7 @@ internal static class ModelValidator
                 return;
             }
 
-            Text(value, path, field, errors);
+            Code(value, $"{path}.{field}", field, errors);
             Text(display, path, field + "Display", errors);
         }
     }
@@ -623,10 +679,7 @@ internal static class ModelValidator
                 errors.Add(new ModelError(path, $"Drug codes are RxNorm concept ids (ASCII digits) but '{code}' is not."));
             }
 
-            if (string.IsNullOrWhiteSpace(drug.Display))
-            {
-                errors.Add(new ModelError($"{path}.display", "display is required."));
-            }
+            Text(drug.Display, path, "display", errors);
 
             Weight(drug.Weight, path, errors);
             if (drug.Dosing is { } dosing)
@@ -739,10 +792,7 @@ internal static class ModelValidator
         foreach ((string name, CompoundSpec compound) in compounds)
         {
             string path = ModelPath.Property("$.items.compound", name);
-            if (string.IsNullOrWhiteSpace(compound.Display))
-            {
-                errors.Add(new ModelError($"{path}.display", "display is required."));
-            }
+            Text(compound.Display, path, "display", errors);
 
             Weight(compound.Weight, path, errors);
             if (compound.Code is { } compoundCode)
@@ -795,6 +845,10 @@ internal static class ModelValidator
         {
             errors.Add(new ModelError(path, "code must not be empty; leave it out to write the compound's display as text."));
         }
+        else if (!IsCode(code))
+        {
+            errors.Add(NotACode(path, "code"));
+        }
         else if (drugs.ContainsKey(code))
         {
             errors.Add(new ModelError(path, $"'{code}' is a code of items.drug; a compound's code must name the compound, not a single drug."));
@@ -810,14 +864,15 @@ internal static class ModelValidator
         foreach ((string code, ItemSpec item) in catalog)
         {
             string path = ModelPath.Property(catalogPath, code);
-            if (string.IsNullOrWhiteSpace(item.Display))
-            {
-                errors.Add(new ModelError($"{path}.display", "display is required."));
-            }
+            Text(item.Display, path, "display", errors);
 
             if (string.IsNullOrWhiteSpace(item.Unit))
             {
                 errors.Add(new ModelError($"{path}.unit", "unit (a UCUM code) is required."));
+            }
+            else if (!IsCode(item.Unit))
+            {
+                errors.Add(NotACode($"{path}.unit", "unit"));
             }
 
             bool decimalsValid = item.Decimals is >= 0 and <= ScaledDecimal.MaxScale;
@@ -1084,7 +1139,27 @@ internal static class ModelValidator
         {
             errors.Add(new ModelError($"{path}.{field}", $"{field} is required."));
         }
+        else if (!IsText(value))
+        {
+            errors.Add(new ModelError($"{path}.{field}", $"{field} holds a control character, which a FHIR string and the XHTML of a narrative cannot."));
+        }
     }
+
+    // A required code at path.
+    private static void Code(string? value, string path, string field, List<ModelError> errors)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            errors.Add(new ModelError(path, $"{field} is required."));
+        }
+        else if (!IsCode(value))
+        {
+            errors.Add(NotACode(path, field));
+        }
+    }
+
+    private static ModelError NotACode(string path, string field) =>
+        new(path, $"{field} is not a FHIR code: it may hold no control character, no space at either end and no two spaces together.");
 
     private static void Finite(double? value, string path, List<ModelError> errors)
     {
