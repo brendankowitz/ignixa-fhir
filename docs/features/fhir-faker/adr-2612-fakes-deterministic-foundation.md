@@ -131,7 +131,7 @@ with the cohort's frozen hash domains), `FaultValues` (the shared placeholder, s
 values and the float-noise transform), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
 single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). It keeps
 a valid resource valid: coding faults skip required bindings; `MissingUnit` skips the quantity types that need a unit
-(`Age`, `Count`, `Distance`, `MoneyQuantity`); `FloatNoise` skips a `Count` and a probability of 100; unit and number faults
+(`Age`, `Count`, `Distance`, `Duration`, `MoneyQuantity`); `FloatNoise` skips a `Count` and a probability of 100; unit and number faults
 skip `Range` bounds; and `ReducedDatePrecision` skips a `Period` with both bounds. The
 cohort keeps its byte-path applier, catalogue, rates and ledger. `EdgeCases` is unchanged and stays the robustness
 family: hostile values for parsers, against realistic mess at a rate.

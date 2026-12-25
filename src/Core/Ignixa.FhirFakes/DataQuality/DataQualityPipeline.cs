@@ -26,8 +26,8 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// <para>
 /// Validity: a fault never makes a resource that is valid against the base specification invalid.
 /// <see cref="FaultKind.FreeTextCode"/> and <see cref="FaultKind.CodeSystemFallback"/> skip elements with a required
-/// binding; <see cref="FaultKind.MissingUnit"/> skips the quantity types that need a unit (Age, Count, Distance and
-/// MoneyQuantity) and <see cref="FaultKind.FloatNoise"/> a Count, which is a whole number; and faults on units, numbers and
+/// binding; <see cref="FaultKind.MissingUnit"/> skips the quantity types that need a unit (Age, Count, Distance,
+/// Duration and MoneyQuantity) and <see cref="FaultKind.FloatNoise"/> a Count, which is a whole number; and faults on units, numbers and
 /// date precision skip the bounds of a Range and of a Period with both bounds, which are compared with each other. Profile
 /// rules are not consulted.
 /// </para>

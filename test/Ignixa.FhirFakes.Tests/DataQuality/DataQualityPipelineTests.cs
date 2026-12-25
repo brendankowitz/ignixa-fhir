@@ -676,6 +676,7 @@ public class DataQualityPipelineTests
     [InlineData("Age", "{ \"value\": 52, \"unit\": \"years\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"a\" }")]
     [InlineData("Count", "{ \"value\": 3, \"system\": \"http://unitsofmeasure.org\", \"code\": \"1\" }")]
     [InlineData("Distance", "{ \"value\": 12, \"unit\": \"km\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"km\" }")]
+    [InlineData("Duration", "{ \"value\": 2, \"unit\": \"h\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"h\" }")]
     public void GivenQuantityTypeWhoseInvariantNeedsAUnit_WhenMissingUnitForced_ThenNothingChanges(string type, string quantity)
     {
         // Arrange
@@ -705,21 +706,6 @@ public class DataQualityPipelineTests
         // Assert
         manifest.Mutations.ShouldBeEmpty();
         resource.ToJsonString().ShouldBe(original.ToJsonString());
-    }
-
-    [Fact]
-    public void GivenDuration_WhenMissingUnitForced_ThenTheUnitIsDropped()
-    {
-        // Arrange
-        JsonObject original = Condition("condition-1", """
-            "extension": [ { "url": "http://example.org/measure", "valueDuration": { "value": 2, "unit": "h", "system": "http://unitsofmeasure.org", "code": "h" } } ],
-            """);
-
-        // Act
-        (JsonObject resource, _) = Force(FaultKind.MissingUnit, original.ToJsonString());
-
-        // Assert
-        resource["extension"]![0]!["valueDuration"]!.ToJsonString().ShouldBe("""{"value":2}""");
     }
 
     [Theory]

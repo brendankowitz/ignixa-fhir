@@ -71,6 +71,8 @@ public class PortableDeterminismGuardTests
     [InlineData("var clock = TimeProvider.System;")]
     [InlineData("long ticks = Environment.TickCount64;")]
     [InlineData("var local = instant.ToLocalTime();")]
+    [InlineData("var now = clock.GetLocalNow();")]
+    [InlineData("var local = instant.LocalDateTime;")]
     [InlineData("int h = HashCode.Combine(a, b);")]
     [InlineData("var hashes = keys.Select(key => key.GetHashCode(StringComparison.Ordinal));")]
     public void GivenPlatformDependentLine_WhenMatched_ThenAGuardPatternCatchesIt(string line)

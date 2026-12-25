@@ -156,7 +156,7 @@ public sealed class ImportManifestFileTests : IDisposable
     }
 
     [Fact]
-    public async Task GivenAFileThatCannotBeWritten_WhenWritten_ThenTheFailurePropagatesAndNoTempFileIsLeft()
+    public async Task GivenAFileThatCannotBeWritten_WhenWritten_ThenTheFailurePropagatesAndNoPartialSetIsLeft()
     {
         // Arrange
         var sink = new InterceptingSink(new LocalFileSink(_temp.Path))
@@ -176,7 +176,7 @@ public sealed class ImportManifestFileTests : IDisposable
 
         // Assert
         exception.Message.ShouldBe("disk full");
-        Files(_temp.Path).ShouldBe(["import-manifest-0001.json"]);
+        Files(_temp.Path).ShouldBeEmpty();
         _output.ToString().ShouldBeEmpty();
     }
 

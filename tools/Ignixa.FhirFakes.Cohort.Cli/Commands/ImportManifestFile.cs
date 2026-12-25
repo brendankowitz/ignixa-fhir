@@ -34,7 +34,8 @@ internal static class ImportManifestFile
     /// <summary>
     /// Replaces the run's import manifest with the one of <paramref name="manifests"/> under <paramref name="urlPrefix"/>.
     /// Every earlier import manifest file is removed first, so none outlives the set it belonged to. No file is written when a
-    /// shard is compressed or there is no part, since <c>$import</c> takes neither. Says what it did on <paramref name="output"/>.
+    /// shard is compressed or there is no part, since <c>$import</c> takes neither, and none of a numbered set is left when writing
+    /// it fails or is cancelled. Says what it did on <paramref name="output"/>.
     /// </summary>
     /// <param name="error">Receives a failure to discard an unfinished file, when writing it failed first.</param>
     /// <param name="maxInputsPerFile">The most inputs one file lists; <see cref="MaxInputsPerFile"/> in production.</param>
@@ -69,14 +70,35 @@ internal static class ImportManifestFile
         }
 
         int files = 0;
-        foreach (List<ShardManifest> file in Split(manifests, maxInputsPerFile))
+        try
         {
-            await WriteFileAsync(sink, RunLayout.NumberedImportManifestPath(++files), file, urlPrefix, error, cancellationToken);
+            foreach (List<ShardManifest> file in Split(manifests, maxInputsPerFile))
+            {
+                await WriteFileAsync(sink, RunLayout.NumberedImportManifestPath(++files), file, urlPrefix, error, cancellationToken);
+            }
+        }
+        catch (Exception)
+        {
+            await DeletePartialSetAsync(sink, error);
+            throw;
         }
 
         await output.WriteLineAsync(
             $"Wrote {RunLayout.NumberedImportManifestPath(1)} to {RunLayout.NumberedImportManifestPath(files)} ({inputs} inputs under {urlPrefix}, " +
             $"at most {maxInputsPerFile} each); post each as its own $import request.");
+    }
+
+    // Files of an unfinished set look like a whole one, and posting them would import part of the run.
+    private static async Task DeletePartialSetAsync(IRunSink sink, TextWriter error)
+    {
+        try
+        {
+            await DeleteAsync(sink, CancellationToken.None);
+        }
+        catch (Exception failure)
+        {
+            await Cleanup.ReportAsync(error, "Removing the unfinished import manifest set", failure);
+        }
     }
 
     /// <summary>Removes the run's import manifest, whether it is one file or a numbered set.</summary>

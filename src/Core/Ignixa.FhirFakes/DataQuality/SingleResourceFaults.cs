@@ -45,8 +45,8 @@ internal static partial class SingleResourceFaults
     private static readonly HashSet<string> QuantityTypes =
         new(["Quantity", "SimpleQuantity", "Age", "Count", "Distance", "Duration", "MoneyQuantity"], StringComparer.Ordinal);
 
-    // The quantity types whose invariants (age-1, cnt-3, dis-1, mtqy-1) require a code beside the value.
-    private static readonly HashSet<string> CodedQuantityTypes = new(["Age", "Count", "Distance", "MoneyQuantity"], StringComparer.Ordinal);
+    // The quantity types whose invariants (age-1, cnt-3, dis-1, mtqy-1, and drt-1 in R4B) require a code beside the value.
+    private static readonly HashSet<string> CodedQuantityTypes = new(["Age", "Count", "Distance", "Duration", "MoneyQuantity"], StringComparer.Ordinal);
 
     // The JSON number FaultKind.SentinelValue writes.
     private static readonly string SentinelLiteral = FaultValues.SentinelValue.ToString(CultureInfo.InvariantCulture);

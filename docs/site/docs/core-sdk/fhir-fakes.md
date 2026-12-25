@@ -1001,7 +1001,7 @@ when the resource has an eligible target that does not overlap an element an ear
 `FaultKind` order, and a fault with no such target is not recorded. `meta` (of the resource or any contained resource)
 is never targeted. Faults keep a valid resource valid against the base specification: `FreeTextCode` and
 `CodeSystemFallback` skip elements with a required binding (such as `Condition.clinicalStatus`); `MissingUnit` skips the
-quantity types whose invariants need a unit (`Age`, `Count`, `Distance`, `MoneyQuantity`) and `FloatNoise` a `Count` and a
+quantity types whose invariants need a unit (`Age`, `Count`, `Distance`, `Duration`, `MoneyQuantity`) and `FloatNoise` a `Count` and a
 probability of 100; and, because the specification compares their bounds, unit and number faults skip a `Range` and
 `ReducedDatePrecision` skips a `Period` with both bounds. Profile rules are not consulted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
 positive. Every applied fault is recorded in a `MutationManifest`.

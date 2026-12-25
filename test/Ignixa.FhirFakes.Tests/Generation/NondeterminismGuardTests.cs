@@ -35,7 +35,7 @@ public class NondeterminismGuardTests
         BannedApi.Literal("RandomNumberGenerator"),
         BannedApi.Literal("Environment.TickCount"),
         BannedApi.Literal("Stopwatch"),
-        BannedApi.Matching("TimeZoneInfo.Local", @"\bTimeZoneInfo\.Local\b"),
+        BannedApi.Matching("host time zone", @"\bTimeZoneInfo\.Local\b|\.ToLocalTime\b|\bGetLocalNow\b|\.LocalDateTime\b"),
         BannedApi.Matching("hash code outside a GetHashCode override", @"^(?!.*\boverride\s+int\s+GetHashCode\(\)).*\b(?:Get)?HashCode\b"),
 
         // A Faker, whatever its constructor arguments, is seeded only by an initializer that sets Random.
@@ -87,6 +87,9 @@ public class NondeterminismGuardTests
     [InlineData("var seed = Environment.TickCount64;")]
     [InlineData("var watch = Stopwatch.StartNew();")]
     [InlineData("var zone = TimeZoneInfo.Local;")]
+    [InlineData("var local = context.CurrentTime.ToLocalTime();")]
+    [InlineData("var now = Clock.GetLocalNow();")]
+    [InlineData("var local = instant.LocalDateTime;")]
     public void GivenOffendingLine_WhenMatched_ThenAGuardPatternCatchesIt(string line)
     {
         // Act

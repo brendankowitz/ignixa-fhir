@@ -29,7 +29,7 @@ internal static class PlatformDependentApis
         BannedApi.Matching("random or time-based Guid", @"\bGuid\.(?:NewGuid|CreateVersion7)\b"),
         BannedApi.Matching("wall clock", @"\b(?:DateTime|DateTimeOffset)\.(?:Now|UtcNow|Today)\b|\bTimeProvider\.System\b|\bEnvironment\.TickCount"),
         BannedApi.Matching("Stopwatch", "Stopwatch", stopwatchExemptFile),
-        BannedApi.Matching("host time zone", @"\bTimeZoneInfo\b|\.ToLocalTime\b"),
+        BannedApi.Matching("host time zone", @"\bTimeZoneInfo\b|\.ToLocalTime\b|\bGetLocalNow\b|\.LocalDateTime\b"),
         BannedApi.Matching("per-process hash code", @"\b(?:Get)?HashCode\b"),
     ];
 }
