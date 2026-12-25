@@ -75,7 +75,9 @@ dotnet run --project tools/Ignixa.FhirFakes.Cohort.Cli -- run --seed 42 --patien
 ignixa-cohort run --seed 42 --patients 100 --out ./out
 ```
 
-This writes about 0.9 GB of raw NDJSON and an `import-manifest.json` you can post to `$import`. The shipped default model
+This writes about 0.9 GB of raw NDJSON and an `import-manifest.json`, a `$import` request that lists every part. By default
+its URLs are `file://` ones on this machine, which an Ignixa server cannot import from: pass `--url-prefix` for the
+server's storage first (see [Load with $import](#load-with-import)). The shipped default model
 averages roughly 9,100 resources and 8.4 MB per patient, 72% of them charted ICU observations; this run's first 100
 patients run heavier than that average:
 
@@ -99,8 +101,8 @@ codes:
 |---|---|
 | `0` | Done (including skipping a shard that is already complete). |
 | `1` | Error: invalid arguments or model, a failed `verify` check (or a sample too small for any statistical check, without `--allow-unmeasured`), an I/O failure, cancellation. A defect in the learner itself is reported as `internal error: <Type>` with its stack trace. |
-| `2` | Refused by a safety cap (`--max-patients`, `--max-bytes`), a `--ledger` rerun of a shard written without one, or `manifest merge` of an incomplete run. |
-| `3` | Mismatch: existing output or a plan disagrees with the request (seed, range, model hash, engine version). |
+| `2` | Refused by a safety cap (`--max-patients`, `--max-bytes`), a `--ledger` rerun of a shard written without one or with one cut short below `--ledger-cap`, or `manifest merge` of an incomplete run (a missing shard or part). |
+| `3` | Mismatch: existing output or a plan disagrees with the request (seed, range, model hash, engine version), or a part is not as its shard manifest records it. |
 
 Ctrl+C (or SIGTERM) cancels a command, which then reports what it left incomplete and exits 1; the process waits up to
 30 seconds for that before exiting 130 (143 for SIGTERM) without it. A failure while cleaning up after an error or a
@@ -440,8 +442,8 @@ head -n 3 ./out-ledger/_ledger/shard-000000.ledger.jsonl
 
 The ledger holds one line per injected fault in emission order, at most `--ledger-cap` lines per shard (default 100,000;
 the manifest still counts every fault). Its `.ledger.jsonl` extension keeps `learn` and `verify` from reading it as
-resources. A shard that is already complete without a ledger is refused with exit 2 when rerun with `--ledger`; add
-`--force` to regenerate it.
+resources. A shard that is already complete without a ledger, or with one cut short below the `--ledger-cap` now asked for,
+is refused with exit 2 when rerun with `--ledger`; add `--force` to regenerate it.
 
 To ask "why is this resource like this?", `explain` recomputes every fault of one resource from the run's model and seed,
 with or without a ledger:
@@ -632,6 +634,7 @@ Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --
 
 - Size by `--patients N` or `--target-size` (`--size-basis raw`, the default, counts uncompressed NDJSON;
   `compressed` converts with `--compression-ratio`, default 16).
+- A `--target-size` smaller than one patient is an error (exit 1); no plan is written.
 - `--cores N` estimates wall clock; `--deadline <hours>` estimates the cores needed instead.
 - `plan.json` holds the patients, shard count, seed, engine version, flavor and the full effective model with its
   overlays and hash. Every `run --plan` refuses a plan whose model no longer matches its hash (exit 3).
@@ -660,24 +663,33 @@ ignixa-cohort run --seed 42 --range 3000:4000 --out ./range-3000
 - **Caps.** `run` refuses a shard above `--max-patients` (default 10,000) and stops before `--max-bytes` (default `10GB`)
   of uncompressed output, with exit 2, so a typo cannot write a petabyte.
 - **Atomic.** Parts are committed only when complete and the shard manifest is written last: a shard is complete if and
-  only if its manifest exists. A stopped or killed shard never leaves a partial line or a manifest.
+  only if its manifest exists. A stopped or killed shard leaves no manifest and no part with a partial line. A hard kill
+  can leave `*.tmp` files, which no command reads; the shard's next run deletes its own, never another shard's.
 - **Idempotent.** Rerunning a complete shard with the same inputs skips it (exit 0); `--force` regenerates it, with
-  identical checksums. A complete shard with a different seed or range is refused (exit 3) unless `--force` is given.
+  identical checksums. A complete shard with a different seed or range is refused (exit 3) unless `--force` is given, and so
+  is one with a part that is missing or, uncompressed, not of its recorded length. Part contents are not hashed, and
+  `--part-size` is not compared.
 - **One model per run root.** `plan.json` and `effective-model.json` in the run root are left alone when identical and
   refused with exit 3 when different, **even with `--force`**: use another `--out` for another model or plan. They are
   created only if absent, the model file first, so of two shards started at once on an empty run root with different
   models, one runs and the other is refused with exit 3 before writing anything; of two plans of the same model, the
   one that loses `plan.json` is refused leaving only the model file both record.
+- **Reference data.** A facility's Organization, Location and Medication resources are written once per run, by the shard that
+  holds the facility's first patient (every 5,000th by default, `topology.patientsPerFacility`), so concatenated shards
+  equal one run. A shard whose first patients belong to a facility that began earlier therefore references resources in
+  another shard: to `verify` a sample of shards, include the shard that owns each facility, or verify a `--range` instead.
 - **Import manifest.** Generating any shard (a missing one, or with `--force`) first removes the run's
-  `import-manifest.json`, so a shard regenerated after a merge invalidates it; a whole run writes it again, and a sharded
-  run gets it again from `manifest merge`. A shard that is skipped or refused up front leaves it alone. `manifest merge`
+  `import-manifest.json` (every numbered file, when it is split), so a shard regenerated after a merge invalidates it; a
+  whole run writes it again, and a sharded run gets it again from `manifest merge`. A shard that is skipped or refused up front leaves it alone. `manifest merge`
   requires a quiescent run: run it only when no shard is generating, since a shard regenerated while the merge reads the
   manifests can leave an import manifest that lists parts the shard has since replaced. If a whole run's
   shard completes but its import manifest cannot be written, `run` says so and exits 1; rerun it to write the manifest.
 - **`--out`.** A local path, or a URI with `scheme://`. A value with a scheme but no `//` (such as `https:/x/y`) is
   refused (exit 1) rather than taken for a local path; write `./https:/x/y` for such a directory.
-- **Ranges.** A `--range` run refuses (exit 3, even with `--force`) an `--out` whose shard 0 manifest covers another
-  range or cannot be read.
+- **Ranges.** A `--range` run also writes the reference data of every facility its patients belong to, byte for byte as the
+  full run does, so all its references resolve and `verify` accepts it on its own. Ranges of one facility therefore repeat
+  that facility: they are samples, not shards to concatenate. A `--range` run refuses (exit 3, even with `--force`) an
+  `--out` whose shard 0 manifest covers another range or cannot be read.
 
 ### Run layout
 
@@ -689,7 +701,8 @@ ignixa-cohort run --seed 42 --range 3000:4000 --out ./range-3000
 ├── _verify/verify.json, verify.md                  written by verify --sample <run>
 ├── plan.json                                       with --plan
 ├── effective-model.json                            every run
-└── import-manifest.json                            whole uncompressed runs, or manifest merge
+└── import-manifest.json                            whole uncompressed runs, or manifest merge; above 50,000 parts,
+                                                    import-manifest-0001.json, -0002.json, ... instead
 ```
 
 A **shard manifest** records `shardIndex`, `firstPatient`, `endPatient`, `engineVersion`, `modelHash`, `seed`,
@@ -699,7 +712,8 @@ A **shard manifest** records `shardIndex`, `firstPatient`, `endPatient`, `engine
 ### Merge manifests
 
 A whole run (no `--shard`, `--range`, `--plan` or shard environment variables, and not `--compress`) writes
-`import-manifest.json` itself. A run made shard by shard gets it from `manifest merge`, which also prints the run's totals:
+`import-manifest.json` itself, unless it has no patients. A run made shard by shard gets it from `manifest merge`, which
+also prints the run's totals:
 
 ```bash
 ignixa-cohort manifest merge --run ./run --url-prefix https://storage.example.org/cohorts/run1
@@ -707,10 +721,10 @@ ignixa-cohort manifest merge --run ./run --url-prefix https://storage.example.or
 
 | Exit code | When |
 |---|---|
-| `0` | Merged. A compressed run prints its totals but gets no import manifest. |
+| `0` | Merged. A compressed run, or one without patients, prints its totals but gets no import manifest. |
 | `1` | No shard manifest, or one cannot be read. |
-| `2` | Refused, the run is incomplete: a shard below the highest present, or any shard of the run's `plan.json`, has no manifest. |
-| `3` | Refused, the shards are not one run's: they differ in seed, model hash or engine version, ranges do not follow on, or they disagree with `plan.json`. |
+| `2` | Refused, the run is incomplete: a shard below the highest present, or any shard of the run's `plan.json`, has no manifest, or a part that a manifest lists is missing. |
+| `3` | Refused, the shards are not one run's: they differ in seed, model hash or engine version, ranges do not follow on, or they disagree with `plan.json`; or an uncompressed part is not of its recorded length. |
 
 Every check runs before anything is written. Without a `plan.json`, missing shards **after** the highest complete one
 cannot be detected; `merge` says so on standard error and names the patients covered.
@@ -719,15 +733,37 @@ cannot be detected; `merge` says so on standard error and names the patients cov
 
 `import-manifest.json` is a FHIR `Parameters` resource with `inputFormat` `application/fhir+ndjson`, mode
 `IncrementalLoad` and one `input` (`type`, `url`) per part, in shard order and, within a shard, in dependency order
-(reference data, patients, encounters, then the resources that reference them). URLs point at the
-run directory as a `file://` URI unless you pass `--url-prefix` (to `run` or `manifest merge`): the absolute URI the server
-will read the run root from, for example a storage container URL after you copy the run there.
+(reference data, patients, encounters, then the resources that reference them).
+
+The server reads each `url` through its configured [blob storage](/docs/server/configuration#blob-storage), so give `run` or
+`manifest merge` the `--url-prefix` that matches it, and copy the run there:
+
+| Server storage | Copy the run to | `--url-prefix` |
+|---|---|---|
+| `BlobStorage:Provider` `Local` | `<RootDirectory>/import/run1`, where `BlobStorage:RootDirectory` is an absolute path | `import/run1` (relative to that root) |
+| `BlobStorage:Provider` `Azure` | `import/run1` in a container of the configured storage account | `https://<account>.blob.core.windows.net/<container>/import/run1` |
+
+```bash
+# Local storage rooted at /var/fhir/blobs: generate straight into it
+ignixa-cohort run --seed 42 --patients 100 --out /var/fhir/blobs/import/run1 --url-prefix import/run1
+```
+
+A relative prefix has `/` separators and no leading `/`, drive, whitespace, or empty, `.` or `..` segment. A prefix with a
+query or fragment is refused, so no storage signature ends up in the manifest: the server uses its own credentials.
+
+Without `--url-prefix` the URLs are `file://` ones for the run directory. They locate the parts on the machine that wrote
+them, for local scripts or another server that reads `file://`; an import into an Ignixa server fails on them with either
+provider. Rerun the same command with `--url-prefix` to rewrite the manifest: the complete shard is skipped.
 
 ```bash
 curl -X POST "https://fhir.example.org/tenant/1/\$import" \
   -H "Content-Type: application/fhir+json" \
   --data-binary @./run/import-manifest.json
 ```
+
+**Each manifest file is one `$import` request.** A run of more than 50,000 parts gets numbered files, `import-manifest-0001.json`
+and up, of at most 50,000 inputs (about 15 MB) each, since the server refuses a request body above
+`Kestrel:Limits:MaxRequestBodySize` (30 MB by default). Post every file; the order does not matter.
 
 The import runs as a background job: the server answers `202 Accepted` with a `Content-Location` status URL
 (`/tenant/{tenantId}/_import/{jobId}`) to poll until it returns `200 OK`.
@@ -842,7 +878,7 @@ density unless the rung says otherwise.
 | CI | ~1,000 at `--density chart=0.1` | ~3.2 GB | Merge gates: `verify`, `plan` accuracy, learn/generate round trip. |
 | local perf | ~12,000 | ~100 GB | Throughput and `plan` accuracy on a real disk. |
 | perf | 100,000–1,000,000 | 0.8–8 TB | Throughput and fidelity at scale. |
-| 10 TB | ~1,200,000 | ~10 TB | End to end, verified on sampled shards. |
+| 10 TB | ~1,200,000 | ~10 TB | End to end, verified on sampled patient ranges (`--range`, each in its own `--out`). |
 | max | ~120,000,000 | ~1 PB | The largest scenario. |
 
 ## Library Usage
@@ -891,7 +927,7 @@ Implement `IResourceWriter` to stream resources somewhere else, and pass an `IFa
 | `learn` | Learn a model layer from an NDJSON corpus: a directory, a `.zip`, or a `.ndjson` / `.ndjson.gz` file. | `--input`, `--kinds`, `--out`, `--min-patients-per-cell`, `--max-duplicate-index` |
 | `verify` | Check a sample against a model. | `--sample`, `--kinds`, `--report`, `--allow-unmeasured`, model flags |
 | `explain` | Recompute one resource's faults. | `--run`, `--id`, `--plan`, model flags, `--overlay` |
-| `manifest merge` | Write a sharded run's `import-manifest.json` and print its totals. | `--run`, `--url-prefix` |
+| `manifest merge` | Check a sharded run's parts, write its `import-manifest.json` (split above 50,000 parts) and print its totals. | `--run`, `--url-prefix` |
 
 Model flags are `--model`, `--set`, `--density`, `--fidelity` and `--messiness`. Run any command with `--help` for full
 details.
