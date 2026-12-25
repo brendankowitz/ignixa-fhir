@@ -148,8 +148,8 @@ public sealed class ModelLayerOptionsTests : IDisposable
         (await LoadFailure("--messiness", scale)).ShouldContain("--messiness");
 
     [Theory]
-    [InlineData("labs=correlated", "correlated", "independent")]
-    [InlineData("charting=baseline", "independent", "baseline")]
+    [InlineData("labs=independent", "independent", "correlated")]
+    [InlineData("charting=baseline", "correlated", "baseline")]
     public async Task GivenFidelity_WhenLoaded_ThenTierSet(string fidelity, string labs, string charting) =>
         (await Load("--fidelity", fidelity)).Model.Fidelity.ShouldSatisfyAllConditions(
             f => f.Labs.ShouldBe(labs),
