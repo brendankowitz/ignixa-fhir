@@ -18,6 +18,9 @@ internal interface IRunSink
 
     Task<bool> ExistsAsync(string relativePath, CancellationToken cancellationToken);
 
+    /// <summary>Returns the stored length in bytes of a committed file, or null when none exists.</summary>
+    Task<long?> GetLengthAsync(string relativePath, CancellationToken cancellationToken);
+
     /// <summary>
     /// Lists committed files whose run-relative path starts with <paramref name="relativePrefix"/>
     /// (string prefix, as in blob listings: <c>"a/"</c> is a directory, <c>"a/1"</c> also matches <c>a/10</c>;
@@ -27,6 +30,12 @@ internal interface IRunSink
 
     /// <summary>Deletes a committed file; deleting a missing file is not an error.</summary>
     Task DeleteAsync(string relativePath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Deletes the uncommitted remains, left by a killed process, of every file whose run-relative path starts with
+    /// <paramref name="relativePrefix"/> (as for <see cref="ListAsync"/>). No other writer of those files may be running.
+    /// </summary>
+    Task DeleteUncommittedAsync(string relativePrefix, CancellationToken cancellationToken);
 
     /// <summary>Writes and commits a whole file with the same atomicity as <see cref="BeginPartAsync"/>.</summary>
     Task WriteSmallFileAsync(string relativePath, ReadOnlyMemory<byte> content, CancellationToken cancellationToken);
@@ -43,4 +52,8 @@ internal interface IRunSink
     /// <summary>Reads a whole committed file, such as a shard manifest.</summary>
     /// <exception cref="FileNotFoundException">No committed file exists at <paramref name="relativePath"/>.</exception>
     Task<byte[]> ReadSmallFileAsync(string relativePath, CancellationToken cancellationToken);
+
+    /// <summary>Opens a committed file of any size for reading; the caller disposes the stream.</summary>
+    /// <exception cref="FileNotFoundException">No committed file exists at <paramref name="relativePath"/>.</exception>
+    Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken);
 }

@@ -3,8 +3,10 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.CommandLine;
 using System.Text;
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Cohort.Cli.Commands;
 using Ignixa.FhirFakes.Cohort.Cli.Sinks;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
@@ -17,7 +19,7 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Running;
 
 /// <summary>
 /// A shard <c>[a, b)</c> emits facility <c>f</c>'s reference resources if and only if <c>a ≤ f·patientsPerFacility &lt; b</c>,
-/// immediately before that facility's first patient.
+/// immediately before that facility's first patient. A <c>--range</c> run also emits the facility its first patient belongs to.
 /// </summary>
 public sealed class ReferenceOwnershipTests : IDisposable
 {
@@ -121,6 +123,41 @@ public sealed class ReferenceOwnershipTests : IDisposable
         references.ShouldAllBe(reference => emitted.Contains(reference));
         references.ShouldContain(reference => reference.StartsWith("Organization/", StringComparison.Ordinal));
         references.ShouldContain(reference => reference.StartsWith("Location/", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("1:3", 0, 0)]
+    [InlineData("2:6", 0, 1)]
+    [InlineData("4:6", 1, 1)]
+    [InlineData("7:10", 1, 2)]
+    public async Task GivenARangeRun_WhenRun_ThenItHoldsEveryFacilityOfItsPatientsAsTheFullRunWritesThemAndNothingDangles(string range, int firstFacility, int lastFacility)
+    {
+        // Arrange
+        string root = _temp.Sub("range");
+        CohortEngine engine = CohortEngine.Create(SmallFacilities, new EngineOptions(Seed));
+        var facilities = new InMemoryResourceWriter();
+        for (int facility = firstFacility; facility <= lastFacility; facility++)
+        {
+            engine.GenerateReference(facility, facilities);
+        }
+
+        // Act
+        using var error = new StringWriter();
+        int exit = await RunCommand.Create(_ => null)
+            .Parse(["--range", range, "--density", "chart=0.1", "--set", $"topology.patientsPerFacility={PatientsPerFacility}", "--out", root])
+            .InvokeAsync(new InvocationConfiguration { Output = TextWriter.Null, Error = error });
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, error.ToString());
+        foreach (ResourceKind kind in ReferenceKinds)
+        {
+            string written = string.Concat(PartFiles(root).Where(path => KindOf(path) == kind).Order(StringComparer.Ordinal).Select(path => Encoding.UTF8.GetString(ReadPart(root, path))));
+            written.ShouldBe(facilities.ToNdjson(kind), kind.ToString());
+        }
+
+        List<JsonObject> resources = [.. ResourceKinds.All.SelectMany(kind => Resources(root, kind.Kind))];
+        HashSet<string> emitted = [.. resources.Select(r => $"{r["resourceType"]}/{r["id"]}")];
+        resources.SelectMany(r => ReferencesIn(r)).Where(reference => !emitted.Contains(reference)).ShouldBeEmpty();
     }
 
     [Fact]

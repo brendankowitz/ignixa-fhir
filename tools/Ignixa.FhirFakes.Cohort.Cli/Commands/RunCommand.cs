@@ -25,8 +25,9 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Commands;
 /// </para>
 /// <para>
 /// A whole run (no <c>--shard</c> or shard environment, <c>--range</c> or <c>--plan</c>; shard 0 of 1) also writes
-/// <c>import-manifest.json</c> after its shard manifest, unless compressed, since <c>$import</c> reads only plain NDJSON;
-/// a run made shard by shard gets its import manifest from <c>manifest merge</c>.
+/// its import manifest (<see cref="ImportManifestFile"/>) after its shard manifest, unless compressed or empty, since
+/// <c>$import</c> takes only plain NDJSON and at least one input; a run made shard by shard gets its import manifest from
+/// <c>manifest merge</c>.
 /// A run is importable only while the shards its import manifest lists are unchanged: generating any shard (one whose
 /// manifest is missing, or a forced one) first removes any import manifest, which a whole run then rewrites and a sharded
 /// run gets again from <c>manifest merge</c>; a refused or skipped shard leaves it alone.
@@ -45,7 +46,8 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Commands;
 /// </para>
 /// <para>
 /// A <c>--range</c> run is written as shard 0, so each range needs its own <c>--out</c>: a range run is refused when
-/// <c>--out</c> already holds a different range, another shard's manifest or another shard's parts.
+/// <c>--out</c> already holds a different range, another shard's manifest or another shard's parts. It also writes the
+/// reference resources of every facility its patients belong to, so its references resolve without the rest of the run.
 /// </para>
 /// <para>
 /// Every shard manifest counts the faults injected into the shard's output by fault (<c>faultCounts</c>). With
@@ -92,13 +94,12 @@ internal static class RunCommand
         };
         var rangeOption = new Option<string?>("--range")
         {
-            Description = "Generate patients [a, b), as a:b, written as shard 0; excludes --shard and --patients. " +
+            Description = "Generate patients [a, b), as a:b, with the reference resources of their facilities, written as shard 0; excludes --shard and --patients. " +
                 "Give each range its own --out: a range run is refused where --out holds a different range or another shard",
         };
         var urlPrefixOption = new Option<string?>("--url-prefix")
         {
-            Description = $"Where $import will read the run root from, as an absolute URI (for example a blob container URL), used in {RunLayout.ImportManifestFile}; " +
-                "defaults to the run directory as a file:// URI. Whole uncompressed runs only",
+            Description = ImportManifestFile.UrlPrefixDescription + ". Whole uncompressed runs only",
         };
         var parallelismOption = new Option<int>("--parallelism") { Description = "Worker threads; never changes the output", DefaultValueFactory = _ => Environment.ProcessorCount };
         var partSizeOption = new Option<string>("--part-size") { Description = "Roll part files at the first patient past this many uncompressed bytes", DefaultValueFactory = _ => "256MB" };
@@ -110,7 +111,7 @@ internal static class RunCommand
         {
             Description = "Also write the shard's fault ledger, _ledger/shard-<shard>.ledger.jsonl: one JSON line per injected fault " +
                 "(kind, resource id, fault), in emission order. The shard manifest counts every fault either way. A shard already " +
-                "complete without a ledger is refused (exit 2); regenerate it with --force",
+                "complete without a ledger, or with one cut short below --ledger-cap, is refused (exit 2); regenerate it with --force",
         };
         var ledgerCapOption = new Option<long>("--ledger-cap")
         {
@@ -197,7 +198,8 @@ internal static class RunCommand
             ByteSize.Parse(arguments.MaxBytes),
             arguments.Compress,
             arguments.Force,
-            LedgerCap(arguments)));
+            LedgerCap(arguments),
+            selfContained: shard.IsRange));
         if (arguments.UrlPrefix is { } urlPrefix && (!shard.IsWholeRun || arguments.Compress))
         {
             throw new CommandFailedException(
@@ -207,7 +209,7 @@ internal static class RunCommand
 
         if (arguments.UrlPrefix is { } prefix)
         {
-            ImportManifestFile.RequireAbsoluteUrlPrefix(prefix);
+            ImportManifestFile.RequireUrlPrefix(prefix);
         }
 
         RunLocation location;
@@ -265,13 +267,13 @@ internal static class RunCommand
             {
                 // First, so a run is importable only while every shard manifest its import manifest was made from exists:
                 // regenerating any shard invalidates it ('manifest merge', or a whole run, writes it again).
-                await sink.DeleteAsync(RunLayout.ImportManifestFile, cancellationToken);
+                await ImportManifestFile.DeleteAsync(sink, cancellationToken);
                 exit = await runner.GenerateShardAsync(cancellationToken);
             }
 
             if (exit == ExitCodes.Ok && shard.IsWholeRun)
             {
-                await WriteImportManifestAsync(sink, arguments.UrlPrefix ?? ImportManifestFile.DefaultUrlPrefix(location), output, cancellationToken);
+                await WriteImportManifestAsync(sink, arguments.UrlPrefix ?? ImportManifestFile.DefaultUrlPrefix(location), output, error, cancellationToken);
             }
 
             return exit;
@@ -293,13 +295,13 @@ internal static class RunCommand
     /// reported as such (with <see cref="ExitCodes.Error"/>), not as a failed shard.
     /// </summary>
     /// <exception cref="CommandFailedException">With <see cref="ExitCodes.Error"/> when the import manifest cannot be written.</exception>
-    private static async Task WriteImportManifestAsync(IRunSink sink, string urlPrefix, TextWriter output, CancellationToken cancellationToken)
+    private static async Task WriteImportManifestAsync(IRunSink sink, string urlPrefix, TextWriter output, TextWriter error, CancellationToken cancellationToken)
     {
         const string Rerun = "Rerun the same command to write it; the complete shard is skipped.";
         try
         {
             ShardManifest manifest = ShardManifestJson.Parse(await sink.ReadSmallFileAsync(RunLayout.ManifestPath(0), cancellationToken));
-            await ImportManifestFile.WriteAsync(sink, [manifest], urlPrefix, output, cancellationToken);
+            await ImportManifestFile.WriteAsync(sink, [manifest], urlPrefix, output, error, ImportManifestFile.MaxInputsPerFile, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

@@ -184,8 +184,10 @@ public sealed class ShardRunnerTests : IDisposable
         // Arrange
         string root = _temp.Sub("skip");
         (await RunAsync(root, Options(0, 5))).ShouldBe(ExitCodes.Ok);
-        string part = PartFiles(root)[0];
-        await File.WriteAllTextAsync(FullPath(root, part), "tampered\n");
+        string part = FullPath(root, PartFiles(root)[0]);
+        byte[] tampered = await File.ReadAllBytesAsync(part);
+        tampered[0] = (byte)'X'; // The same length: a skip checks part lengths, not contents.
+        await File.WriteAllBytesAsync(part, tampered);
         SortedDictionary<string, string> before = Checksums(root);
 
         // Act

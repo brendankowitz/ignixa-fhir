@@ -27,7 +27,8 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Commands;
 /// </remarks>
 internal static class ModelCommand
 {
-    private static readonly JsonWriterOptions IndentedOptions = new()
+    /// <summary>How the tool writes indented JSON files; see <see cref="Indented"/>.</summary>
+    internal static readonly JsonWriterOptions IndentedOptions = new()
     {
         Indented = true,
         NewLine = "\n",

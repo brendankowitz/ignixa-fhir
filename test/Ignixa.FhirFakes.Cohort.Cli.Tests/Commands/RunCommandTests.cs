@@ -206,6 +206,7 @@ public sealed class RunCommandTests : IDisposable
         // Assert
         exit.ShouldBe(ExitCodes.Ok);
         _output.ToString().ShouldContain("already complete");
+        _output.ToString().ShouldContain("--part-size is not compared");
     }
 
     [Fact]
@@ -311,10 +312,32 @@ public sealed class RunCommandTests : IDisposable
     }
 
     [Theory]
-    [InlineData("relative/run")]
-    [InlineData("/runs/a")]
+    [InlineData("import/run1")]
+    [InlineData("import/run1/")]
     [InlineData("container")]
-    public async Task GivenUrlPrefixThatIsNotAnAbsoluteUri_WhenRun_ThenErrorAndNothingWritten(string urlPrefix)
+    public async Task GivenARelativeUrlPrefix_WhenWholeRun_ThenImportManifestUsesIt(string urlPrefix)
+    {
+        // Act
+        int exit = await Invoke("--patients", "1", "--url-prefix", urlPrefix);
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, _error.ToString());
+        ImportInputs().Select(input => input.Url).ShouldBe(ReadManifest(Out, 0).Parts.Select(part => $"{urlPrefix.TrimEnd('/')}/{part.Path}"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("/")]
+    [InlineData("/runs/a")]
+    [InlineData("C:/runs/a")]
+    [InlineData("C:runs/a")]
+    [InlineData("../run")]
+    [InlineData("import/../run")]
+    [InlineData("./run")]
+    [InlineData("import//run")]
+    [InlineData("import\\run")]
+    [InlineData("import/my run")]
+    public async Task GivenUrlPrefixThatIsNeitherAnAbsoluteUriNorACleanRelativePath_WhenRun_ThenErrorAndNothingWritten(string urlPrefix)
     {
         // Act
         int exit = await Invoke("--patients", "1", "--url-prefix", urlPrefix);
@@ -323,6 +346,84 @@ public sealed class RunCommandTests : IDisposable
         exit.ShouldBe(ExitCodes.Error);
         Files(Out).ShouldBeEmpty();
         _error.ToString().ShouldContain("absolute URI");
+    }
+
+    [Theory]
+    [InlineData("https://account.example.org/container/run?sv=1&sig=secret")]
+    [InlineData("https://account.example.org/container/run#secret")]
+    [InlineData("import/run?sig=secret")]
+    [InlineData("import/run#secret")]
+    public async Task GivenUrlPrefixWithAQueryOrFragment_WhenRun_ThenErrorWithoutEchoingItAndNothingWritten(string urlPrefix)
+    {
+        // Act
+        int exit = await Invoke("--patients", "1", "--url-prefix", urlPrefix);
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Error);
+        Files(Out).ShouldBeEmpty();
+        _error.ToString().ShouldContain("query or fragment");
+        _error.ToString().ShouldNotContain("secret");
+    }
+
+    [Fact]
+    public async Task GivenNumberedImportManifestsInTheRunRoot_WhenAShardIsGenerated_ThenTheWholeSetIsRemovedAndNothingElse()
+    {
+        // Arrange
+        Directory.CreateDirectory(Out);
+        string[] set = [RunLayout.ImportManifestFile, "import-manifest-0001.json", "import-manifest-0002.json", "import-manifest-0007.json", "import-manifest-10000.json"];
+        string[] others = ["import-manifest-notes.json", "import-manifest-1.json", "import-manifest-0001.json.bak"];
+        foreach (string file in set.Concat(others))
+        {
+            await File.WriteAllTextAsync(FullPath(Out, file), "{}");
+        }
+
+        // Act
+        int exit = await Invoke("--patients", "2", "--shard", "0/2");
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, _error.ToString());
+        Files(Out).Where(path => path.StartsWith("import-manifest", StringComparison.Ordinal)).ShouldBe(others, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task GivenZeroPatients_WhenWholeRun_ThenNoImportManifestAndOutputSaysSo()
+    {
+        // Act
+        int exit = await Invoke("--patients", "0");
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, _error.ToString());
+        ManifestExists(Out, 0).ShouldBeTrue();
+        File.Exists(ImportManifestPath).ShouldBeFalse();
+        _output.ToString().ShouldContain($"No {RunLayout.ImportManifestFile} written: the run has no parts");
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task GivenACompleteShardWithADamagedPart_WhenRerun_ThenMismatchNamingItUntilForced(bool compress, bool missing)
+    {
+        // Arrange
+        string[] args = ["--patients", "2", "--density", "chart=0.1", .. compress ? ["--compress"] : Array.Empty<string>()];
+        (await Invoke(args)).ShouldBe(ExitCodes.Ok, _error.ToString());
+        SortedDictionary<string, string> clean = Checksums(Out);
+        string part = ReadManifest(Out, 0).Parts[^1].Path;
+        Damage(FullPath(Out, part), missing);
+        SortedDictionary<string, string> damaged = Checksums(Out);
+        _output.GetStringBuilder().Clear();
+
+        // Act
+        int exit = await Invoke(args);
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Mismatch);
+        _error.ToString().ShouldContain(part);
+        _error.ToString().ShouldContain("--force");
+        _output.ToString().ShouldBeEmpty();
+        Checksums(Out).ShouldBe(damaged);
+        (await Invoke([.. args, "--force"])).ShouldBe(ExitCodes.Ok, _error.ToString());
+        Checksums(Out).ShouldBe(clean);
     }
 
     [Fact]
@@ -698,6 +799,19 @@ public sealed class RunCommandTests : IDisposable
     }
 
     private string ImportManifestPath => FullPath(Out, RunLayout.ImportManifestFile);
+
+    /// <summary>Deletes a part, or cuts its last byte off.</summary>
+    private static void Damage(string part, bool missing)
+    {
+        if (missing)
+        {
+            File.Delete(part);
+            return;
+        }
+
+        using FileStream file = File.OpenWrite(part);
+        file.SetLength(file.Length - 1);
+    }
 
     private static string ResourceTypeOf(string kindName) =>
         ResourceKinds.All.Single(info => info.Name == kindName).ResourceType;

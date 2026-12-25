@@ -3,29 +3,27 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.CommandLine;
+using System.Globalization;
 using System.Net;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Ignixa.Api.E2ETests._Infrastructure;
 using Ignixa.Api.E2ETests._Infrastructure.Collections;
-using Ignixa.Domain.Abstractions;
-using Ignixa.FhirFakes.Cohort;
+using Ignixa.FhirFakes.Cohort.Cli.Commands;
 using Ignixa.FhirFakes.Cohort.Engine;
-using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Operations;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace Ignixa.Api.E2ETests;
 
 /// <summary>
-/// A generated acute-care cohort imports through <c>$import</c> as generated: five patients of the shipped default model at CI
-/// scale (chart density 0.1, as <c>--density chart=0.1</c> gives; every kind and fault of the default model stays) are generated
-/// in memory, written to blob storage at their run layout paths and imported with the Parameters resource
-/// <see cref="ImportManifestBuilder"/> builds, the same one <c>ignixa-cohort run</c> and <c>manifest merge</c> write.
+/// A generated acute-care cohort imports through <c>$import</c> as <c>ignixa-cohort run</c> writes it: the command generates five
+/// patients of the shipped default model at CI scale (<c>--density chart=0.1</c>; every kind and fault of the default model
+/// stays) under the root of the server's local blob storage, with the relative <c>--url-prefix</c> documented for it, and the
+/// <c>import-manifest.json</c> it writes is what is posted.
 /// </summary>
 /// <remarks>
 /// The second case imports the same kind of cohort with its inputs reversed, so dependants (observations, administrations)
@@ -52,6 +50,7 @@ public class CohortImportSmokeTests(IgnixaApiFixture fixture)
         try
         {
             // Arrange
+            var blobRoot = Path.Combine(directory, "blobs");
             await using var application = fixture.WithWebHostBuilder(builder =>
                 builder.ConfigureAppConfiguration((_, configuration) =>
                     configuration.AddInMemoryCollection(new Dictionary<string, string?>
@@ -61,7 +60,7 @@ public class CohortImportSmokeTests(IgnixaApiFixture fixture)
                         ["DurableTask:SqlServer:TaskHubName"] = "cohortimportsmoke",
                         ["FhirRepository:BaseDirectory"] = Path.Combine(directory, "orchestrations"),
                         ["BlobStorage:Provider"] = "Local",
-                        ["BlobStorage:RootDirectory"] = Path.Combine(directory, "blobs"),
+                        ["BlobStorage:RootDirectory"] = blobRoot,
                         ["TtlCleanup:Enabled"] = "false",
 
                         // One file at a time, in input order, so the reversed case really imports dependants first.
@@ -71,17 +70,8 @@ public class CohortImportSmokeTests(IgnixaApiFixture fixture)
             using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(10));
             var cancellationToken = timeout.Token;
             var runRoot = $"import/cohort-{seed}-{Guid.NewGuid():N}";
-            GeneratedCohort cohort = Generate(seed);
-            var blobs = application.Services.GetRequiredService<IBlobStorageClient>();
-            foreach ((string path, byte[] ndjson) in cohort.Parts)
-            {
-                await using var content = new MemoryStream(ndjson);
-                await blobs.WriteBlobAsync($"{runRoot}/{path}", content, cancellationToken);
-            }
-
-            // A relative prefix, not the absolute URI the CLI insists on: the Local blob provider resolves an input url only as a
-            // path under its root directory (LocalFileBlobClient.GetFullPath); only the Azure provider parses https URLs.
-            JsonObject parameters = ImportManifestBuilder.Build([cohort.Manifest], runRoot);
+            GeneratedCohort cohort = await GenerateAsync(seed, Path.Combine(blobRoot, runRoot), runRoot, cancellationToken);
+            JsonObject parameters = cohort.ImportManifest;
             if (reverseInputs)
             {
                 ReverseInputs(parameters);
@@ -122,70 +112,42 @@ public class CohortImportSmokeTests(IgnixaApiFixture fixture)
     }
 
     /// <summary>
-    /// Generates patients [0, <see cref="Patients"/>) of the shipped default model at chart density 0.1 under <paramref name="seed"/> as one
-    /// shard with one part per kind, as <c>ignixa-cohort run</c> lays it out: each facility's reference resources come with
-    /// its first patient.
+    /// Runs <c>ignixa-cohort run</c> for <see cref="Patients"/> patients into <paramref name="run"/>, asserting that it accepts
+    /// <paramref name="urlPrefix"/>, and reads back what it wrote.
     /// </summary>
-    private static GeneratedCohort Generate(ulong seed)
+    private static async Task<GeneratedCohort> GenerateAsync(ulong seed, string run, string urlPrefix, CancellationToken cancellationToken)
     {
-        EffectiveModel model = ModelLoader.Load(
-            [new ModelLayer("default", ModelLoader.LoadDefault().Merged), new ModelLayer("cli", (JsonObject)JsonNode.Parse("""{"volumes":{"chart":{"density":0.1}}}""")!)]);
-        CohortEngine engine = CohortEngine.Create(model, new EngineOptions(seed));
-        var writer = new InMemoryResourceWriter();
-        for (long patient = 0; patient < Patients; patient++)
-        {
-            if (patient == 0 || engine.FacilityOf(patient) != engine.FacilityOf(patient - 1))
-            {
-                engine.GenerateReference(engine.FacilityOf(patient), writer);
-            }
+        using var output = new StringWriter();
+        using var error = new StringWriter();
+        string[] args =
+        [
+            "--seed", seed.ToString(CultureInfo.InvariantCulture),
+            "--patients", Patients.ToString(CultureInfo.InvariantCulture),
+            "--density", "chart=0.1",
+            "--out", run,
+            "--url-prefix", urlPrefix,
+        ];
+        int exit = await RunCommand.Create(_ => null).Parse(args)
+            .InvokeAsync(new InvocationConfiguration { Output = output, Error = error }, cancellationToken);
+        exit.ShouldBe(0, error.ToString());
 
-            engine.GeneratePatient(patient, writer);
-        }
-
-        Dictionary<string, KindTotals> kinds = [];
-        List<PartRecord> parts = [];
-        List<(string Path, byte[] Ndjson)> files = [];
+        ShardManifest manifest = ShardManifestJson.Parse(await File.ReadAllBytesAsync(Path.Combine(run, RunLayout.ManifestPath(0)), cancellationToken));
         Dictionary<string, int> observationsByPatient = Enumerable.Range(0, Patients)
             .ToDictionary(patient => CohortEngine.PatientId(seed, patient), _ => 0, StringComparer.Ordinal);
-        foreach (ResourceKindInfo kind in ResourceKinds.All)
+        foreach (PartRecord part in manifest.Parts.Where(part => part.Path.StartsWith("Observation/", StringComparison.Ordinal)))
         {
-            IReadOnlyList<byte[]> resources = writer.Get(kind.Kind);
-            if (resources.Count == 0)
+            await foreach (string resource in File.ReadLinesAsync(Path.Combine(run, part.Path), cancellationToken))
             {
-                continue;
-            }
-
-            byte[] ndjson = [.. resources.SelectMany(resource => resource.Append((byte)'\n'))];
-            string path = RunLayout.PartPath(kind.Kind, shard: 0, part: 0, compressed: false);
-            kinds.Add(kind.Name, new KindTotals(resources.Count, ndjson.Length));
-            parts.Add(new PartRecord(kind.Name, path, ndjson.Length, resources.Count, Convert.ToHexStringLower(SHA256.HashData(ndjson))));
-            files.Add((path, ndjson));
-            if (kind.ResourceType == "Observation")
-            {
-                foreach (byte[] resource in resources)
+                string? subject = JsonNode.Parse(resource)!["subject"]?["reference"]?.GetValue<string>();
+                if (subject is not null && observationsByPatient.ContainsKey(subject["Patient/".Length..]))
                 {
-                    string? subject = JsonNode.Parse(resource)!["subject"]?["reference"]?.GetValue<string>();
-                    if (subject is not null && observationsByPatient.ContainsKey(subject["Patient/".Length..]))
-                    {
-                        observationsByPatient[subject["Patient/".Length..]]++;
-                    }
+                    observationsByPatient[subject["Patient/".Length..]]++;
                 }
             }
         }
 
-        var manifest = new ShardManifest(
-            ShardIndex: 0,
-            FirstPatient: 0,
-            EndPatient: Patients,
-            kinds,
-            parts,
-            FaultCounts: new Dictionary<string, long>(),
-            model.Hash,
-            CohortInfo.EngineVersion,
-            seed,
-            Truncations: 0,
-            Compressed: false);
-        return new GeneratedCohort(manifest, files, kinds.Values.Sum(totals => totals.Resources), observationsByPatient);
+        JsonNode importManifest = JsonNode.Parse(await File.ReadAllBytesAsync(Path.Combine(run, RunLayout.ImportManifestFile), cancellationToken))!;
+        return new GeneratedCohort(importManifest.AsObject(), manifest.Kinds.Values.Sum(totals => totals.Resources), observationsByPatient);
     }
 
     /// <summary>Reverses the order of the <c>input</c> parameters, keeping <c>inputFormat</c> and <c>mode</c> first.</summary>
@@ -220,10 +182,9 @@ public class CohortImportSmokeTests(IgnixaApiFixture fixture)
         }
     }
 
-    /// <summary>A cohort as written to blob storage: its shard manifest, its part files and what the server should hold after import.</summary>
+    /// <summary>A cohort as written to blob storage: its import manifest and what the server should hold after import.</summary>
     private sealed record GeneratedCohort(
-        ShardManifest Manifest,
-        IReadOnlyList<(string Path, byte[] Ndjson)> Parts,
+        JsonObject ImportManifest,
         long Resources,
         IReadOnlyDictionary<string, int> ObservationsByPatient);
 }

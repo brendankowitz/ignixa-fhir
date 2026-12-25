@@ -175,6 +175,55 @@ public sealed class ShardRunnerLedgerTests : IDisposable
         Checksums(root).ShouldBe(before);
     }
 
+    [Theory]
+    [InlineData(6, ExitCodes.Refused)]
+    [InlineData(100_000, ExitCodes.Refused)]
+    [InlineData(5, ExitCodes.Ok)]
+    [InlineData(3, ExitCodes.Ok)]
+    public async Task GivenALedgerCutShortAtFiveLines_WhenRerun_ThenRefusedOnlyWhenTheCapAllowsMore(long ledgerCap, int expected)
+    {
+        // Arrange
+        string root = _temp.Sub("run");
+        (await RunAsync(root, Options(0, Patients, ledgerCap: 5))).ShouldBe(ExitCodes.Ok);
+        ReadLedger(root, 0).Length.ShouldBe(5);
+        ReadManifest(root, 0).FaultCounts.Values.Sum().ShouldBeGreaterThan(6);
+        SortedDictionary<string, string> before = Checksums(root);
+        var error = new StringWriter();
+
+        // Act
+        int exit = await new ShardRunner(
+            new LocalFileSink(root),
+            CohortEngine.Create(RunModel, new EngineOptions(Seed)),
+            Options(0, Patients, ledgerCap: ledgerCap),
+            TextWriter.Null,
+            error).RunAsync(CancellationToken.None);
+
+        // Assert
+        exit.ShouldBe(expected);
+        Checksums(root).ShouldBe(before);
+        if (expected == ExitCodes.Refused)
+        {
+            error.ToString().ShouldSatisfyAllConditions(
+                e => e.ShouldContain("Refusing shard 0"),
+                e => e.ShouldContain($"--ledger-cap {ledgerCap}"),
+                e => e.ShouldContain("--force"));
+        }
+    }
+
+    [Fact]
+    public async Task GivenACompleteLedger_WhenRerunWithALargerCap_ThenSkipped()
+    {
+        // Arrange
+        string root = _temp.Sub("run");
+        (await RunAsync(root, Options(0, 2, ledgerCap: 100_000))).ShouldBe(ExitCodes.Ok);
+
+        // Act
+        int exit = await RunAsync(root, Options(0, 2, ledgerCap: 200_000));
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok);
+    }
+
     [Fact]
     public async Task GivenLedger_WhenMaxBytesStopsTheShard_ThenNoLedgerOrTempFileIsLeft()
     {

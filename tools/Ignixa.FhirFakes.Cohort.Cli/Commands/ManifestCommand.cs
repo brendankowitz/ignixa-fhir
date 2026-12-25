@@ -6,6 +6,7 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text;
+using Ignixa.FhirFakes.Cohort.Cli.Running;
 using Ignixa.FhirFakes.Cohort.Cli.Sinks;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Operations;
@@ -21,11 +22,13 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Commands;
 /// <para>Every check happens before anything is written. Refused with <see cref="ExitCodes.Mismatch"/> when the shards are not
 /// one run's (they differ in seed, model hash or engine version, a manifest is filed under another shard's name, or their
 /// patient ranges do not follow on), or disagree with the run's <c>plan.json</c> (seed, model hash, engine version, shard
-/// ranges); refused with <see cref="ExitCodes.Refused"/> when the run is incomplete: a shard below the highest one has no
-/// manifest, or, with a <c>plan.json</c>, any of the plan's shards has none. Without a plan, missing shards above the highest
+/// ranges), or an uncompressed part is not of the length its manifest records; refused with <see cref="ExitCodes.Refused"/>
+/// when the run is incomplete: a shard below the highest one has no manifest, or, with a <c>plan.json</c>, any of the plan's
+/// shards has none, or a part a manifest lists is missing. Part contents are not hashed. Without a plan, missing shards above the highest
 /// complete one cannot be seen, so standard error says so and names the patients covered.</para>
-/// <para>As with <c>run</c>, a run with compressed parts gets no import manifest (and loses any earlier one), since
-/// <c>$import</c> reads only plain NDJSON; its totals are still printed and the exit is <see cref="ExitCodes.Ok"/>.</para>
+/// <para>As with <c>run</c>, a run with compressed parts, or without parts, gets no import manifest (and loses any earlier
+/// one), since <c>$import</c> takes neither; its totals are still printed and the exit is <see cref="ExitCodes.Ok"/>. A run
+/// with too many parts for one request gets a numbered set (<see cref="ImportManifestFile"/>).</para>
 /// <para>Merge requires a quiescent run: no shard may be generating while it runs. A shard that starts generating removes
 /// the import manifest first, but one regenerated while the merge reads the manifests can leave an import manifest that
 /// lists parts the shard has since replaced; merge again once every shard has finished.</para>
@@ -44,13 +47,12 @@ internal static class ManifestCommand
         var runOption = new Option<string>("--run") { Description = "The run directory (holding _manifests/), or a sink URI", Required = true };
         var urlPrefixOption = new Option<string?>("--url-prefix")
         {
-            Description = $"Where $import will read the run root from, as an absolute URI (for example a blob container URL), used in {RunLayout.ImportManifestFile}; " +
-                "defaults to the run directory as a file:// URI",
+            Description = ImportManifestFile.UrlPrefixDescription,
         };
         var command = new Command(
             "merge",
             $"Write a sharded run's {RunLayout.ImportManifestFile} from its shard manifests and print the run's totals; refused when the shards are not one run's " +
-            "(exit 3) or the run is incomplete (exit 2)");
+            "or a part's length is not the one recorded (exit 3), or the run is incomplete or a part is missing (exit 2)");
         command.Options.Add(runOption);
         command.Options.Add(urlPrefixOption);
         command.SetAction(async (parseResult, cancellationToken) =>
@@ -89,7 +91,7 @@ internal static class ManifestCommand
     {
         if (urlPrefix is not null)
         {
-            ImportManifestFile.RequireAbsoluteUrlPrefix(urlPrefix);
+            ImportManifestFile.RequireUrlPrefix(urlPrefix);
         }
 
         RunLocation location;
@@ -106,7 +108,9 @@ internal static class ManifestCommand
 
         ShardManifest[] manifests = await ReadManifestsAsync(sink, cancellationToken);
         CheckOneRun(manifests);
-        if (!await CheckPlanAsync(sink, manifests, cancellationToken))
+        bool planned = await CheckPlanAsync(sink, manifests, cancellationToken);
+        await CheckPartsAsync(sink, manifests, cancellationToken);
+        if (!planned)
         {
             await error.WriteLineAsync(
                 $"Note: the run has no {RunLayout.PlanFile}, so shards after shard {manifests[^1].ShardIndex} cannot be checked; " +
@@ -114,7 +118,8 @@ internal static class ManifestCommand
         }
 
         await output.WriteAsync(Totals(manifests));
-        await ImportManifestFile.WriteAsync(sink, manifests, urlPrefix ?? ImportManifestFile.DefaultUrlPrefix(location), output, cancellationToken);
+        await ImportManifestFile.WriteAsync(
+            sink, manifests, urlPrefix ?? ImportManifestFile.DefaultUrlPrefix(location), output, error, ImportManifestFile.MaxInputsPerFile, cancellationToken);
         return ExitCodes.Ok;
     }
 
@@ -226,6 +231,26 @@ internal static class ManifestCommand
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Checks every part the manifests list is there with its recorded length (<see cref="DamagedPart"/>), several shards at a
+    /// time since a large run has millions of parts, and refuses naming the first damaged one in shard order.
+    /// </summary>
+    private static async Task CheckPartsAsync(IRunSink sink, ShardManifest[] manifests, CancellationToken cancellationToken)
+    {
+        var damaged = new DamagedPart?[manifests.Length];
+        await Parallel.ForAsync(
+            0, manifests.Length, cancellationToken, async (shard, token) => damaged[shard] = await DamagedPart.FindAsync(sink, manifests[shard], token));
+        for (int shard = 0; shard < damaged.Length; shard++)
+        {
+            if (damaged[shard] is { } part)
+            {
+                throw new CommandFailedException(
+                    part.IsMissing ? ExitCodes.Refused : ExitCodes.Mismatch,
+                    $"Refusing to merge: shard {shard}'s manifest lists {part.Describe()}. Regenerate the shard with run --force, then merge again. Nothing was written.");
+            }
+        }
     }
 
     /// <summary>The run's totals, summed over its shards, with kinds in dependency order.</summary>

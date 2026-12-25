@@ -36,6 +36,12 @@ internal sealed class InterceptingSink(IRunSink inner) : IRunSink
 
     public Task<bool> ExistsAsync(string relativePath, CancellationToken cancellationToken) => inner.ExistsAsync(relativePath, cancellationToken);
 
+    public Task<long?> GetLengthAsync(string relativePath, CancellationToken cancellationToken) => inner.GetLengthAsync(relativePath, cancellationToken);
+
+    public Task DeleteUncommittedAsync(string relativePrefix, CancellationToken cancellationToken) => inner.DeleteUncommittedAsync(relativePrefix, cancellationToken);
+
+    public Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken) => inner.OpenReadAsync(relativePath, cancellationToken);
+
     public Task<IReadOnlyList<string>> ListAsync(string relativePrefix, CancellationToken cancellationToken) => inner.ListAsync(relativePrefix, cancellationToken);
 
     public Task DeleteAsync(string relativePath, CancellationToken cancellationToken) => inner.DeleteAsync(relativePath, cancellationToken);

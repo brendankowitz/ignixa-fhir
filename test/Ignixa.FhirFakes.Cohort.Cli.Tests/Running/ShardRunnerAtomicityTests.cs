@@ -166,6 +166,41 @@ public sealed class ShardRunnerAtomicityTests : IDisposable
     }
 
     [Fact]
+    public async Task GivenTempFilesOfAKilledRun_WhenTheShardIsRegenerated_ThenOnlyThatShardsAreRemoved()
+    {
+        // Arrange
+        string root = _temp.Sub("killed");
+        const string Random = "0123456789abcdef0123456789abcdef";
+        string[] stale =
+        [
+            $"Patient/patient/s000000-p0042.ndjson.{Random}.tmp",
+            $"Patient/patient/s000000-p0000.ndjson.gz.{Random}.tmp",
+            $"{RunLayout.LedgerPath(0)}.{Random}.tmp",
+            $"{RunLayout.ManifestPath(0)}.{Random}.tmp",
+        ];
+        string[] kept =
+        [
+            $"Patient/patient/s000001-p0000.ndjson.{Random}.tmp",
+            $"{RunLayout.LedgerPath(1)}.{Random}.tmp",
+            $"{RunLayout.ManifestPath(1)}.{Random}.tmp",
+            $"{RunLayout.PlanFile}.{Random}.tmp",
+            "Patient/patient/s000000-notes.tmp",
+        ];
+        foreach (string path in stale.Concat(kept))
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(FullPath(root, path))!);
+            await File.WriteAllTextAsync(FullPath(root, path), "{}\n");
+        }
+
+        // Act
+        int exit = await RunAsync(root, Options(0, 3));
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok);
+        Files(root).Where(path => path.EndsWith(".tmp", StringComparison.Ordinal)).ShouldBe(kept, ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task GivenPartWriteAndItsDiscardBothFail_WhenRun_ThenTheWriteFailurePropagatesAndTheDiscardFailureIsReported()
     {
         // Arrange

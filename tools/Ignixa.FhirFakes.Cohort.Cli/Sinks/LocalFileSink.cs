@@ -3,13 +3,15 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text.RegularExpressions;
+
 namespace Ignixa.FhirFakes.Cohort.Cli.Sinks;
 
 /// <summary>
 /// Run sink over a local directory (created on first write). Parts are written beside their target as
 /// <c>*.tmp</c> files and renamed on commit; <c>*.tmp</c> files are never listed and cannot be targets.
 /// </summary>
-internal sealed class LocalFileSink : IRunSink
+internal sealed partial class LocalFileSink : IRunSink
 {
     internal const string TempSuffix = ".tmp";
 
@@ -38,25 +40,36 @@ internal sealed class LocalFileSink : IRunSink
         return Task.FromResult(File.Exists(path));
     }
 
+    public Task<long?> GetLengthAsync(string relativePath, CancellationToken cancellationToken)
+    {
+        var file = new FileInfo(ToFullPath(relativePath));
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return Task.FromResult<long?>(file.Exists ? file.Length : null);
+    }
+
     public Task<IReadOnlyList<string>> ListAsync(string relativePrefix, CancellationToken cancellationToken)
     {
         ValidatePrefix(relativePrefix);
         cancellationToken.ThrowIfCancellationRequested();
 
-        var lastSlash = relativePrefix.LastIndexOf('/');
-        var directory = lastSlash < 0 ? _root : ToFileSystemPath(relativePrefix[..lastSlash]);
-        if (!Directory.Exists(directory))
-        {
-            return Task.FromResult<IReadOnlyList<string>>([]);
-        }
-
-        IReadOnlyList<string> paths = Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories)
-            .Where(file => !file.EndsWith(TempSuffix, StringComparison.Ordinal))
-            .Select(file => Path.GetRelativePath(_root, file).Replace(Path.DirectorySeparatorChar, '/'))
-            .Where(path => path.StartsWith(relativePrefix, StringComparison.Ordinal))
+        IReadOnlyList<string> paths = EnumerateAll(relativePrefix)
+            .Where(path => !path.EndsWith(TempSuffix, StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)
             .ToArray();
         return Task.FromResult(paths);
+    }
+
+    public Task DeleteUncommittedAsync(string relativePrefix, CancellationToken cancellationToken)
+    {
+        ValidatePrefix(relativePrefix);
+        foreach (string path in EnumerateAll(relativePrefix).Where(path => TempNamePattern().IsMatch(path)).ToArray())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            File.Delete(ToFileSystemPath(path));
+        }
+
+        return Task.CompletedTask;
     }
 
     public Task DeleteAsync(string relativePath, CancellationToken cancellationToken)
@@ -144,6 +157,18 @@ internal sealed class LocalFileSink : IRunSink
         }
     }
 
+    public Task<Stream> OpenReadAsync(string relativePath, CancellationToken cancellationToken)
+    {
+        var path = ToFullPath(relativePath);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return Task.FromResult<Stream>(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 4096, FileOptions.Asynchronous | FileOptions.SequentialScan));
+    }
+
+    // The temp names this sink and LocalPartWriter give: <target>.<32 hex digits>.tmp.
+    [GeneratedRegex(@"\.[0-9a-f]{32}\.tmp\z")]
+    private static partial Regex TempNamePattern();
+
     private static bool MoveIfAbsent(string temp, string target)
     {
         try
@@ -208,6 +233,25 @@ internal sealed class LocalFileSink : IRunSink
                     $"Run path '{relativePath}' must be relative with no empty, '.' or '..' segments.", paramName);
             }
         }
+    }
+
+    /// <summary>Every file, temp files included, whose run-relative path starts with <paramref name="relativePrefix"/>.</summary>
+    private IEnumerable<string> EnumerateAll(string relativePrefix)
+    {
+        var lastSlash = relativePrefix.LastIndexOf('/');
+        var directory = lastSlash < 0 ? _root : ToFileSystemPath(relativePrefix[..lastSlash]);
+        if (!Directory.Exists(directory))
+        {
+            return [];
+        }
+
+        // Only entries whose name starts with the prefix's last segment are walked: a run root can hold millions of parts.
+        var namePattern = relativePrefix[(lastSlash + 1)..] + "*";
+        return Directory.EnumerateFiles(directory, namePattern)
+            .Concat(Directory.EnumerateDirectories(directory, namePattern)
+                .SelectMany(child => Directory.EnumerateFiles(child, "*", SearchOption.AllDirectories)))
+            .Select(file => Path.GetRelativePath(_root, file).Replace(Path.DirectorySeparatorChar, '/'))
+            .Where(path => path.StartsWith(relativePrefix, StringComparison.Ordinal));
     }
 
     private string ToFullPath(string relativePath)

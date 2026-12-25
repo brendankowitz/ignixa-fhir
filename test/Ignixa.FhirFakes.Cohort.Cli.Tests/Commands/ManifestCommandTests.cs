@@ -287,18 +287,98 @@ public sealed class ManifestCommandTests : IDisposable
     }
 
     [Fact]
-    public async Task GivenAUrlPrefixThatIsNotAnAbsoluteUri_WhenMerged_ThenExitOne()
+    public async Task GivenAUrlPrefixThatIsNeitherAnAbsoluteUriNorACleanRelativePath_WhenMerged_ThenExitOne()
     {
         // Arrange
         string run = _temp.Sub("run");
         await RunAsync(["--patients", "1", "--out", run, .. ModelFlags]);
 
         // Act
-        int exit = await MergeAsync("--run", run, "--url-prefix", "relative/run");
+        int exit = await MergeAsync("--run", run, "--url-prefix", "../run");
 
         // Assert
         exit.ShouldBe(ExitCodes.Error);
         _error.ToString().ShouldContain("absolute URI");
+    }
+
+    [Fact]
+    public async Task GivenARelativeUrlPrefix_WhenMerged_ThenTheInputsAreUnderIt()
+    {
+        // Arrange
+        string run = _temp.Sub("run");
+        await RunAsync(["--patients", "2", "--shard", "0/1", "--out", run, .. ModelFlags]);
+
+        // Act
+        int exit = await MergeAsync("--run", run, "--url-prefix", "import/run1");
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, _error.ToString());
+        ImportInputs(run).Select(input => input.Url).ShouldBe(ReadManifest(run, 0).Parts.Select(part => $"import/run1/{part.Path}"));
+    }
+
+    [Fact]
+    public async Task GivenNumberedImportManifestsOfAnEarlierMerge_WhenMerged_ThenOnlyTheSingleOneIsLeft()
+    {
+        // Arrange
+        string run = _temp.Sub("renumbered");
+        await RunAsync(["--patients", "2", "--shard", "0/1", "--out", run, .. ModelFlags]);
+        await File.WriteAllTextAsync(FullPath(run, "import-manifest-0001.json"), "{}");
+        await File.WriteAllTextAsync(FullPath(run, "import-manifest-0003.json"), "{}");
+
+        // Act
+        int exit = await MergeAsync("--run", run);
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Ok, _error.ToString());
+        Files(run).Where(path => path.StartsWith("import-manifest", StringComparison.Ordinal)).ShouldBe([RunLayout.ImportManifestFile]);
+    }
+
+    [Theory]
+    [InlineData(true, ExitCodes.Refused)]
+    [InlineData(false, ExitCodes.Mismatch)]
+    public async Task GivenAShardWithADamagedPart_WhenMerged_ThenRefusedNamingItAndNothingWritten(bool missing, int expected)
+    {
+        // Arrange
+        string run = _temp.Sub("damaged-part");
+        await RunAsync(["--patients", "4", "--shard", "0/2", "--out", run, .. ModelFlags]);
+        await RunAsync(["--patients", "4", "--shard", "1/2", "--out", run, .. ModelFlags]);
+        string part = ReadManifest(run, 1).Parts[^1].Path;
+        if (missing)
+        {
+            File.Delete(FullPath(run, part));
+        }
+        else
+        {
+            await File.AppendAllTextAsync(FullPath(run, part), "{}\n");
+        }
+
+        SortedDictionary<string, string> before = Checksums(run);
+
+        // Act
+        int exit = await MergeAsync("--run", run);
+
+        // Assert
+        exit.ShouldBe(expected);
+        _error.ToString().ShouldContain(part);
+        _error.ToString().ShouldContain("shard 1");
+        _output.ToString().ShouldBeEmpty();
+        Checksums(run).ShouldBe(before);
+    }
+
+    [Fact]
+    public async Task GivenACompressedShardMissingAPart_WhenMerged_ThenRefused()
+    {
+        // Arrange
+        string run = _temp.Sub("compressed-missing");
+        await RunAsync(["--patients", "2", "--compress", "--out", run, .. ModelFlags]);
+        File.Delete(FullPath(run, ReadManifest(run, 0).Parts[0].Path));
+
+        // Act
+        int exit = await MergeAsync("--run", run);
+
+        // Assert
+        exit.ShouldBe(ExitCodes.Refused);
+        _error.ToString().ShouldContain(ReadManifest(run, 0).Parts[0].Path);
     }
 
     [Fact]

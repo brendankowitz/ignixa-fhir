@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ignixa.FhirFakes.Cohort.Engine;
 
 namespace Ignixa.FhirFakes.Cohort.Operations;
@@ -14,13 +15,19 @@ namespace Ignixa.FhirFakes.Cohort.Operations;
 /// Shard numbers are zero-padded to six digits and part numbers to four, so paths sort in shard then part order
 /// up to those widths.
 /// </summary>
-public static class RunLayout
+public static partial class RunLayout
 {
     /// <summary>The run plan, at the run root.</summary>
     public const string PlanFile = "plan.json";
 
-    /// <summary>The <c>$import</c> Parameters resource listing every part, at the run root.</summary>
-    public const string ImportManifestFile = "import-manifest.json";
+    /// <summary>
+    /// The <c>$import</c> Parameters resource listing every part, at the run root. A run with too many parts for one request has
+    /// numbered ones instead (<see cref="NumberedImportManifestPath"/>).
+    /// </summary>
+    public const string ImportManifestFile = ImportManifestPrefix + ".json";
+
+    /// <summary>The path prefix every import manifest shares, for listing them; <see cref="IsImportManifest"/> tells them from other files.</summary>
+    internal const string ImportManifestPrefix = "import-manifest";
 
     /// <summary>
     /// The run's model as every shard of it was generated, at the run root: the merged base model (every model layer, the
@@ -72,6 +79,20 @@ public static class RunLayout
     }
 
     /// <summary>
+    /// Returns the path of import manifest <paramref name="number"/> (from 1) of a run whose inputs are split over several, e.g.
+    /// <c>import-manifest-0001.json</c>.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="number"/> is less than 1.</exception>
+    public static string NumberedImportManifestPath(int number)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(number, 1);
+        return string.Create(CultureInfo.InvariantCulture, $"{ImportManifestPrefix}-{number:D4}.json");
+    }
+
+    /// <summary>Whether <paramref name="path"/> is <see cref="ImportManifestFile"/> or a <see cref="NumberedImportManifestPath"/>.</summary>
+    internal static bool IsImportManifest(string path) => ImportManifestPattern().IsMatch(path);
+
+    /// <summary>
     /// Returns the path of shard <paramref name="shard"/>'s manifest, e.g. <c>_manifests/shard-000012.json</c>. A shard
     /// is complete if and only if its manifest exists.
     /// </summary>
@@ -96,4 +117,7 @@ public static class RunLayout
         ArgumentOutOfRangeException.ThrowIfNegative(shard);
         return string.Create(CultureInfo.InvariantCulture, $"{LedgerDirectory}/shard-{shard:D6}{LedgerExtension}");
     }
+
+    [GeneratedRegex(@"\A" + ImportManifestPrefix + @"(-[0-9]{4,})?\.json\z")]
+    private static partial Regex ImportManifestPattern();
 }
