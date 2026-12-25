@@ -53,10 +53,6 @@ internal sealed class LabObservationEmitter
 
     private static ReadOnlySpan<byte> Quote => "\""u8;
 
-    private static ReadOnlySpan<byte> ValueQuantityKey => ",\"valueQuantity\":"u8;
-
-    private static ReadOnlySpan<byte> ValueStringOpen => ",\"valueString\":\""u8;
-
     private static ReadOnlySpan<byte> InterpretationOpen =>
         ",\"interpretation\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation\",\"code\":\""u8;
 
@@ -73,14 +69,6 @@ internal sealed class LabObservationEmitter
     /// value is empty (absence is null), or the code form needs a local system the emitter lacks.</exception>
     public void Write(in LabObservationValues values, IBufferWriter<byte> output)
     {
-        int forms = (values.Value.HasValue ? 1 : 0) + (values.ValueString is null ? 0 : 1) + (values.DataAbsentReason.HasValue ? 1 : 0);
-        if (forms != 1)
-        {
-            throw new ArgumentException(
-                $"Lab observation '{values.Id}' must have exactly one of {nameof(values.Value)}, {nameof(values.ValueString)} and {nameof(values.DataAbsentReason)}.",
-                nameof(values));
-        }
-
         Span<byte> span = output.GetSpan(MaxLength(in values));
 
         int position = 0;
@@ -104,22 +92,7 @@ internal sealed class LabObservationEmitter
         position += IsoInstantWriter.Write(values.EffectiveEpoch, values.EffectivePrecision, span[position..]);
         Append(Quote, span, ref position);
         ObservationTemplate.AppendIssued(values.IssuedEpoch, span, ref position);
-
-        if (values.Value is { } value)
-        {
-            Append(ValueQuantityKey, span, ref position);
-            QuantityTemplate.AppendQuantity(value, values.Unit, values.UnitCode, span, ref position);
-        }
-        else if (values.ValueString is { } text)
-        {
-            Append(ValueStringOpen, span, ref position);
-            AppendString(text, span, ref position);
-            Append(Quote, span, ref position);
-        }
-        else
-        {
-            ObservationTemplate.AppendDataAbsentReason(values.DataAbsentReason!.Value, span, ref position);
-        }
+        ObservationTemplate.AppendValue(values.Value, values.ValueString, values.DataAbsentReason, values.Unit, values.UnitCode, span, ref position);
 
         if (values.Interpretation is not null)
         {
@@ -154,27 +127,12 @@ internal sealed class LabObservationEmitter
             + SlotLength(values.PatientId)
             + SlotLength(values.SpecimenId)
             + (values.IssuedEpoch.HasValue ? ObservationTemplate.IssuedLength : 0)
+            + ObservationTemplate.ValueMaxLength(values.Id, values.Value.HasValue, values.ValueString, values.DataAbsentReason, quantityLength)
             + QuantityTemplate.RangeMaxLength(values.ReferenceLow.HasValue, values.ReferenceHigh.HasValue, quantityLength);
 
         if (values.EncounterId is not null)
         {
             length += EncounterOpen.Length + SlotLength(values.EncounterId);
-        }
-
-        if (values.Value.HasValue)
-        {
-            length += ValueQuantityKey.Length + quantityLength;
-        }
-        else if (values.ValueString is { } text)
-        {
-            length += ValueStringOpen.Length + SlotLength(text, $"{nameof(values)}.{nameof(values.ValueString)}") + Quote.Length;
-        }
-        else
-        {
-            length += ObservationTemplate.DataAbsentReasonLength(
-                values.DataAbsentReason!.Value,
-                $"{nameof(values)}.{nameof(values.DataAbsentReason)}.{nameof(CodedValue.Code)}",
-                $"{nameof(values)}.{nameof(values.DataAbsentReason)}.{nameof(CodedValue.Display)}");
         }
 
         if (values.Interpretation is not null)

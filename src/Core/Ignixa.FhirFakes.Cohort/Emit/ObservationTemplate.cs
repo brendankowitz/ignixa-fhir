@@ -13,7 +13,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// The template segments every Observation emitter shares, from <c>resourceType</c> through
 /// <c>subject.reference</c>: <c>{"resourceType":"Observation","id":"</c> [id] identity prefix
 /// [identifier value] status/category/code prefix [code] <see cref="AfterCode"/> [display]
-/// <see cref="AfterDisplay"/> [patient id]; and the <c>issued</c> and <c>dataAbsentReason</c> elements several write.
+/// <see cref="AfterDisplay"/> [patient id]; and the <c>issued</c> and value elements several write.
 /// </summary>
 internal static class ObservationTemplate
 {
@@ -42,6 +42,10 @@ internal static class ObservationTemplate
 
     private static ReadOnlySpan<byte> IssuedOpen => ",\"issued\":\""u8;
 
+    private static ReadOnlySpan<byte> ValueQuantityKey => ",\"valueQuantity\":"u8;
+
+    private static ReadOnlySpan<byte> ValueStringOpen => ",\"valueString\":\""u8;
+
     private static ReadOnlySpan<byte> DataAbsentReasonOpen =>
         ",\"dataAbsentReason\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/data-absent-reason\",\"code\":\""u8;
 
@@ -67,26 +71,56 @@ internal static class ObservationTemplate
     }
 
     /// <summary>
-    /// The most bytes <see cref="AppendDataAbsentReason"/> writes for <paramref name="reason"/>; an empty code or display is
-    /// reported under <paramref name="codeName"/> or <paramref name="displayName"/>, constants at the call site, so sizing
-    /// allocates nothing.
+    /// The most bytes <see cref="AppendValue"/> writes for observation <paramref name="id"/>'s one value form;
+    /// <paramref name="quantityLength"/> is the most a quantity in its unit takes.
     /// </summary>
-    /// <exception cref="ArgumentException">The code or display is empty.</exception>
-    public static int DataAbsentReasonLength(CodedValue reason, string codeName, string displayName) =>
-        DataAbsentReasonOpen.Length + TemplateWriter.SlotLength(reason.Code, codeName) + AfterCode.Length
-        + TemplateWriter.SlotLength(reason.Display, displayName) + DataAbsentReasonClose.Length;
+    /// <exception cref="ArgumentException">Not exactly one form is set, or its text, code or display is empty; reported under
+    /// the values' property names.</exception>
+    public static int ValueMaxLength(string id, bool hasValue, string? text, CodedValue? absentReason, int quantityLength)
+    {
+        if ((hasValue ? 1 : 0) + (text is null ? 0 : 1) + (absentReason.HasValue ? 1 : 0) != 1)
+        {
+            throw new ArgumentException($"Observation '{id}' must have exactly one of Value, ValueString and DataAbsentReason.", nameof(id));
+        }
+
+        if (hasValue)
+        {
+            return ValueQuantityKey.Length + quantityLength;
+        }
+
+        return text is not null
+            ? ValueStringOpen.Length + TemplateWriter.SlotLength(text, "values.ValueString") + Quote.Length
+            : DataAbsentReasonOpen.Length + TemplateWriter.SlotLength(absentReason!.Value.Code, "values.DataAbsentReason.Code") + AfterCode.Length
+                + TemplateWriter.SlotLength(absentReason.Value.Display, "values.DataAbsentReason.Display") + DataAbsentReasonClose.Length;
+    }
 
     /// <summary>
-    /// Appends <c>,"dataAbsentReason":{"coding":[{…}]}</c>: <paramref name="reason"/> as one coding of the HL7
-    /// <c>data-absent-reason</c> code system, written where a result has no value.
+    /// Appends an observation's one value form: <c>valueQuantity</c> in <paramref name="unit"/>, <c>valueString</c>, or, for a
+    /// result without a value, <c>dataAbsentReason</c> as one coding of the HL7 <c>data-absent-reason</c> code system.
     /// </summary>
-    public static void AppendDataAbsentReason(CodedValue reason, Span<byte> destination, ref int position)
+    public static void AppendValue(
+        in DecimalLiteral? value, string? text, in CodedValue? absentReason, string? unit, string? unitCode, Span<byte> destination, ref int position)
     {
-        TemplateWriter.Append(DataAbsentReasonOpen, destination, ref position);
-        TemplateWriter.AppendString(reason.Code, destination, ref position);
-        TemplateWriter.Append(AfterCode, destination, ref position);
-        TemplateWriter.AppendString(reason.Display, destination, ref position);
-        TemplateWriter.Append(DataAbsentReasonClose, destination, ref position);
+        if (value is { } quantity)
+        {
+            TemplateWriter.Append(ValueQuantityKey, destination, ref position);
+            QuantityTemplate.AppendQuantity(quantity, unit, unitCode, destination, ref position);
+        }
+        else if (text is not null)
+        {
+            TemplateWriter.Append(ValueStringOpen, destination, ref position);
+            TemplateWriter.AppendString(text, destination, ref position);
+            TemplateWriter.Append(Quote, destination, ref position);
+        }
+        else
+        {
+            CodedValue reason = absentReason!.Value;
+            TemplateWriter.Append(DataAbsentReasonOpen, destination, ref position);
+            TemplateWriter.AppendString(reason.Code, destination, ref position);
+            TemplateWriter.Append(AfterCode, destination, ref position);
+            TemplateWriter.AppendString(reason.Display, destination, ref position);
+            TemplateWriter.Append(DataAbsentReasonClose, destination, ref position);
+        }
     }
 
     /// <summary>

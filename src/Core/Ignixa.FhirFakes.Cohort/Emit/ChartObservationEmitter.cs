@@ -52,10 +52,6 @@ internal sealed class ChartObservationEmitter
 
     private static ReadOnlySpan<byte> Quote => "\""u8;
 
-    private static ReadOnlySpan<byte> ValueQuantityKey => ",\"valueQuantity\":"u8;
-
-    private static ReadOnlySpan<byte> ValueStringOpen => ",\"valueString\":\""u8;
-
     private static ReadOnlySpan<byte> Tail => "}"u8;
 
     /// <exception cref="ArgumentException">Not exactly one of <see cref="ChartObservationValues.Value"/>,
@@ -83,23 +79,7 @@ internal sealed class ChartObservationEmitter
         position += IsoInstantWriter.Write(values.EffectiveEpoch, TimePrecision.Second, span[position..]);
         Append(Quote, span, ref position);
         ObservationTemplate.AppendIssued(values.IssuedEpoch, span, ref position);
-
-        if (values.Value is { } value)
-        {
-            Append(ValueQuantityKey, span, ref position);
-            QuantityTemplate.AppendQuantity(value, values.Unit, values.UnitCode, span, ref position);
-        }
-        else if (values.ValueString is { } text)
-        {
-            Append(ValueStringOpen, span, ref position);
-            AppendString(text, span, ref position);
-            Append(Quote, span, ref position);
-        }
-        else
-        {
-            ObservationTemplate.AppendDataAbsentReason(values.DataAbsentReason!.Value, span, ref position);
-        }
-
+        ObservationTemplate.AppendValue(values.Value, values.ValueString, values.DataAbsentReason, values.Unit, values.UnitCode, span, ref position);
         QuantityTemplate.AppendRange(values.ReferenceLow, values.ReferenceHigh, values.Unit, values.UnitCode, span, ref position);
         Append(Tail, span, ref position);
 
@@ -109,16 +89,8 @@ internal sealed class ChartObservationEmitter
     // Validates the row and mirrors Write branch for branch, so the requested span always covers every byte written.
     private int MaxLength(in ChartObservationValues values)
     {
-        int forms = (values.Value.HasValue ? 1 : 0) + (values.ValueString is null ? 0 : 1) + (values.DataAbsentReason.HasValue ? 1 : 0);
-        if (forms != 1)
-        {
-            throw new ArgumentException(
-                $"Chart observation '{values.Id}' must have exactly one of {nameof(values.Value)}, {nameof(values.ValueString)} and {nameof(values.DataAbsentReason)}.",
-                nameof(values));
-        }
-
         int quantityLength = QuantityTemplate.MaxLength(values.Unit, values.UnitCode);
-        int length = _fixedLength
+        return _fixedLength
             + SlotLength(values.Id)
             + SlotLength(values.IdentifierValue)
             + ObservationTemplate.SystemSlotLength(values.System)
@@ -127,18 +99,7 @@ internal sealed class ChartObservationEmitter
             + SlotLength(values.PatientId)
             + SlotLength(values.EncounterId)
             + (values.IssuedEpoch.HasValue ? ObservationTemplate.IssuedLength : 0)
+            + ObservationTemplate.ValueMaxLength(values.Id, values.Value.HasValue, values.ValueString, values.DataAbsentReason, quantityLength)
             + QuantityTemplate.RangeMaxLength(values.ReferenceLow.HasValue, values.ReferenceHigh.HasValue, quantityLength);
-
-        if (values.Value.HasValue)
-        {
-            return length + ValueQuantityKey.Length + quantityLength;
-        }
-
-        return values.ValueString is { } text
-            ? length + ValueStringOpen.Length + SlotLength(text, $"{nameof(values)}.{nameof(values.ValueString)}") + Quote.Length
-            : length + ObservationTemplate.DataAbsentReasonLength(
-                values.DataAbsentReason!.Value,
-                $"{nameof(values)}.{nameof(values.DataAbsentReason)}.{nameof(CodedValue.Code)}",
-                $"{nameof(values)}.{nameof(values.DataAbsentReason)}.{nameof(CodedValue.Display)}");
     }
 }

@@ -3,16 +3,19 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using Ignixa.FhirFakes.Cohort.Primitives;
+
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
 /// <summary>
-/// The per-row values of one microbiology specimen. <see cref="TypeCode"/> is a code of the HL7 v2 specimen type table
-/// (<c>v2-0487</c>); <see cref="CollectedEpoch"/> is Unix seconds, written as a US-Eastern local dateTime.
+/// The per-row values of one specimen. <see cref="TypeCode"/> is a code in the emitter's specimen type system;
+/// <see cref="CollectedEpoch"/> is Unix seconds, written as a US-Eastern local dateTime at <see cref="CollectedPrecision"/>.
 /// </summary>
-internal readonly record struct MicrobiologySpecimenValues(
+internal readonly record struct SpecimenValues(
     string Id,
     string IdentifierValue,
     string TypeCode,
     string TypeDisplay,
     string PatientId,
-    long CollectedEpoch);
+    long CollectedEpoch,
+    TimePrecision CollectedPrecision = TimePrecision.Second);

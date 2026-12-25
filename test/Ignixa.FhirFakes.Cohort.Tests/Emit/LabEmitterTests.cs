@@ -26,7 +26,7 @@ public class LabEmitterTests
         "http://example.org/fhir/identifier/lab-observation",
         "http://example.org/fhir/CodeSystem/lab-item");
 
-    private static readonly LabSpecimenValues[] SpecimenRows =
+    private static readonly SpecimenValues[] SpecimenRows =
     [
         new("0193a000-0000-8000-8000-000000000101", "spec-1", "spec-blood", "Blood", PatientId, 1_700_000_000),
         new("0193a000-0000-8000-8000-000000000102", "spec-2", "spec-urine", "Urine \"clean catch\" \\ µ", PatientId, 1_720_000_000),
@@ -335,7 +335,7 @@ public class LabEmitterTests
         var output = new ArrayBufferWriter<byte>();
 
         // Act
-        new LabSpecimenEmitter(Shape).Write(in SpecimenRows[0], output);
+        BuildSpecimenEmitter(Shape).Write(in SpecimenRows[0], output);
 
         // Assert
         Encoding.UTF8.GetString(output.WrittenSpan).ShouldBe(
@@ -460,7 +460,7 @@ public class LabEmitterTests
     public void GivenEmptySpecimenString_WhenEmitted_ThenThrowsAndWritesNothing(string field)
     {
         // Arrange
-        LabSpecimenValues row = SpecimenRows[0];
+        SpecimenValues row = SpecimenRows[0];
         row = field switch
         {
             "Id" => row with { Id = string.Empty },
@@ -470,7 +470,7 @@ public class LabEmitterTests
             "PatientId" => row with { PatientId = string.Empty },
             _ => throw new ArgumentOutOfRangeException(nameof(field)),
         };
-        var emitter = new LabSpecimenEmitter(Shape);
+        var emitter = BuildSpecimenEmitter(Shape);
         var output = new ArrayBufferWriter<byte>();
 
         // Act
@@ -489,18 +489,18 @@ public class LabEmitterTests
 
         // Act / Assert
         Should.Throw<ArgumentException>(() => new LabObservationEmitter(shape));
-        Should.Throw<ArgumentException>(() => new LabSpecimenEmitter(shape));
+        Should.Throw<ArgumentException>(() => BuildSpecimenEmitter(shape));
     }
 
     [Fact]
     public void GivenExactSizeBuffer_WhenSpecimensEmitted_ThenSameBytesAsGrowingBuffer()
     {
         // Arrange
-        var emitter = new LabSpecimenEmitter(Shape);
+        var emitter = BuildSpecimenEmitter(Shape);
         string worst = new('\u0001', 16);
-        LabSpecimenValues[] rows = [.. SpecimenRows, new(worst, worst, worst, worst, worst, 1_700_000_000)];
+        SpecimenValues[] rows = [.. SpecimenRows, new(worst, worst, worst, worst, worst, 1_700_000_000)];
 
-        foreach (LabSpecimenValues row in rows)
+        foreach (SpecimenValues row in rows)
         {
             var exact = new ExactSizeBufferWriter();
             var growing = new ArrayBufferWriter<byte>();
@@ -549,11 +549,13 @@ public class LabEmitterTests
         }
     }
 
+    private static SpecimenEmitter BuildSpecimenEmitter(LabShape shape) => new(shape.SpecimenProfile, shape.SpecimenIdentifierSystem, shape.SpecimenTypeSystem);
+
     private static byte[] EmitSpecimens()
     {
-        var emitter = new LabSpecimenEmitter(Shape);
+        var emitter = BuildSpecimenEmitter(Shape);
         var output = new ArrayBufferWriter<byte>();
-        foreach (LabSpecimenValues row in SpecimenRows)
+        foreach (SpecimenValues row in SpecimenRows)
         {
             emitter.Write(in row, output);
             output.Write("\n"u8);

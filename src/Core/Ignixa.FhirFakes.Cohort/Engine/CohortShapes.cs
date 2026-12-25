@@ -217,6 +217,7 @@ internal sealed record CohortShapes(
             Get(MicrobiologyOrganismObservationProfileKey),
             Get(MicrobiologySusceptibilityObservationProfileKey),
             Get(MicrobiologySpecimenIdentifierSystemKey),
+            SpecimenTypeSystem,
             Get(MicrobiologyObservationIdentifierSystemKey));
         var reference = new ReferenceShape(
             Get(OrganizationProfileKey),

@@ -74,7 +74,7 @@ internal sealed class LabsProvider : ICohortProvider
 
     private static readonly CodedValue NotPerformed = new("not-performed", "Not Performed");
 
-    private readonly LabSpecimenEmitter _specimenEmitter;
+    private readonly SpecimenEmitter _specimenEmitter;
     private readonly LabObservationEmitter _observationEmitter;
     private readonly StayVolume? _volume;
     private readonly FidelityTier _tier;
@@ -92,10 +92,11 @@ internal sealed class LabsProvider : ICohortProvider
 
     /// <param name="episodes">Overlay episodes whose lab trajectories modulate this provider's results; their items are in
     /// <c>items.lab</c> (<see cref="Operations.OverlaySelector"/> checks).</param>
-    public LabsProvider(LabSpecimenEmitter specimenEmitter, LabObservationEmitter observationEmitter, CohortModel model, IReadOnlyList<Episode> episodes)
+    public LabsProvider(CohortShapes shapes, CohortModel model, IReadOnlyList<Episode> episodes)
     {
-        _specimenEmitter = specimenEmitter;
-        _observationEmitter = observationEmitter;
+        LabShape shape = shapes.Lab;
+        _specimenEmitter = new SpecimenEmitter(shape.SpecimenProfile, shape.SpecimenIdentifierSystem, shape.SpecimenTypeSystem);
+        _observationEmitter = new LabObservationEmitter(shape, shapes.LocalCodeSystem);
         _tier = ValueProcess.ParseTier(model.Fidelity.Labs);
         _volume = StayVolume.Create(model, VolumeGroupDefinition.Lab);
         if (_volume is null)
@@ -187,7 +188,7 @@ internal sealed class LabsProvider : ICohortProvider
                 string specimenKey = string.Create(CultureInfo.InvariantCulture, $"stay:{stay.Ordinal}:lab:{draw}");
                 string specimenId = patient.Id(ResourceKind.LabSpecimen, specimenKey);
                 ResourceFaults specimenFaults = patient.Faults(ResourceKind.LabSpecimen, specimenKey, specimenId);
-                var specimen = new LabSpecimenValues(
+                var specimen = new SpecimenValues(
                     specimenId,
                     patient.Identifier(ResourceKind.LabSpecimen, [stay.Ordinal, draw]),
                     SpecimenTypeCode,

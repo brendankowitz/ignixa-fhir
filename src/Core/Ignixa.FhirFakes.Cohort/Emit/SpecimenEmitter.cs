@@ -10,27 +10,29 @@ using static Ignixa.FhirFakes.Cohort.Emit.TemplateWriter;
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
 /// <summary>
-/// Writes a lab specimen as one compact JSON object (no trailing newline) by copying precompiled
-/// UTF-8 template segments and filling typed slots between them. Key order is fixed:
+/// Writes a lab or microbiology specimen, told apart by profile, as one compact JSON object (no trailing newline) by
+/// copying precompiled UTF-8 template segments and filling typed slots between them. Key order is fixed:
 /// <c>resourceType, id, meta{profile}, identifier[{system,value}], type{coding[{system,code,display}]},
 /// subject{reference}, collection{collectedDateTime}</c>. Stateless after construction, so one
 /// instance is thread-safe.
 /// </summary>
-internal sealed class LabSpecimenEmitter
+internal sealed class SpecimenEmitter
 {
     private readonly byte[] _afterId;
     private readonly byte[] _afterIdentifierValue;
     private readonly int _fixedLength;
 
-    public LabSpecimenEmitter(LabShape shape)
+    /// <param name="profile">The specimen profile.</param>
+    /// <param name="identifierSystem">The specimen identifier system.</param>
+    /// <param name="typeSystem">The code system of <see cref="SpecimenValues.TypeCode"/>.</param>
+    /// <exception cref="ArgumentException">A canonical is empty.</exception>
+    public SpecimenEmitter(string profile, string identifierSystem, string typeSystem)
     {
-        ArgumentNullException.ThrowIfNull(shape);
-
-        _afterId = BuildIdentityPrefix(shape.SpecimenProfile, shape.SpecimenIdentifierSystem);
+        _afterId = BuildIdentityPrefix(profile, identifierSystem);
 
         var afterIdentifierValue = new ArrayBufferWriter<byte>();
         afterIdentifierValue.Write("\"}],\"type\":{\"coding\":[{\"system\":\""u8);
-        AppendEscaped(afterIdentifierValue, shape.SpecimenTypeSystem);
+        AppendEscaped(afterIdentifierValue, typeSystem);
         afterIdentifierValue.Write("\",\"code\":\""u8);
         _afterIdentifierValue = afterIdentifierValue.WrittenSpan.ToArray();
 
@@ -49,7 +51,7 @@ internal sealed class LabSpecimenEmitter
     private static ReadOnlySpan<byte> Tail => "\"}}"u8;
 
     /// <exception cref="ArgumentException">A string value is empty.</exception>
-    public void Write(in LabSpecimenValues values, IBufferWriter<byte> output)
+    public void Write(in SpecimenValues values, IBufferWriter<byte> output)
     {
         int maxLength = _fixedLength
             + SlotLength(values.Id)

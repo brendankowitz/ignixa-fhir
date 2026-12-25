@@ -92,7 +92,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
     private static readonly ScaledDecimal[] MicSteps =
         [new(25, 2), new(5, 1), new(1, 0), new(2, 0), new(4, 0), new(8, 0), new(16, 0), new(32, 0)];
 
-    private readonly MicrobiologySpecimenEmitter _specimenEmitter;
+    private readonly SpecimenEmitter _specimenEmitter;
     private readonly MicrobiologyObservationEmitter _testEmitter;
     private readonly MicrobiologyObservationEmitter _organismEmitter;
     private readonly MicrobiologyObservationEmitter _susceptibilityEmitter;
@@ -113,7 +113,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
     public MicrobiologyProvider(CohortShapes shapes, CohortModel model)
     {
         MicrobiologyShape shape = shapes.Microbiology;
-        _specimenEmitter = new MicrobiologySpecimenEmitter(shape.SpecimenProfile, shape.SpecimenIdentifierSystem);
+        _specimenEmitter = new SpecimenEmitter(shape.SpecimenProfile, shape.SpecimenIdentifierSystem, shape.SpecimenTypeSystem);
         _testEmitter = new MicrobiologyObservationEmitter(shape.TestProfile, shape.ObservationIdentifierSystem);
         _organismEmitter = new MicrobiologyObservationEmitter(shape.OrganismProfile, shape.ObservationIdentifierSystem);
         _susceptibilityEmitter = new MicrobiologyObservationEmitter(shape.SusceptibilityProfile, shape.ObservationIdentifierSystem);
@@ -243,7 +243,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
         long collected = StayVolume.Within(stay.AdmitEpoch, stay.DischargeEpoch, patient.Uniform(ProviderId, SpecimenTimeScope, slot));
 
         string specimenKey = string.Create(CultureInfo.InvariantCulture, $"stay:{stay.Ordinal}:micro:{n}");
-        var specimen = new MicrobiologySpecimenValues(
+        var specimen = new SpecimenValues(
             Id: patient.Id(ResourceKind.MicrobiologySpecimen, specimenKey),
             IdentifierValue: patient.Identifier(ResourceKind.MicrobiologySpecimen, [stay.Ordinal, n]),
             TypeCode: spec.SpecimenType,
