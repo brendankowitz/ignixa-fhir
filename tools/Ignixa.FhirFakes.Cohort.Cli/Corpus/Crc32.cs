@@ -7,7 +7,7 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Corpus;
 
 /// <summary>
 /// The CRC-32 of gzip trailers (ISO 3309, reflected polynomial 0xEDB88320), computed incrementally. Owned here because
-/// the repository takes no hashing package (and <c>System.IO.Compression</c> keeps its own internal).
+/// <c>System.IO.Compression</c> keeps its own internal, and it is too small to add a package to the tool for.
 /// </summary>
 internal sealed class Crc32
 {
