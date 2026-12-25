@@ -18,19 +18,8 @@ public class BannedApiGuardTests
 {
     private const string LibraryDirectory = "src/Core/Ignixa.FhirFakes.Cohort";
 
-    private static readonly BannedApi[] Banned =
-    [
-        .. new[]
-        {
-            "Math.Exp(", "Math.Log(", "Math.Log10(", "Math.Pow(", "Math.Sin(", "Math.Cos(", "MathF.", "FusedMultiplyAdd",
-            "new Random(", "Random.Shared", "Guid.NewGuid", "DateTime.UtcNow", "DateTime.Now", "DateTimeOffset.UtcNow",
-            "DateTimeOffset.Now", "GetHashCode(", "TimeZoneInfo",
-        }.Select(literal => BannedApi.Literal(literal)),
-        BannedApi.Matching("HashCode", @"\bHashCode\b"),
-        BannedApi.Matching("Random", @"\bRandom\b"),
-        BannedApi.Matching("using static System.Math", @"\busing\s+static\s+System\.Math"),
-        BannedApi.Matching("Stopwatch", "Stopwatch", $"{LibraryDirectory}/Operations/CalibrationRun.cs"),
-    ];
+    private static readonly IReadOnlyList<BannedApi> Banned =
+        PlatformDependentApis.Banned(stopwatchExemptFile: $"{LibraryDirectory}/Operations/CalibrationRun.cs");
 
     [Fact]
     public void GivenLibSources_WhenScanned_ThenNoNondeterministicApis()
