@@ -861,7 +861,8 @@ reproducible only if it was itself generated reproducibly.
 
 **No wall clock.** Every timestamp (`meta.lastUpdated`, ages, birth years, scenario start dates, care-plan periods) is
 computed from a `TimeProvider` that defaults to `FakeClock.Reference`, fixed at `2025-01-01T00:00:00Z`. Pass another
-clock to move generated data in time, or `TimeProvider.System` to opt back into wall-clock time.
+clock to move generated data in time, or `TimeProvider.System` to opt back into wall-clock time. A `DateTime` you pass
+without a kind, such as a scenario start date, is written as UTC.
 
 ```csharp
 using Ignixa.FhirFakes.Generation;
@@ -1000,9 +1001,9 @@ when the resource has an eligible target that does not overlap an element an ear
 `FaultKind` order, and a fault with no such target is not recorded. `meta` (of the resource or any contained resource)
 is never targeted. Faults keep a valid resource valid against the base specification: `FreeTextCode` and
 `CodeSystemFallback` skip elements with a required binding (such as `Condition.clinicalStatus`); `MissingUnit` skips the
-quantity types whose invariants need a unit (`Age`, `Count`, `Distance`, `MoneyQuantity`) and `FloatNoise` a `Count`; and
-faults on units, numbers and date precision skip the bounds of a `Range` and of a `Period` with both bounds, which the
-specification compares. Profile rules are not consulted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
+quantity types whose invariants need a unit (`Age`, `Count`, `Distance`, `MoneyQuantity`) and `FloatNoise` a `Count` and a
+probability of 100; and, because the specification compares their bounds, unit and number faults skip a `Range` and
+`ReducedDatePrecision` skips a `Period` with both bounds. Profile rules are not consulted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
 positive. Every applied fault is recorded in a `MutationManifest`.
 
 ```csharp

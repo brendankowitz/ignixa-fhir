@@ -89,7 +89,7 @@ where `learn` can fit it.
 
 - `FakeClock.Reference` (fixed at 2025-01-01T00:00:00Z) is the default `TimeProvider` behind every timestamp, including
   `meta.lastUpdated`, ages, birth years and scenario start dates; `FakeClock.At(instant)` anchors elsewhere and
-  `TimeProvider.System` restores wall-clock time.
+  `TimeProvider.System` restores wall-clock time. A caller's `DateTime` without a kind is written as UTC.
 - `FakeGenerationOptions(Seed = 0, Clock)` drives `ScenarioBuilder`, `ScenarioCatalog.Invoke`, `PopulationGenerator`,
   `PatientLifecycleGenerator` and workflow packs; the CLI exposes `--seed` and `--reference-time`. Population patient
   *i* depends on `(state, seed, clock, i)`, and its ids and seeds on `(state, seed, i)`. `Generate(state, size, seed)`
@@ -130,8 +130,9 @@ where `learn` can fit it.
 with the cohort's frozen hash domains), `FaultValues` (the shared placeholder, sentinel, whitespace and corrected-status
 values and the float-noise transform), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
 single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). It keeps
-a valid resource valid: coding faults skip required bindings, `MissingUnit` skips quantity types that need a unit, and
-number, unit and date faults skip `Range` and closed `Period` bounds. The
+a valid resource valid: coding faults skip required bindings; `MissingUnit` skips the quantity types that need a unit
+(`Age`, `Count`, `Distance`, `MoneyQuantity`); `FloatNoise` skips a `Count` and a probability of 100; unit and number faults
+skip `Range` bounds; and `ReducedDatePrecision` skips a `Period` with both bounds. The
 cohort keeps its byte-path applier, catalogue, rates and ledger. `EdgeCases` is unchanged and stays the robustness
 family: hostile values for parsers, against realistic mess at a rate.
 
@@ -165,6 +166,8 @@ Defaults change, which is breaking for callers that relied on them:
 |---|---|---|---|
 | Unseeded scenarios, populations, lifecycles, workflows, CLI `scenario`/`population`/`workflow` | New data and ids per run | Seed 0: identical data and ids | Pass a distinct seed per run; for a predefined scenario, `ScenarioCatalog.Invoke` with `FakeGenerationOptions` |
 | Bundling two different resources with one type and id | Duplicate `fullUrl` entries | `ArgumentException` | Generate each graph with its own seed |
+| Bundling one resource twice with identical content | Two entries with one `fullUrl` | One entry, at the first position | None; the bundle was invalid |
+| Date-times from a `DateTime` without a kind, and every timed value of a lifecycle or population | No time zone, which is not a valid FHIR `dateTime` | Written as UTC (`Z`) | None |
 | `ScenarioState.Execute` called directly on separate contexts | A random id per resource | Ids derive from the context's seed and call count, so the first resource of a type has one id in every same-seed context | Give each `ScenarioContext` its own seed |
 | Timestamps (`meta.lastUpdated`, ages, start dates) | Wall clock | `FakeClock.Reference` | Pass `TimeProvider.System` |
 | `WorkflowScenarioOptions.Clock` default | `TimeProvider.System` | `FakeClock.Reference` | Set `Clock = TimeProvider.System` |
