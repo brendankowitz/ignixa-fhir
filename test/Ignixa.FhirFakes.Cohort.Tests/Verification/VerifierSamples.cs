@@ -4,11 +4,13 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.Cohort.Providers;
 using Ignixa.FhirFakes.Cohort.Tests.Learning;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Verification;
@@ -128,6 +130,23 @@ internal static class VerifierSamples
         return learner.CompleteExact();
     }
 
+    /// <summary>
+    /// Accepts every order, dispense and administration of the <c>items.drug</c> or <c>items.compound</c> entry coded
+    /// <paramref name="code"/>: those coding it inline and the orders naming its facility catalog Medication.
+    /// </summary>
+    public static RecordPredicate PicksOf(EffectiveModel model, string code)
+    {
+        CompoundSpec? compound = model.Model.Items.Compound.Values.SingleOrDefault(compound => compound.Code == code);
+        string id = compound is null
+            ? ReferenceProvider.MedicationId(Seed, facility: 0, code)
+            : ReferenceProvider.CompoundMedicationId(Seed, facility: 0, compound.Ingredients);
+        byte[] medication = Encoding.UTF8.GetBytes($"\"Medication/{id}\"");
+        byte[] coded = Encoding.UTF8.GetBytes($"\"code\":\"{code}\"");
+        return (kind, json) =>
+            kind is ResourceKind.MedicationRequest or ResourceKind.HospitalMedicationDispense or ResourceKind.HospitalMedicationAdministration
+                or ResourceKind.EdMedicationDispense or ResourceKind.IcuMedicationAdministration
+            && (json.IndexOf(coded) >= 0 || json.IndexOf(medication) >= 0);
+    }
     private static JsonObject Learn(EffectiveModel generating, EffectiveModel expected) => LearnInProcess(generating, expected, Patients, Seed).Layer;
 
     private sealed class StrippingWriter(IResourceWriter target, RecordPredicate drops) : IResourceWriter

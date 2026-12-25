@@ -38,6 +38,10 @@ internal sealed class ExpectedPatients
     private static readonly FaultKind[] HarmlessFaults =
         [FaultKind.FloatNoise, FaultKind.ExactDuplicate, FaultKind.DuplicateIdentifier, FaultKind.CorrectedStatus, FaultKind.BoilerplateNarrative];
 
+    // The kinds that pick from the formulary; the others give an order's pick.
+    private static readonly ResourceKind[] FormularyKinds =
+        [ResourceKind.MedicationRequest, ResourceKind.EdMedicationDispense, ResourceKind.IcuMedicationAdministration];
+
     private readonly CohortModel _model;
     private readonly SimulatedPatient[] _patients;
 
@@ -136,9 +140,7 @@ internal sealed class ExpectedPatients
             "icuProcedure" => Picked([ResourceKind.IcuProcedure], Share(items.IcuProcedure, code, item => item.Weight)),
             "datetimeEvent" => Picked([ResourceKind.IcuProcedureDatetimeObservation], Share(items.DatetimeEvent, code, item => item.Weight)),
             "homeMedication" => Picked([ResourceKind.EdMedicationStatement], Share(items.HomeMedication, code, item => item.Weight)),
-            "drug" => Picked(
-                [ResourceKind.MedicationRequest, ResourceKind.EdMedicationDispense, ResourceKind.IcuMedicationAdministration],
-                Share(items.Drug, code, item => item.Weight) * DrugShare()),
+            "drug" => Picked(FormularyKinds, Share(items.Drug, code, item => item.Weight) * DrugShare()),
             "microTest" => Picked([ResourceKind.MicrobiologyTestObservation], Share(items.MicroTest, code, item => item.Weight)),
             "organism" => WithEvent(
                 ResourceKind.MicrobiologyOrganismObservation,
@@ -148,9 +150,8 @@ internal sealed class ExpectedPatients
         };
     }
 
-    /// <summary>Patients with an order, ED dispense or ICU administration of a compound.</summary>
-    public double WithCompound() => Picked(
-        [ResourceKind.MedicationRequest, ResourceKind.EdMedicationDispense, ResourceKind.IcuMedicationAdministration], 1 - DrugShare());
+    /// <summary>Patients with an order, ED dispense or ICU administration of compound <paramref name="name"/>.</summary>
+    public double WithCompound(string name) => Picked(FormularyKinds, Share(_model.Items.Compound, name, item => item.Weight) * (1 - DrugShare()));
 
     /// <summary>Patients with a culture by test <paramref name="code"/> that grew (<paramref name="grew"/>) or did not.</summary>
     public double WithCulture(string code, bool grew)

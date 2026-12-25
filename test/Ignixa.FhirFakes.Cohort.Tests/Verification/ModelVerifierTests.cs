@@ -284,6 +284,62 @@ public class ModelVerifierTests
         check.Note.ShouldNotBeNull().ShouldContain(path == "$.items.diagnosis" ? code : "but the sample has fewer than the 10");
     }
 
+    [Theory]
+    [InlineData("161", "$.items.drug", "161")]
+    [InlineData("74169", "$.items.compound", "piperacillin-tazobactam")]
+    public void GivenARunWithoutACommonFormularyEntry_WhenVerified_ThenItFailsNamingTheEntryThoughCompoundPicksHideTheWeights(string code, string path, string name)
+    {
+        // Arrange: every order, dispense and administration of the entry is gone; its other compound picks are not.
+        JsonObject learned = VerifierSamples.LearnWithout(VerifierSamples.Model, VerifierSamples.Patients, VerifierSamples.PicksOf(VerifierSamples.Model, code));
+        ((long)learned["support"]!["items"]!["formulary"]!["compoundPicks"]!).ShouldBeGreaterThan(0);
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(VerifierSamples.Model, learned);
+
+        // Assert
+        VerificationCheck check = report.Checks.Where(check => check.Path == path).ShouldHaveSingleItem();
+        check.Status.ShouldBe(CheckStatus.Fail, check.ToString());
+        check.Note.ShouldNotBeNull().ShouldStartWith($"the model draws {name} in more patients");
+    }
+
+    [Fact]
+    public void GivenARunWithoutADrugTheModelRarelyOrders_WhenVerified_ThenItsAbsenceIsNotFailed()
+    {
+        // Arrange: few patients of a small, thin run are expected to have norepinephrine.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Model, """{ "volumes": { "medication": { "density": 0.05 }, "icuMedication": { "density": 0.05 } } }""");
+        JsonObject learned = VerifierSamples.LearnWithout(model, 60, VerifierSamples.PicksOf(model, "7512"));
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(model, learned);
+
+        // Assert
+        report.Checks.Where(check => check.Path is "$.items.drug" or "$.items.compound").ShouldAllBe(check => check.Status == CheckStatus.Skip);
+    }
+
+    [Theory]
+    [InlineData("""{ }""")]
+    [InlineData("""{ "volumes": { "medication": null } }""")]
+    [InlineData("""{ "items": { "compound": { "piperacillin-tazobactam": { "code": null }, "dextrose-saline-potassium": { "code": null } } } }""")]
+    [InlineData("""{ "volumes": { "medication": null }, "items": { "compound": { "piperacillin-tazobactam": { "code": null }, "dextrose-saline-potassium": { "code": null } } } }""")]
+    [InlineData("""{ "volumes": { "medication": { "density": 0.05 }, "icuMedication": { "density": 0.05 }, "edMedication": { "density": 0.05 } } }""")]
+    [InlineData("""{ "volumes": { "medication": { "density": 0.2 }, "icuMedication": { "density": 0.2 } }, "messiness": { "scale": 10 } }""")]
+    [InlineData("""{ "volumes": { "maxResourcesPerPatient": 4000 } }""")]
+    public void GivenCorrectRuns_WhenVerified_ThenNoFormularyCheckFailsAtAnySize(string patch)
+    {
+        // Arrange: compounds are written by reference, by their own code and, without one, by their text.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Model, patch);
+
+        // Act
+        VerificationCheck[] checks =
+        [
+            .. ((int[])[15, 40, 100, 200]).AsParallel()
+                .SelectMany(patients => ModelVerifier.Verify(model, VerifierSamples.LearnInProcess(model, model, patients, (ulong)patients).Layer).Checks)
+                .Where(check => check.Path is "$.items.drug" or "$.items.compound"),
+        ];
+
+        // Assert
+        checks.Where(check => check.Status == CheckStatus.Fail).Select(check => check.ToString()).ShouldBeEmpty();
+    }
     [Fact]
     public void GivenARunHoldingACodeOnTooFewPatientsToLearnIt_WhenVerified_ThenTheCheckOfItsCatalogPasses()
     {

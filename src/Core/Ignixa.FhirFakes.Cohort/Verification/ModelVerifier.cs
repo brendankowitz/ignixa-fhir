@@ -528,20 +528,48 @@ internal sealed class ModelVerifier
         const string Section = "items";
         string path = Path(Section, catalog);
         JsonNode? learned = _learned[Section]?[catalog];
-        if (learned is null && catalog == "drug" && Count(_learned[Support]?[Section]?["formulary"]?["compoundPicks"]) > 0)
+        if (catalog == "drug" && Formulary(expected, isLearned: learned is not null))
         {
-            _checks.Add(VerificationCheck.Skipped(VerificationThresholds.WeightsName, path, "the formulary is not learned from a sample with compound picks"));
             return;
-        }
-
-        if (catalog == "drug" && IsExpected(_patients.WithCompound()))
-        {
-            _checks.Add(VerificationCheck.Failed(VerificationThresholds.WeightsName, Path(Section, "compound"), _thresholds.Weights, "the model picks compounds, but the sample has none"));
         }
 
         string name = DistinctPickCatalogs.Contains(catalog, StringComparer.Ordinal) ? VerificationThresholds.DistinctPickWeightsName : VerificationThresholds.WeightsName;
         Weights(name, Section, path, expected, LearnedEntryWeights(learned), code => catalog == "antibiotic" ? Interpreted(code) : _patients.WithCode(catalog, code));
     }
+
+    // Checks that the sample holds the model's compounds and, where its compound picks keep the drugs' weights from being
+    // learned, its drugs. Returns whether that leaves no weights to check.
+    private bool Formulary(IReadOnlyDictionary<string, double> drugs, bool isLearned)
+    {
+        const string Section = "items";
+        JsonNode? formulary = _learned[Support]?[Section]?[CatalogAnalyzer.FormularyProperty];
+        JsonNode? patients = formulary?[SectionSupport.PatientsProperty];
+        string[] compounds = Lacking(patients?["compound"], WeightsOf(_model.Items.Compound, compound => compound.Weight), _patients.WithCompound);
+        if (compounds.Length > 0)
+        {
+            _checks.Add(VerificationCheck.Failed(VerificationThresholds.WeightsName, Path(Section, "compound"), _thresholds.Weights, LackingNote(compounds)));
+        }
+
+        if (isLearned || Count(formulary?[CatalogAnalyzer.CompoundPicksProperty]) == 0)
+        {
+            return false;
+        }
+
+        string[] missing = Lacking(patients?["drug"], drugs, code => _patients.WithCode("drug", code));
+        _checks.Add(missing.Length > 0
+            ? VerificationCheck.Failed(VerificationThresholds.WeightsName, Path(Section, "drug"), _thresholds.Weights, LackingNote(missing))
+            : VerificationCheck.Skipped(VerificationThresholds.WeightsName, Path(Section, "drug"), "the formulary is not learned from a sample with compound picks"));
+        return true;
+    }
+
+    // The entries too few of the sample's patients have (counts) that the model gives to clearly more; none for a layer
+    // without the counts, which only a learner for verification takes.
+    private string[] Lacking(JsonNode? counts, IReadOnlyDictionary<string, double> expected, Func<string, double> patients) => counts is null
+        ? []
+        : [.. expected.Where(entry => entry.Value > 0 && Count(counts[entry.Key]) < _minPatientsPerCell && IsExpected(patients(entry.Key))).Select(entry => entry.Key).Order(StringComparer.Ordinal)];
+
+    private static string LackingNote(string[] missing) =>
+        $"the model draws {string.Join(", ", missing)} in more patients than the learner needs to keep them, but the sample lacks them";
 
     // The most codes a parent draws from a catalog whose codes never repeat within one.
     private int DistinctCodes(string catalog) => catalog == "antibiotic"
@@ -912,7 +940,7 @@ internal sealed class ModelVerifier
 
         if (missing.Length > 0)
         {
-            _checks.Add(VerificationCheck.Failed(name, path, floor, $"the model draws {string.Join(", ", missing)} in more patients than the learner needs to keep them, but the sample lacks them"));
+            _checks.Add(VerificationCheck.Failed(name, path, floor, LackingNote(missing)));
             return;
         }
 

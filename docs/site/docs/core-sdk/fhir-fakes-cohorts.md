@@ -566,8 +566,10 @@ it recognizes the profiles the engine writes under the model.
 A sample too small to measure is not a pass. Statistical checks (quantiles, counts, shares, weights, correlations,
 baselines, fault rates) are skipped for cells resting on fewer than 10 patients, learn's default
 `--min-patients-per-cell`, when the model puts few enough patients there. A code, item or group that the model shows in
-clearly more of the sample's patients fails instead: a run without its most common diagnosis is not a small sample. When
-none of them can be measured, `verify` still writes its reports (with `passed: false`) but exits 1 with
+clearly more of the sample's patients fails instead: a run without its most common diagnosis is not a small sample. Drug
+weights are not compared when the sample orders compounds, as every run of the default model does (`$.items.drug` is then
+skipped), but a drug or compound missing from such a sample still fails by name. When none of the checks can be measured,
+`verify` still writes its reports (with `passed: false`) but exits 1 with
 `no statistical check could be measured: the sample is too small for --min-patients-per-cell 10`, unless
 `--allow-unmeasured` accepts that (it then warns and exits as the checks say). When fewer than half are measured,
 standard error says `measured K of M statistical checks`. A volume group the model draws but the sample holds none of

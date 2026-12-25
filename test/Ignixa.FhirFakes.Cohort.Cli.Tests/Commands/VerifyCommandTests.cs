@@ -137,6 +137,52 @@ public sealed class VerifyCommandTests(VerifyCommandTests.Runs runs) : IClassFix
     }
 
     [Fact]
+    public async Task GivenARunWithEveryOrderOfACommonDrugMadeAnother_WhenVerified_ThenItFailsNamingTheDrug()
+    {
+        // Arrange: acetaminophen becomes sodium chloride wherever a drug is ordered or given, so no count changes.
+        string sample = _temp.Sub("substituted");
+        CopyDirectory(runs.CleanRun, sample);
+        Directory.Delete(Path.Combine(sample, "_verify"), recursive: true);
+        string[] files = [.. Directory.EnumerateFiles(sample, "*.ndjson", SearchOption.AllDirectories)];
+        JsonNode[] medications = [.. files.SelectMany(File.ReadLines).Where(line => IsOfType(line, "Medication")).Select(line => JsonNode.Parse(line)!)];
+        (string Old, string New)[] references = [.. IdsOf("161").Zip(IdsOf("9863"), (from, to) => ($"\"Medication/{from}\"", $"\"Medication/{to}\""))];
+        references.ShouldNotBeEmpty();
+        int substituted = 0;
+        foreach (string file in files)
+        {
+            string[] lines = await File.ReadAllLinesAsync(file);
+            for (int i = 0; i < lines.Length; i++)
+            {
+                if (IsOfType(lines[i], "MedicationRequest") || IsOfType(lines[i], "MedicationDispense") || IsOfType(lines[i], "MedicationAdministration"))
+                {
+                    string line = references.Aggregate(
+                        lines[i].Replace("\"code\":\"161\"", "\"code\":\"9863\"", StringComparison.Ordinal),
+                        (text, reference) => text.Replace(reference.Old, reference.New, StringComparison.Ordinal));
+                    substituted += line == lines[i] ? 0 : 1;
+                    lines[i] = line;
+                }
+            }
+
+            await File.WriteAllLinesAsync(file, lines);
+        }
+
+        substituted.ShouldBeGreaterThan(100);
+
+        // Act
+        VerifyResult result = await runs.VerifyAsync(sample, _temp.Sub("report"));
+
+        // Assert
+        result.Exit.ShouldBe(ExitCodes.Error);
+        result.Output.ShouldStartWith("Verification FAILED: 1 failed");
+        result.Error.ShouldContain("fail weights $.items.drug; the model draws 161 ");
+
+        string[] IdsOf(string code) =>
+            [.. medications.Where(medication => (string?)medication["code"]?["coding"]?[0]?["code"] == code).Select(medication => (string)medication["id"]!)];
+
+        static bool IsOfType(string line, string type) => line.StartsWith($"{{\"resourceType\":\"{type}\",", StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task GivenARunItsCapCuts_WhenVerifiedAgainstTheSameModel_ThenExitZero()
     {
         // Arrange

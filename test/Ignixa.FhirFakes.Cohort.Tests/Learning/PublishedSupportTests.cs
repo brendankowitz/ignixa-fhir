@@ -164,6 +164,20 @@ public class PublishedSupportTests
         learned["support"]!.AsObject().ContainsKey("references").ShouldBeFalse();
     }
 
+    [Fact]
+    public void GivenALearnerForVerification_WhenItsLayerIsPublished_ThenNoCountOfPatientsPerDrugLeavesWithIt()
+    {
+        // Act: the exact layer counts them, for a verifier in the same process.
+        JsonObject exact = Observed(ForVerification(), (_, _) => { }).CompleteExact();
+        JsonObject published = Observed(ForVerification(), (_, _) => { }).Complete();
+
+        // Assert
+        exact["support"]!["items"]!["formulary"]!["patients"]!["drug"]!.AsObject().ShouldNotBeEmpty();
+        published["support"]!["items"]!["formulary"]!.AsObject().Select(entry => entry.Key).ShouldBe(["learned"]);
+
+        static ModelLearner ForVerification() => ModelLearner.ForVerification(KindMap.ForEngine(Model), new LearnOptions(MinPatients), Model.Model);
+    }
+
     // The layers are equal but for the count of withheld cells of the section, which the first has more of.
     private static void ShouldDifferInSuppressedCellsAlone(JsonObject one, JsonObject none, string section)
     {
@@ -188,9 +202,11 @@ public class PublishedSupportTests
 
     private static string Code(JsonObject resource) => (string)resource["code"]!["coding"]![0]!["code"]!;
 
-    private static JsonObject Learn(Action<ResourceKind, JsonObject> edit)
+    private static JsonObject Learn(Action<ResourceKind, JsonObject> edit) =>
+        Observed(new ModelLearner(KindMap.ForEngine(Model), new LearnOptions(MinPatients), Model.Model), edit).Complete();
+
+    private static ModelLearner Observed(ModelLearner learner, Action<ResourceKind, JsonObject> edit)
     {
-        var learner = new ModelLearner(KindMap.ForEngine(Model), new LearnOptions(MinPatients), Model.Model);
         foreach (ResourceKindInfo info in ResourceKinds.All)
         {
             long line = 0;
@@ -202,6 +218,6 @@ public class PublishedSupportTests
             }
         }
 
-        return learner.Complete();
+        return learner;
     }
 }

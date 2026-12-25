@@ -77,15 +77,15 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
 
     /// <summary>
     /// Creates the analyzer for the learner's hygiene policy, which its per-item tallies are sized by, reading implausible
-    /// readings from the learner's <paramref name="faults"/>.
+    /// readings from the learner's <paramref name="faults"/>, and looking for a verified model's <paramref name="compounds"/>.
     /// </summary>
-    public ItemAnalyzer(LearnOptions options, FaultCensus faults)
+    public ItemAnalyzer(LearnOptions options, FaultCensus faults, IReadOnlyDictionary<string, CompoundSpec>? compounds = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(faults);
         _minPatients = options.MinPatientsPerCell;
         _faults = faults;
-        _catalogs = new CatalogAnalyzer(options, faults.LocalCodeSystem);
+        _catalogs = new CatalogAnalyzer(options, faults.LocalCodeSystem, compounds);
     }
 
     public string Section => "items";
