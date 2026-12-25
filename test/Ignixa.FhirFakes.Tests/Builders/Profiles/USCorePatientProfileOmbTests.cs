@@ -4,8 +4,12 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Builders.Profiles;
+using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Terminology;
+using Ignixa.Serialization.TestSupport;
+using Ignixa.Specification.Generated;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Tests.Builders.Profiles;
@@ -84,6 +88,68 @@ public class USCorePatientProfileOmbTests
 
         // Assert
         extension["extension"]![0]!["valueCoding"]!["code"]!.GetValue<string>().ShouldBe("2135-2");
+    }
+
+    [Fact]
+    public void GivenHispanicRaceLabelWithoutEthnicity_WhenExtensionsBuilt_ThenEthnicityIsHispanicOrLatino()
+    {
+        // Act
+        JsonObject extension = Extension(
+            UsCoreUrls.EthnicityExtension,
+            new() { [USCorePatientProfile.UsCoreRaceAttribute] = USCorePatientProfile.Race.Hispanic });
+
+        // Assert
+        JsonArray parts = extension["extension"]!.AsArray();
+        parts[0]!["url"]!.GetValue<string>().ShouldBe("ombCategory");
+        parts[0]!["valueCoding"]!["code"]!.GetValue<string>().ShouldBe("2135-2");
+        parts[1]!["valueString"]!.GetValue<string>().ShouldBe(USCorePatientProfile.Ethnicity.HispanicOrLatino);
+    }
+
+    [Fact]
+    public void GivenHispanicRaceLabelWithExplicitEthnicity_WhenExtensionsBuilt_ThenTheExplicitEthnicityIsKept()
+    {
+        // Act
+        JsonObject extension = Extension(
+            UsCoreUrls.EthnicityExtension,
+            new()
+            {
+                [USCorePatientProfile.UsCoreRaceAttribute] = USCorePatientProfile.Race.Hispanic,
+                [USCorePatientProfile.UsCoreEthnicityAttribute] = USCorePatientProfile.Ethnicity.NotHispanicOrLatino,
+            });
+
+        // Assert
+        extension["extension"]![0]!["valueCoding"]!["code"]!.GetValue<string>().ShouldBe("2186-5");
+    }
+
+    [Fact]
+    public void GivenOtherRaceLabelWithoutEthnicity_WhenExtensionsBuilt_ThenNoEthnicityExtension() =>
+        USCorePatientProfile.Instance
+            .BuildExtensions(new Dictionary<string, object> { [USCorePatientProfile.UsCoreRaceAttribute] = USCorePatientProfile.Race.White }, bmi: null)
+            .ShouldNotContain(extension => extension["url"]!.GetValue<string>() == UsCoreUrls.EthnicityExtension);
+
+    [Fact]
+    public void GivenCitySampledPatients_WhenBuilt_ThenExactlyTheHispanicOnesCarryACodedEthnicity()
+    {
+        // Arrange
+        var schema = new R4CoreSchemaProvider();
+
+        // Act
+        (string Race, string? Ethnicity)[] patients =
+        [
+            .. Enumerable.Range(0, 40).Select(seed =>
+            {
+                PatientBuilder builder = PatientBuilderFactory.Create(schema, seed).FromCity(KnownCities.LosAngeles);
+                JsonArray extensions = builder.Build().MutableNode()["extension"]!.AsArray();
+                string? ethnicity = extensions
+                    .SingleOrDefault(extension => extension!["url"]!.GetValue<string>() == UsCoreUrls.EthnicityExtension)
+                    ?["extension"]![0]!["valueCoding"]!["code"]!.GetValue<string>();
+                return ((string)builder.ProfileAttributes[USCorePatientProfile.UsCoreRaceAttribute], ethnicity);
+            }),
+        ];
+
+        // Assert
+        patients.ShouldContain(patient => patient.Race == USCorePatientProfile.Race.Hispanic);
+        patients.ShouldAllBe(patient => patient.Ethnicity == (patient.Race == USCorePatientProfile.Race.Hispanic ? "2135-2" : null));
     }
 
     private static JsonObject Extension(string url, Dictionary<string, object> attributes) =>

@@ -23,8 +23,9 @@ namespace Ignixa.FhirFakes.Builders.Profiles;
 /// - BMI extension (if provided)
 ///
 /// Required attributes from demographics:
-/// - "ethnicity": string value like "White", "Black", "Hispanic", "Asian"
-/// - "hispanicOrigin" (optional): string value like "Hispanic or Latino", "Not Hispanic or Latino"
+/// - "race": string value like "White", "Black", "Hispanic", "Asian"
+/// - "ethnicity" (optional): string value like "Hispanic or Latino", "Not Hispanic or Latino"; the former when unset and
+///   the race is "Hispanic"
 /// </remarks>
 [SuppressMessage("Security", "CA5394:Do not use insecure randomness", Justification = "Random is used for test data generation only")]
 public sealed class USCorePatientProfile : IPatientProfile
@@ -141,10 +142,15 @@ public sealed class USCorePatientProfile : IPatientProfile
             yield return BuildOmbExtension(UsCoreUrls.RaceExtension, OmbRaceCategory(ethnicity), ethnicity);
         }
 
-        // US Core Ethnicity Extension (for Hispanic origin)
+        // US Core Ethnicity Extension: the ethnicity attribute, else Hispanic or Latino for a Hispanic race label, which
+        // has no OMB race category.
         if (attributes.TryGetValue(UsCoreEthnicityAttribute, out var hispanicOriginValue) && hispanicOriginValue is string hispanicOrigin && !string.IsNullOrEmpty(hispanicOrigin))
         {
             yield return BuildOmbExtension(UsCoreUrls.EthnicityExtension, OmbEthnicityCategory(hispanicOrigin), hispanicOrigin);
+        }
+        else if (ethnicityValue is Race.Hispanic)
+        {
+            yield return BuildOmbExtension(UsCoreUrls.EthnicityExtension, UsCoreDemographics.HispanicOrLatino, Ethnicity.HispanicOrLatino);
         }
 
         // BMI Extension (if provided)
