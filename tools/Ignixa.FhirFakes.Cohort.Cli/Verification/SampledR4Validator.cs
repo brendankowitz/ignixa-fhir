@@ -18,7 +18,7 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Verification;
 
 /// <summary>
 /// Validates a deterministic sample of a corpus against the FHIR R4 core StructureDefinition of each record's type, at
-/// <see cref="ValidationDepth.Spec"/>, and counts the Error and Fatal issues per group: the directory of the record's
+/// <see cref="ValidationDepth.Full"/>, whose invariants a sample this thin can afford, and counts the Error and Fatal issues per group: the directory of the record's
 /// source, which in a run is <c>&lt;ResourceType&gt;/&lt;kind&gt;</c>. The sample is the first
 /// <see cref="FirstPerGroup"/> records of each group and every <see cref="EveryNth"/>th after, in reading order, so it
 /// depends only on the corpus. Not thread-safe.
@@ -109,7 +109,7 @@ internal sealed class SampledR4Validator
 
         ValidationResult result = schema.Validate(
             JsonNodeSourceNode.Create(((IMutableJsonNode)resource).MutableNode).ToElement(SchemaProvider),
-            new ValidationSettings { Depth = ValidationDepth.Spec });
+            new ValidationSettings { Depth = ValidationDepth.Full });
         return
         [
             .. result.Issues

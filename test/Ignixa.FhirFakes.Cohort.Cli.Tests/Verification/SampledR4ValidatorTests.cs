@@ -27,4 +27,22 @@ public class SampledR4ValidatorTests
         check.Measured.ShouldBe(1);
         check.Note.ShouldNotBeNull().ShouldContain("Patient/patient/a.ndjson:1: not parsable as an R4 resource (JsonException)");
     }
+
+    [Fact]
+    public void GivenARecordBreakingAnR4Invariant_WhenValidated_ThenItIsAnErrorNamingTheInvariant()
+    {
+        // Arrange: a value beside the reason it is absent (obs-6), which every element's own definition allows.
+        var validator = new SampledR4Validator();
+
+        // Act
+        validator.Observe(new CorpusRecord(
+            "Observation/lab/a.ndjson",
+            1,
+            """{"resourceType":"Observation","id":"x","status":"final","code":{"text":"x"},"valueString":"x","dataAbsentReason":{"text":"not performed"}}"""u8.ToArray()));
+
+        // Assert
+        VerificationCheck check = validator.Checks(0).Single();
+        check.Status.ShouldBe(CheckStatus.Fail);
+        check.Note.ShouldNotBeNull().ShouldContain("obs-6");
+    }
 }
