@@ -65,7 +65,7 @@ internal sealed class BloodPressureGroup
         for (int position = 0; position < items.Count; position++)
         {
             int pressure = Array.IndexOf(Codes, items[position].Code);
-            if (pressure >= 0 && items[position] is { System: null, Unit: "mm[Hg]" or "mmHg" })
+            if (pressure >= 0 && items[position].Unit is "mm[Hg]" or "mmHg")
             {
                 positionOf[pressure] = position;
             }
