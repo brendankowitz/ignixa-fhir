@@ -341,7 +341,7 @@ public class MicrobiologyProviderTests
     }
 
     [Fact]
-    public void GivenMicrobiology_WhenGenerated_ThenCollectedInTheStayAndResultsFollowTheCultureWithinTheStay()
+    public void GivenMicrobiology_WhenGenerated_ThenEveryResultIsEffectiveAtItsSpecimensCollectionWithinTheStay()
     {
         // Arrange
         Dictionary<string, JsonObject> stays = ById(Sample, ResourceKind.HospitalEncounter, "Encounter");
@@ -350,24 +350,35 @@ public class MicrobiologyProviderTests
         Dictionary<string, JsonObject> organisms = ById(Sample, ResourceKind.MicrobiologyOrganismObservation, "Observation");
 
         // Act / Assert
-        foreach (JsonObject test in tests.Values)
+        foreach (JsonObject result in tests.Values.Concat(organisms.Values).Concat(EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation)))
         {
-            JsonNode period = stays[Reference(test, "encounter")]["period"]!;
-            DateTimeOffset collected = Instant(specimens[Reference(test, "specimen")]["collection"]!["collectedDateTime"]);
+            JsonNode period = stays[Reference(result, "encounter")]["period"]!;
+            DateTimeOffset collected = Instant(specimens[Reference(result, "specimen")]["collection"]!["collectedDateTime"]);
             collected.ShouldBeInRange(Instant(period["start"]), Instant(period["end"]));
-            Instant(test["effectiveDateTime"]).ShouldBe(collected);
+            Instant(result["effectiveDateTime"]).ShouldBe(collected);
         }
+    }
 
-        foreach (JsonObject organism in organisms.Values)
-        {
-            JsonNode period = stays[Reference(organism, "encounter")]["period"]!;
-            Instant(organism["effectiveDateTime"]).ShouldBeInRange(Instant(tests[DerivedFrom(organism)]["effectiveDateTime"]), Instant(period["end"]));
-        }
+    [Fact]
+    public void GivenMicrobiology_WhenGenerated_ThenEachStageIsIssuedAfterTheOneBeforeItByItsTurnaround()
+    {
+        // Arrange
+        Dictionary<string, JsonObject> tests = ById(Sample, ResourceKind.MicrobiologyTestObservation, "Observation");
+        Dictionary<string, JsonObject> organisms = ById(Sample, ResourceKind.MicrobiologyOrganismObservation, "Observation");
+        List<JsonObject> susceptibilities = [.. EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation)];
 
-        foreach (JsonObject susceptibility in EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation))
-        {
-            ((string)susceptibility["effectiveDateTime"]!).ShouldBe((string)organisms[DerivedFrom(susceptibility)]["effectiveDateTime"]!, "a panel is reported with its organism");
-        }
+        // Act: hours from collection to growth, growth to identification, identification to susceptibilities.
+        List<double> growth = [.. tests.Values.Select(test => Hours(test["effectiveDateTime"], test["issued"]))];
+        List<double> identification = [.. organisms.Values.Select(organism => Hours(tests[DerivedFrom(organism)]["issued"], organism["issued"]))];
+        List<double> testing = [.. susceptibilities.Select(s => Hours(organisms[DerivedFrom(s)]["issued"], s["issued"]))];
+
+        // Assert
+        growth.ShouldAllBe(hours => hours >= 18 && hours <= 48);
+        identification.ShouldAllBe(hours => hours >= 6 && hours <= 24);
+        testing.ShouldAllBe(hours => hours >= 16 && hours <= 48);
+        susceptibilities.GroupBy(DerivedFrom).ShouldAllBe(panel => panel.Select(s => (string)s["issued"]!).Distinct().Count() == 1, "a panel is reported at once");
+
+        static double Hours(JsonNode? from, JsonNode? to) => (Instant(to) - Instant(from)).TotalHours;
     }
 
     [Theory]

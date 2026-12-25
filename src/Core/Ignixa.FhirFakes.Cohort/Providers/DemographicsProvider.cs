@@ -19,8 +19,8 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// <para>
 /// A deceased patient dies at the discharge of their last stay (an in-hospital death, decided by the skeleton), which is
 /// never before birth and never before any recorded stay ends. The identifier value is the patient's medical record
-/// number (<see cref="PatientContext.MedicalRecordNumber"/>) and the official name's family is the de-identified token
-/// <c>Patient_{medical record number}</c>, so no generated patient bears a personal name. <c>managingOrganization</c>
+/// number (<see cref="PatientContext.MedicalRecordNumber"/>) and the official name's family is the synthetic token
+/// <c>Synthetic-{medical record number}</c>, unique per patient, so no generated patient bears a personal name. <c>managingOrganization</c>
 /// references the facility Organization (facility = patient index / <c>topology.patientsPerFacility</c>), which the
 /// <see cref="ReferenceProvider"/> emits.
 /// </para>
@@ -80,7 +80,7 @@ internal sealed class DemographicsProvider(PatientEmitter emitter, int patientsP
         var values = new PatientValues(
             Id: patient.PatientId,
             IdentifierValue: patient.MedicalRecordNumber,
-            FamilyName: "Patient_" + patient.MedicalRecordNumber,
+            FamilyName: "Synthetic-" + patient.MedicalRecordNumber,
             Gender: skeleton.Gender,
             BirthDate: skeleton.BirthEpoch,
             DeceasedEpoch: skeleton.DeceasedEpoch,

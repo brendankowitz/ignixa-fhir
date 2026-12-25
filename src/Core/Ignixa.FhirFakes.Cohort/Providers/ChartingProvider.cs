@@ -48,7 +48,7 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// <c>referenceRange</c>, in the value's unit. A share (<see cref="HeartRhythmShare"/>) of ICU chart rounds also charts the
 /// heart rhythm (LOINC 8884-9, category <c>exam</c>) as <c>valueString</c>, and every triage assessment the chief
 /// complaint (LOINC 8661-1), unless the catalog itself has that code. A share (<see cref="EdVitalSignsNotPerformedShare"/>) of ED vital-sign results
-/// is not performed: written with <c>dataAbsentReason</c> <c>not-performed</c> instead of a value. A text result carries
+/// is not performed: <c>cancelled</c>, with <c>dataAbsentReason</c> <c>not-performed</c> instead of a value. A text result carries
 /// the status and duplicate faults its kind can carry, a duplicate identifier with a re-picked text; a result not performed
 /// carries no value fault, and its duplicate identifier is a performed measurement.
 /// </para>
@@ -479,7 +479,7 @@ internal sealed class ChartingProvider : ICohortProvider
                 Value: value,
                 Unit: unit,
                 UnitCode: unitCode,
-                Corrected: _corrected && faults.Inject(FaultKind.CorrectedStatus),
+                Status: value is null ? ObservationStatus.Cancelled : Status(in faults),
                 System: item.System,
                 IssuedEpoch: result.Issued,
                 DataAbsentReason: value.HasValue ? null : NotPerformed,
@@ -489,6 +489,10 @@ internal sealed class ChartingProvider : ICohortProvider
             patient.Commit(_kind, writer);
             return value;
         }
+
+        // The status of a performed result.
+        private ObservationStatus Status(in ResourceFaults faults) =>
+            _corrected && faults.Inject(FaultKind.CorrectedStatus) ? ObservationStatus.Corrected : ObservationStatus.Final;
 
         // Writes the round's text result, and the duplicates its kind can carry: an exact copy, and a duplicate identifier
         // whose text is re-picked by the fault's own draw (the next text of the vocabulary when it would repeat).
@@ -523,7 +527,7 @@ internal sealed class ChartingProvider : ICohortProvider
                     EffectiveEpoch: effective,
                     Value: null,
                     Unit: null,
-                    Corrected: _corrected && faults.Inject(FaultKind.CorrectedStatus),
+                    Status: Status(in faults),
                     IssuedEpoch: issued,
                     ValueString: written);
                 _textEmitter.Write(in values, patient.Output);

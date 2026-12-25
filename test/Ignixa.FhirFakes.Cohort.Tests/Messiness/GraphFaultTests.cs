@@ -213,7 +213,7 @@ public class GraphFaultTests
     }
 
     [Fact]
-    public void GivenCorrectedStatusAtRateOne_WhenGenerated_ThenOnlyTheStatusChanges()
+    public void GivenCorrectedStatusAtRateOne_WhenGenerated_ThenOnlyTheStatusOfEveryPerformedResultChanges()
     {
         // Arrange
         EffectiveModel model = FaultModels.WithFaults(scale: 1, rate: 1, FaultKind.CorrectedStatus);
@@ -232,6 +232,12 @@ public class GraphFaultTests
             for (int i = 0; i < clean.Count; i++)
             {
                 LeafDiff diff = LeafDiff.Of(clean[i], faulted[i]);
+                if (clean[i].AsSpan().IndexOf("\"status\":\"cancelled\""u8) >= 0)
+                {
+                    faulted[i].ShouldBe(clean[i]);
+                    continue;
+                }
+
                 diff.Changed.ShouldBe(["status"], diff.ToString());
                 (diff.Before["status"], diff.After["status"]).ShouldBe(("\"final\"", "\"corrected\""));
                 diff.Added.ShouldBeEmpty();

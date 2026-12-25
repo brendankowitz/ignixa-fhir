@@ -33,8 +33,10 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// which lists the children it has, aside).
 /// </para>
 /// <para>
-/// Times: a specimen is collected at a uniform instant in the stay and its culture is effective at collection; each organism
-/// is reported at a uniform instant between the culture and the discharge, and its susceptibility panel with it.
+/// Times: a specimen is collected at a uniform instant in the stay, and every result is effective at collection. Each stage is
+/// <c>issued</c> a uniform turnaround after the one before it (authored, <c>default-model.sources.md</c>): the culture after
+/// its first incubation, an organism after the culture grew it, and an organism's susceptibilities, together, after the
+/// organism. Results may therefore be issued after the discharge.
 /// </para>
 /// <para>
 /// Grouping (FHIR R4 Observation): a culture lists the organisms it grew as <c>hasMember</c>, and an organism its
@@ -62,18 +64,28 @@ internal sealed class MicrobiologyProvider : ICohortProvider
     /// <summary>The index in <see cref="MicDilutions"/> of the highest step a susceptible result reports.</summary>
     internal const int LastSusceptibleDilution = 2;
 
+    // Seconds from collection to a culture's report, from there to an organism's, and from there to its susceptibilities'.
+    private const long GrowthMinSeconds = 18 * 3600;
+    private const long GrowthMaxSeconds = 48 * 3600;
+    private const long IdentificationMinSeconds = 6 * 3600;
+    private const long IdentificationMaxSeconds = 24 * 3600;
+    private const long SusceptibilityTestMinSeconds = 16 * 3600;
+    private const long SusceptibilityTestMaxSeconds = 48 * 3600;
+
     private const ulong SpecimenCountScope = 1;
     private const ulong SpecimenTestScope = 2;
     private const ulong SpecimenTimeScope = 3;
     private const ulong OrganismChainScope = 4;
     private const ulong OrganismCountScope = 5;
     private const ulong OrganismCodeTag = 6;
-    private const ulong OrganismTimeTag = 7;
+    private const ulong OrganismIssuedTag = 7;
     private const ulong SusceptibilityChainTag = 8;
     private const ulong SusceptibilityCountTag = 9;
     private const ulong AntibioticTag = 10;
     private const ulong InterpretationTag = 11;
     private const ulong MicTag = 12;
+    private const ulong CultureIssuedScope = 13;
+    private const ulong SusceptibilityIssuedTag = 14;
 
     private const int OrganismIndexShift = 8;
     private const int SusceptibilityIndexShift = 32;
@@ -267,6 +279,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
             PatientId: patient.PatientId,
             EncounterId: encounterId,
             EffectiveEpoch: collected,
+            IssuedEpoch: StayVolume.Within(collected + GrowthMinSeconds, collected + GrowthMaxSeconds, patient.Uniform(ProviderId, CultureIssuedScope, slot)),
             Value: organisms > 0 ? Positive : Negative,
             Interpretation: null,
             SpecimenId: specimen.Id,
@@ -280,14 +293,14 @@ internal sealed class MicrobiologyProvider : ICohortProvider
 
         if (organisms > 0)
         {
-            WriteOrganisms(patient, writer, stay, n, testKey, in culture, organisms);
+            WriteOrganisms(patient, writer, stay.Ordinal, n, testKey, in culture, organisms);
         }
     }
 
     private void WriteOrganisms(
-        PatientContext patient, IResourceWriter writer, StaySkeleton stay, int n, string testKey, in MicrobiologyObservationValues culture, int count)
+        PatientContext patient, IResourceWriter writer, int ordinal, int n, string testKey, in MicrobiologyObservationValues culture, int count)
     {
-        ulong slot = PatientContext.Slot(stay.Ordinal, n);
+        ulong slot = PatientContext.Slot(ordinal, n);
         CodedCatalog codes = _organisms!;
         var taken = new bool[codes.Count];
         for (int g = 0; g < count; g++)
@@ -301,12 +314,14 @@ internal sealed class MicrobiologyProvider : ICohortProvider
                 : 0;
             var organism = new MicrobiologyObservationValues(
                 Id: organismId,
-                IdentifierValue: patient.Identifier(ResourceKind.MicrobiologyOrganismObservation, [stay.Ordinal, n, g]),
+                IdentifierValue: patient.Identifier(ResourceKind.MicrobiologyOrganismObservation, [ordinal, n, g]),
                 Code: OrganismCode,
                 Display: OrganismDisplay,
                 PatientId: patient.PatientId,
                 EncounterId: culture.EncounterId,
-                EffectiveEpoch: StayVolume.Within(culture.EffectiveEpoch, stay.DischargeEpoch, patient.Uniform(ProviderId, OrganismScope(OrganismTimeTag, g), slot)),
+                EffectiveEpoch: culture.EffectiveEpoch,
+                IssuedEpoch: StayVolume.Within(
+                    culture.IssuedEpoch + IdentificationMinSeconds, culture.IssuedEpoch + IdentificationMaxSeconds, patient.Uniform(ProviderId, OrganismScope(OrganismIssuedTag, g), slot)),
                 Value: new CodedValue(codes.Code(code), codes.Display(code), codes.System(code)),
                 Interpretation: null,
                 SpecimenId: culture.SpecimenId,
@@ -318,7 +333,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
 
             if (susceptibilities > 0)
             {
-                WriteSusceptibilities(patient, writer, stay.Ordinal, n, g, organismKey, in organism, susceptibilities);
+                WriteSusceptibilities(patient, writer, ordinal, n, g, organismKey, in organism, susceptibilities);
             }
         }
     }
@@ -327,6 +342,8 @@ internal sealed class MicrobiologyProvider : ICohortProvider
         PatientContext patient, IResourceWriter writer, int ordinal, int n, int g, string organismKey, in MicrobiologyObservationValues organism, int count)
     {
         ulong slot = PatientContext.Slot(ordinal, n);
+        long issued = StayVolume.Within(
+            organism.IssuedEpoch + SusceptibilityTestMinSeconds, organism.IssuedEpoch + SusceptibilityTestMaxSeconds, patient.Uniform(ProviderId, OrganismScope(SusceptibilityIssuedTag, g), slot));
         CodedCatalog codes = _antibiotics!;
         var taken = new bool[codes.Count];
         for (int s = 0; s < count; s++)
@@ -344,6 +361,7 @@ internal sealed class MicrobiologyProvider : ICohortProvider
                 PatientId: patient.PatientId,
                 EncounterId: organism.EncounterId,
                 EffectiveEpoch: organism.EffectiveEpoch,
+                IssuedEpoch: issued,
                 Value: null,
                 Interpretation: interpretation,
                 SpecimenId: organism.SpecimenId,

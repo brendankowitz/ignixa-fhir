@@ -23,7 +23,7 @@ internal sealed class ChartObservationEmitter
 {
     private readonly byte[] _afterId;
 
-    // Indexed by whether the status is corrected: in the shape's code system, and up to the code element for an entry's own.
+    // Indexed by status: in the shape's code system, and up to the code element for an entry's own.
     private readonly byte[][] _afterIdentifierValue;
     private readonly byte[][] _beforeCode;
     private readonly int _fixedLength;
@@ -35,11 +35,8 @@ internal sealed class ChartObservationEmitter
 
         _afterId = BuildIdentityPrefix(shape.Profile, shape.IdentifierSystem);
         _afterIdentifierValue =
-        [
-            ObservationTemplate.BuildAfterIdentifierValue(shape.Category, shape.CodeSystem),
-            ObservationTemplate.BuildAfterIdentifierValue(shape.Category, shape.CodeSystem, corrected: true),
-        ];
-        _beforeCode = [ObservationTemplate.BuildBeforeCode(shape.Category), ObservationTemplate.BuildBeforeCode(shape.Category, corrected: true)];
+            [.. ObservationTemplate.Statuses.Select(status => ObservationTemplate.BuildAfterIdentifierValue(shape.Category, shape.CodeSystem, status))];
+        _beforeCode = [.. ObservationTemplate.Statuses.Select(status => ObservationTemplate.BuildBeforeCode(shape.Category, status))];
 
         _fixedLength = ObservationTemplate.Head.Length + _afterId.Length + _afterIdentifierValue.Max(segment => segment.Length)
             + ObservationTemplate.AfterCode.Length + ObservationTemplate.AfterDisplay.Length
@@ -66,7 +63,7 @@ internal sealed class ChartObservationEmitter
         AppendString(values.Id, span, ref position);
         Append(_afterId, span, ref position);
         AppendString(values.IdentifierValue, span, ref position);
-        int status = values.Corrected ? 1 : 0;
+        int status = (int)values.Status;
         ObservationTemplate.AppendBeforeCodeSlot(_afterIdentifierValue[status], _beforeCode[status], values.System, span, ref position);
         AppendString(values.Code, span, ref position);
         Append(ObservationTemplate.AfterCode, span, ref position);

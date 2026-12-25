@@ -28,6 +28,7 @@ public class MicrobiologyObservationEmitterTests
             "0193a000-0000-8000-8000-0000000000aa",
             "0193a000-0000-8000-8000-0000000000bb",
             1_700_000_000,
+            1_700_086_400,
             new CodedValue("10828004", "Positive"),
             Interpretation: null,
             "0193a000-0000-8000-8000-0000000000cc",
@@ -41,6 +42,7 @@ public class MicrobiologyObservationEmitterTests
             "0193a000-0000-8000-8000-0000000000aa",
             "enc\n\u0001\u007f",
             1_720_000_000,
+            1_720_086_400,
             new CodedValue("112283007", "Escherichia coli µ"),
             Interpretation: null,
             "spec-2",
@@ -54,12 +56,13 @@ public class MicrobiologyObservationEmitterTests
             "0193a000-0000-8000-8000-0000000000aa",
             "enc-3",
             1_704_067_200,
+            1_704_153_600,
             Value: null,
             new CodedValue("R", "Resistant"),
             "spec-3",
             "org-3",
             Mic: new MicQuantity(">=", new ScaledDecimal(32, 0))),
-        new("susc-4", "fixture-patient-01-04", "19000-9", "Vancomycin [Susceptibility]", "pat-4", "enc-4", 1_704_067_200, Value: null, new CodedValue("S", "Susceptible"), "spec-4", DerivedFromId: null),
+        new("susc-4", "fixture-patient-01-04", "19000-9", "Vancomycin [Susceptibility]", "pat-4", "enc-4", 1_704_067_200, 1_704_153_600, Value: null, new CodedValue("S", "Susceptible"), "spec-4", DerivedFromId: null),
         new(
             "test-5",
             "fixture-patient-01-05",
@@ -68,6 +71,7 @@ public class MicrobiologyObservationEmitterTests
             "pat-5",
             "enc-5",
             1_704_067_200,
+            1_704_153_600,
             new CodedValue("260385009", "Negative"),
             Interpretation: null,
             "spec-5",
@@ -87,7 +91,7 @@ public class MicrobiologyObservationEmitterTests
         List<string[]> keys = [.. EmitterGoldens.Lines(Emit()).Select(EmitterGoldens.KeysOf)];
 
         // Assert
-        string[] head = ["resourceType", "id", "meta", "identifier", "status", "category", "code", "subject", "encounter", "effectiveDateTime"];
+        string[] head = ["resourceType", "id", "meta", "identifier", "status", "category", "code", "subject", "encounter", "effectiveDateTime", "issued"];
         keys.Count.ShouldBe(Rows.Length);
         keys[0].ShouldBe([.. head, "valueCodeableConcept", "specimen", "hasMember"]);
         keys[1].ShouldBe([.. head, "valueCodeableConcept", "specimen", "hasMember", "derivedFrom"]);
@@ -187,6 +191,7 @@ public class MicrobiologyObservationEmitterTests
             "\"subject\":{\"reference\":\"Patient/0193a000-0000-8000-8000-0000000000aa\"}," +
             "\"encounter\":{\"reference\":\"Encounter/0193a000-0000-8000-8000-0000000000bb\"}," +
             "\"effectiveDateTime\":\"2023-11-14T17:13:20-05:00\"," +
+            "\"issued\":\"2023-11-15T17:13:20-05:00\"," +
             "\"valueCodeableConcept\":{\"coding\":[{\"system\":\"http://snomed.info/sct\",\"code\":\"10828004\",\"display\":\"Positive\"}]}," +
             "\"specimen\":{\"reference\":\"Specimen/0193a000-0000-8000-8000-0000000000cc\"}," +
             "\"hasMember\":[{\"reference\":\"Observation/org-\\\"2\\\"\"}]}");
@@ -204,6 +209,7 @@ public class MicrobiologyObservationEmitterTests
         // Assert
         Encoding.UTF8.GetString(output.WrittenSpan).ShouldEndWith(
             "\"effectiveDateTime\":\"2023-12-31T19:00:00-05:00\"," +
+            "\"issued\":\"2024-01-01T19:00:00-05:00\"," +
             "\"valueQuantity\":{\"value\":32,\"comparator\":\">=\",\"unit\":\"ug/mL\",\"system\":\"http://unitsofmeasure.org\",\"code\":\"ug/mL\"}," +
             "\"interpretation\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation\",\"code\":\"R\",\"display\":\"Resistant\"}]}]," +
             "\"specimen\":{\"reference\":\"Specimen/spec-3\"}," +
@@ -273,15 +279,15 @@ public class MicrobiologyObservationEmitterTests
         MicrobiologyObservationValues[] rows =
         [
             .. Rows,
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, coded, Interpretation: null, worst, DerivedFromId: null),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, coded, Interpretation: null, worst, worst),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, Value: null, coded, worst, worst),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, Value: null, coded, worst, DerivedFromId: null),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, coded, Interpretation: null, worst, worst, Corrected: true, Narrative: true),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, Value: null, coded, worst, worst, Corrected: true),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, coded, Interpretation: null, worst, worst, Narrative: true, System: worst, MemberIds: [worst, worst, worst]),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, Value: null, coded, worst, worst, Mic: new MicQuantity(worst, new ScaledDecimal(long.MinValue, 18))),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, Value: null, coded, worst, worst, Mic: new MicQuantity(null, new ScaledDecimal(long.MinValue, 18))),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, coded, Interpretation: null, worst, DerivedFromId: null),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, coded, Interpretation: null, worst, worst),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, Value: null, coded, worst, worst),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, Value: null, coded, worst, DerivedFromId: null),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, coded, Interpretation: null, worst, worst, Corrected: true, Narrative: true),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, Value: null, coded, worst, worst, Corrected: true),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, coded, Interpretation: null, worst, worst, Narrative: true, System: worst, MemberIds: [worst, worst, worst]),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, Value: null, coded, worst, worst, Mic: new MicQuantity(worst, new ScaledDecimal(long.MinValue, 18))),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, 1_700_086_400, Value: null, coded, worst, worst, Mic: new MicQuantity(null, new ScaledDecimal(long.MinValue, 18))),
         ];
 
         // Act / Assert

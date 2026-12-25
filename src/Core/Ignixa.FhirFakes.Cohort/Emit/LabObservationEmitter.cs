@@ -20,7 +20,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// </summary>
 internal sealed class LabObservationEmitter
 {
-    // Indexed by whether the result carries the boilerplate narrative, and by whether its status is corrected.
+    // Indexed by whether the result carries the boilerplate narrative, and by its status.
     private readonly byte[][] _afterId;
     private readonly byte[][] _afterIdentifierValue;
     private readonly CodeableConceptTemplate _code;
@@ -37,7 +37,7 @@ internal sealed class LabObservationEmitter
             BuildIdentityPrefix(shape.ObservationProfile, shape.ObservationIdentifierSystem),
             BuildIdentityPrefix(shape.ObservationProfile, shape.ObservationIdentifierSystem, ObservationTemplate.BoilerplateNarrativeDiv),
         ];
-        _afterIdentifierValue = [ObservationTemplate.BuildBeforeCode("laboratory"), ObservationTemplate.BuildBeforeCode("laboratory", corrected: true)];
+        _afterIdentifierValue = [.. ObservationTemplate.Statuses.Select(status => ObservationTemplate.BuildBeforeCode("laboratory", status))];
         _code = new CodeableConceptTemplate(shape.ObservationCodeSystem, localCodeSystem);
 
         _fixedLength = ObservationTemplate.Head.Length + _afterId.Max(segment => segment.Length) + _afterIdentifierValue.Max(segment => segment.Length)
@@ -76,7 +76,7 @@ internal sealed class LabObservationEmitter
         AppendString(values.Id, span, ref position);
         Append(_afterId[values.Narrative ? 1 : 0], span, ref position);
         AppendString(values.IdentifierValue, span, ref position);
-        Append(_afterIdentifierValue[values.Corrected ? 1 : 0], span, ref position);
+        Append(_afterIdentifierValue[(int)values.Status], span, ref position);
         _code.Write(values.CodeForm, values.Code, values.Display, values.System, span, ref position);
         Append(ObservationTemplate.AfterCodeElement, span, ref position);
         AppendString(values.PatientId, span, ref position);

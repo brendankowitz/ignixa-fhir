@@ -12,7 +12,7 @@ using Shouldly;
 namespace Ignixa.FhirFakes.Cohort.Tests.Providers;
 
 /// <summary>
-/// The US Core patient shapes: the official de-identified-style name, the race, ethnicity and birth-sex extensions, the
+/// The US Core patient shapes: the official synthetic name, the race, ethnicity and birth-sex extensions, the
 /// marital status and the communication language, at the authored shares <c>default-model.sources.md</c> documents.
 /// </summary>
 public class DemographicsProviderTests
@@ -76,7 +76,7 @@ public class DemographicsProviderTests
             JsonObject name = patient["name"]!.AsArray().Single()!.AsObject();
             name.Select(property => property.Key).ShouldBe(["use", "family"]);
             ((string)name["use"]!).ShouldBe("official");
-            ((string)name["family"]!).ShouldBe($"Patient_{(string)patient["identifier"]![0]!["value"]!}");
+            ((string)name["family"]!).ShouldBe($"Synthetic-{(string)patient["identifier"]![0]!["value"]!}");
         }
     }
 

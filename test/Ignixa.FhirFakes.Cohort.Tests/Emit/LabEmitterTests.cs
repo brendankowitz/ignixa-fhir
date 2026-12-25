@@ -125,7 +125,7 @@ public class LabEmitterTests
             "H",
             null,
             UnitCode: "mmol/L",
-            Corrected: true,
+            Status: ObservationStatus.Corrected,
             Narrative: true),
 
         // A result not performed, issued after collection: the reason replaces the value and the note says why.
@@ -147,7 +147,8 @@ public class LabEmitterTests
             "Specimen rejected: \"haemolysed\".",
             UnitCode: "mmol/L",
             IssuedEpoch: 1_704_071_100,
-            DataAbsentReason: new CodedValue("not-performed", "Not Performed")),
+            DataAbsentReason: new CodedValue("not-performed", "Not Performed"),
+            Status: ObservationStatus.Cancelled),
     ];
 
     [Fact]
@@ -219,6 +220,7 @@ public class LabEmitterTests
         JsonElement root = Lines(EmitObservations()).Select(ParseRoot).ToList()[5];
 
         // Assert
+        root.GetProperty("status").GetString().ShouldBe("cancelled");
         root.GetProperty("issued").GetString().ShouldBe("2023-12-31T20:05:00-05:00");
         JsonElement coding = root.GetProperty("dataAbsentReason").GetProperty("coding")[0];
         KeysOf(coding).ShouldBe(["system", "code", "display"]);
@@ -527,11 +529,11 @@ public class LabEmitterTests
             .. ObservationRows,
             new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, extreme, null, worst, extreme, extreme, worst, worst),
             new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, null, worst, worst, extreme, extreme, worst, worst),
-            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, worst, extreme, extreme, worst, worst, TimePrecision.Day, CodeForm.TextOnly, worst, Corrected: true, Narrative: true),
-            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, null, extreme, extreme, worst, worst, TimePrecision.Day, CodeForm.LocalSystem, worst, Corrected: true, Narrative: true),
+            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, worst, extreme, extreme, worst, worst, TimePrecision.Day, CodeForm.TextOnly, worst, Status: ObservationStatus.Corrected, Narrative: true),
+            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, null, extreme, extreme, worst, worst, TimePrecision.Day, CodeForm.LocalSystem, worst, Status: ObservationStatus.Corrected, Narrative: true),
             new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, null, extreme, extreme, worst, worst, TimePrecision.Second, CodeForm.LocalSystem),
             new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, DecimalLiteral.WithFloatNoise(new ScaledDecimal(long.MaxValue, 0)), null, worst, null, null, null, null, TimePrecision.Day, CodeForm.TextOnly, worst),
-            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, null, null, worst, extreme, extreme, null, worst, TimePrecision.Day, CodeForm.LocalSystem, worst, Corrected: true, Narrative: true, System: worst, IssuedEpoch: 1_700_000_000, DataAbsentReason: new CodedValue(worst, worst)),
+            new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, null, null, worst, extreme, extreme, null, worst, TimePrecision.Day, CodeForm.LocalSystem, worst, Status: ObservationStatus.Corrected, Narrative: true, System: worst, IssuedEpoch: 1_700_000_000, DataAbsentReason: new CodedValue(worst, worst)),
             new(worst, worst, worst, worst, worst, worst, worst, 1_700_000_000, noisy, null, worst, extreme, extreme, worst, worst, IssuedEpoch: 1_700_000_000),
         ];
 

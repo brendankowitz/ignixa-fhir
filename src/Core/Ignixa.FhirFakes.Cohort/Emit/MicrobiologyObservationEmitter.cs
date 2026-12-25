@@ -15,7 +15,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// Writes a final (or corrected) laboratory-category microbiology observation as one compact JSON object (no trailing
 /// newline) by copying precompiled UTF-8 template segments and filling typed slots between them, in FHIR R4 element order:
 /// <c>resourceType, id, meta{profile}, text?{status, div}, identifier[{system,value}], status, category[{coding[{system,
-/// code, display}]}], code{coding[{system LOINC, code, display}]}, subject, encounter, effectiveDateTime,
+/// code, display}]}], code{coding[{system LOINC, code, display}]}, subject, encounter, effectiveDateTime, issued,
 /// valueCodeableConcept{coding[{system SNOMED CT, code, display}]} | valueQuantity?{value, comparator?, unit, system, code}
 /// interpretation[{coding[{system v3-ObservationInterpretation, code, display}]}], specimen, hasMember?[{reference}],
 /// derivedFrom?[{reference}]</c>. One emitter
@@ -43,11 +43,11 @@ internal sealed class MicrobiologyObservationEmitter
         _afterIdentifierValue =
         [
             ObservationTemplate.BuildAfterIdentifierValue("laboratory", Loinc),
-            ObservationTemplate.BuildAfterIdentifierValue("laboratory", Loinc, corrected: true),
+            ObservationTemplate.BuildAfterIdentifierValue("laboratory", Loinc, ObservationStatus.Corrected),
         ];
-        _beforeCode = [ObservationTemplate.BuildBeforeCode("laboratory"), ObservationTemplate.BuildBeforeCode("laboratory", corrected: true)];
+        _beforeCode = [ObservationTemplate.BuildBeforeCode("laboratory"), ObservationTemplate.BuildBeforeCode("laboratory", ObservationStatus.Corrected)];
         _fixedLength = ObservationTemplate.Head.Length + _afterId.Max(segment => segment.Length) + _afterIdentifierValue.Max(segment => segment.Length)
-            + ObservationTemplate.AfterCode.Length + ObservationTemplate.AfterDisplay.Length + AfterPatient.Length + AfterEncounter.Length + IsoInstantWriter.SecondLength
+            + ObservationTemplate.AfterCode.Length + ObservationTemplate.AfterDisplay.Length + AfterPatient.Length + AfterEncounter.Length + IsoInstantWriter.SecondLength + Quote.Length + ObservationTemplate.IssuedLength
             + SpecimenOpen.Length + SpecimenClose.Length + Tail.Length;
     }
 
@@ -55,17 +55,19 @@ internal sealed class MicrobiologyObservationEmitter
 
     private static ReadOnlySpan<byte> AfterEncounter => "\"},\"effectiveDateTime\":\""u8;
 
-    private static readonly byte[] ValueOpen = Encoding.UTF8.GetBytes(
-        $"\",\"valueCodeableConcept\":{{\"coding\":[{{\"system\":\"{CodeSystems.SnomedCt}\",\"code\":\"");
+    private static ReadOnlySpan<byte> Quote => "\""u8;
 
-    private static ReadOnlySpan<byte> ValueSystemOpen => "\",\"valueCodeableConcept\":{\"coding\":[{\"system\":\""u8;
+    private static readonly byte[] ValueOpen = Encoding.UTF8.GetBytes(
+        $",\"valueCodeableConcept\":{{\"coding\":[{{\"system\":\"{CodeSystems.SnomedCt}\",\"code\":\"");
+
+    private static ReadOnlySpan<byte> ValueSystemOpen => ",\"valueCodeableConcept\":{\"coding\":[{\"system\":\""u8;
 
     private static ReadOnlySpan<byte> ValueAfterSystem => "\",\"code\":\""u8;
 
     private static ReadOnlySpan<byte> ValueClose => "\"}]}"u8;
 
     private static ReadOnlySpan<byte> InterpretationOpen =>
-        "\",\"interpretation\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation\",\"code\":\""u8;
+        ",\"interpretation\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation\",\"code\":\""u8;
 
     private static ReadOnlySpan<byte> InterpretationClose => "\"}]}]"u8;
 
@@ -73,10 +75,7 @@ internal sealed class MicrobiologyObservationEmitter
 
     private static ReadOnlySpan<byte> SpecimenClose => "\"}"u8;
 
-    private static ReadOnlySpan<byte> MicOpen => "\",\"valueQuantity\":"u8;
-
-    private static ReadOnlySpan<byte> InterpretationAfterMic =>
-        ",\"interpretation\":[{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation\",\"code\":\""u8;
+    private static ReadOnlySpan<byte> MicOpen => ",\"valueQuantity\":"u8;
 
     private static ReadOnlySpan<byte> HasMemberOpen => ",\"hasMember\":["u8;
 
@@ -121,6 +120,8 @@ internal sealed class MicrobiologyObservationEmitter
         AppendString(values.EncounterId, span, ref position);
         Append(AfterEncounter, span, ref position);
         position += IsoInstantWriter.Write(values.EffectiveEpoch, TimePrecision.Second, span[position..]);
+        Append(Quote, span, ref position);
+        ObservationTemplate.AppendIssued(values.IssuedEpoch, span, ref position);
 
         if (values.Value is { System: { } valueSystem } systemValue)
         {
@@ -132,14 +133,14 @@ internal sealed class MicrobiologyObservationEmitter
         {
             AppendCoding(ValueOpen, value, ValueClose, span, ref position);
         }
-        else if (values.Mic is { } mic)
-        {
-            Append(MicOpen, span, ref position);
-            QuantityTemplate.AppendQuantity(mic.Value, MicUnit, MicUnit, span, ref position, mic.Comparator);
-            AppendCoding(InterpretationAfterMic, values.Interpretation!.Value, InterpretationClose, span, ref position);
-        }
         else
         {
+            if (values.Mic is { } mic)
+            {
+                Append(MicOpen, span, ref position);
+                QuantityTemplate.AppendQuantity(mic.Value, MicUnit, MicUnit, span, ref position, mic.Comparator);
+            }
+
             AppendCoding(InterpretationOpen, values.Interpretation!.Value, InterpretationClose, span, ref position);
         }
 
@@ -203,9 +204,9 @@ internal sealed class MicrobiologyObservationEmitter
         {
             CodedValue interpretation = values.Interpretation!.Value;
             length += (values.Mic is { } mic
-                    ? MicOpen.Length + QuantityTemplate.MaxLength(MicUnit, MicUnit, mic.Comparator, comparatorName: $"{nameof(values)}.{nameof(values.Mic)}.{nameof(mic.Comparator)}") + InterpretationAfterMic.Length
-                    : InterpretationOpen.Length)
-                + ObservationTemplate.AfterCode.Length + InterpretationClose.Length
+                    ? MicOpen.Length + QuantityTemplate.MaxLength(MicUnit, MicUnit, mic.Comparator, comparatorName: $"{nameof(values)}.{nameof(values.Mic)}.{nameof(mic.Comparator)}")
+                    : 0)
+                + InterpretationOpen.Length + ObservationTemplate.AfterCode.Length + InterpretationClose.Length
                 + SlotLength(interpretation.Code, $"{nameof(values)}.{nameof(values.Interpretation)}.{nameof(interpretation.Code)}")
                 + SlotLength(interpretation.Display, $"{nameof(values)}.{nameof(values.Interpretation)}.{nameof(interpretation.Display)}");
         }

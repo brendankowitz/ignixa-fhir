@@ -442,8 +442,10 @@ public class ChartingProviderTests
             ((string)coding["system"]!).ShouldBe("http://terminology.hl7.org/CodeSystem/data-absent-reason");
             ((string)coding["code"]!).ShouldBe("not-performed");
             ((string)coding["display"]!).ShouldBe("Not Performed");
+            ((string)observation["status"]!).ShouldBe("cancelled");
         }
 
+        vitals.Except(absent).ShouldAllBe(o => (string)o["status"]! == "final");
         AssertShare(absent.Count, vitals.Count, ChartingProvider.EdVitalSignsNotPerformedShare);
         EngineRuns.Parse(Run, ResourceKind.IcuChartObservation).ShouldAllBe(o => !o.ContainsKey("dataAbsentReason"));
     }

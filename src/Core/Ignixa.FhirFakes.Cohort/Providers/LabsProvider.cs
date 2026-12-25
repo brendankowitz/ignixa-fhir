@@ -33,8 +33,8 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// Standard shapes (FHIR R4 Observation; every share authored, see <c>default-model.sources.md</c>): a draw's results are
 /// <c>issued</c> together, a uniform instant <see cref="TurnaroundMinSeconds"/> to <see cref="TurnaroundMaxSeconds"/> after
 /// collection. A share (<see cref="RejectedSpecimenShare"/>) of draws is rejected by the laboratory: each of its results is
-/// written with <c>dataAbsentReason</c> <c>not-performed</c> and the note <see cref="RejectedSpecimenNote"/> instead of a
-/// value and interpretation, unless a placeholder replaces it (the placeholder fault wins, as it does over a value).
+/// <c>cancelled</c>, never corrected, and written with <c>dataAbsentReason</c> <c>not-performed</c> and the note <see cref="RejectedSpecimenNote"/> instead of a
+/// value and interpretation, unless a placeholder replaces the reason (the placeholder fault wins, as it does over a value).
 /// </para>
 /// <para>
 /// Draws: <see cref="CountScope"/> at slot = stay ordinal; <see cref="TimeScope"/>, <see cref="PanelScope"/>,
@@ -281,7 +281,7 @@ internal sealed class LabsProvider : ICohortProvider
             EffectivePrecision: LeafFaults.Time(in faults),
             CodeForm: LeafFaults.Code(in faults, freeText: false),
             UnitCode: unitCode,
-            Corrected: faults.Inject(FaultKind.CorrectedStatus),
+            Status: result.Rejected && !redrawn ? ObservationStatus.Cancelled : faults.Inject(FaultKind.CorrectedStatus) ? ObservationStatus.Corrected : ObservationStatus.Final,
             Narrative: faults.Inject(FaultKind.BoilerplateNarrative),
             System: item.System,
             IssuedEpoch: result.Issued,

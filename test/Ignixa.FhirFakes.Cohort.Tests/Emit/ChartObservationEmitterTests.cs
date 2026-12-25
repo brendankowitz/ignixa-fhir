@@ -66,7 +66,7 @@ public class ChartObservationEmitterTests
             ScaledDecimal.Round(72, 0),
             "mmHg",
             UnitCode: "mm[Hg]",
-            Corrected: true),
+            Status: ObservationStatus.Corrected),
     ];
 
     [Fact]
@@ -211,6 +211,7 @@ public class ChartObservationEmitterTests
         {
             Value = null,
             DataAbsentReason = new CodedValue("not-performed", "Not Performed"),
+            Status = ObservationStatus.Cancelled,
             ReferenceLow = new ScaledDecimal(60, 0),
             ReferenceHigh = new ScaledDecimal(100, 0),
         };
@@ -222,6 +223,7 @@ public class ChartObservationEmitterTests
         // Assert
         JsonElement root = ParseRoot(Encoding.UTF8.GetString(output.WrittenSpan));
         root.EnumerateObject().Select(p => p.Name).TakeLast(3).ShouldBe(["effectiveDateTime", "dataAbsentReason", "referenceRange"]);
+        root.GetProperty("status").GetString().ShouldBe("cancelled");
         JsonElement coding = root.GetProperty("dataAbsentReason").GetProperty("coding")[0];
         coding.GetProperty("system").GetString().ShouldBe("http://terminology.hl7.org/CodeSystem/data-absent-reason");
         coding.GetProperty("code").GetString().ShouldBe("not-performed");
@@ -331,11 +333,11 @@ public class ChartObservationEmitterTests
         [
             .. Rows,
             new(worst, worst, worst, worst, worst, worst, 1_700_000_000, new ScaledDecimal(long.MinValue, 18), worst),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, new ScaledDecimal(long.MinValue, 18), worst, worst, Corrected: true),
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, new ScaledDecimal(long.MinValue, 18), worst, worst, Status: ObservationStatus.Corrected),
             new(worst, worst, worst, worst, worst, worst, 1_700_000_000, DecimalLiteral.WithFloatNoise(new ScaledDecimal(long.MinValue, 18)), worst, worst),
             new(worst, worst, worst, worst, worst, worst, 1_700_000_000, DecimalLiteral.WithFloatNoise(new ScaledDecimal(long.MaxValue, 0)), Unit: null),
             new(worst, worst, worst, worst, worst, worst, 1_700_000_000, new ScaledDecimal(long.MinValue, 18), Unit: null, worst),
-            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, DecimalLiteral.WithFloatNoise(new ScaledDecimal(long.MinValue, 18)), worst, worst, Corrected: true, System: worst)
+            new(worst, worst, worst, worst, worst, worst, 1_700_000_000, DecimalLiteral.WithFloatNoise(new ScaledDecimal(long.MinValue, 18)), worst, worst, Status: ObservationStatus.Corrected, System: worst)
             {
                 IssuedEpoch = 1_700_000_000,
                 ReferenceLow = new ScaledDecimal(long.MinValue, 18),
