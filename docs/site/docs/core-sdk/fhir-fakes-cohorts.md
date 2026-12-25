@@ -78,7 +78,7 @@ ignixa-cohort run --seed 42 --patients 100 --out ./out
 This writes about 0.9 GB of raw NDJSON and an `import-manifest.json`, a `$import` request that lists every part. By default
 its URLs are `file://` ones on this machine, which an Ignixa server cannot import from: pass `--url-prefix` for the
 server's storage first (see [Load with $import](#load-with-import)). The shipped default model
-averages roughly 9,100 resources and 8.4 MB per patient, 72% of them charted ICU observations; this run's first 100
+averages roughly 9,100 resources and 8.5 MB per patient, 72% of them charted ICU observations; this run's first 100
 patients run heavier than that average:
 
 ```text
@@ -120,14 +120,14 @@ cancellation never replaces the original message: it is reported on standard err
   computed by an owned daylight-saving rule.
 - **Canonicals are neutral**: profiles and code systems live under `http://ignixa.dev/fhir/cohort/...` and are model
   data (`canonicals.*`), so you can patch them.
-- **Standard element shapes.** Patients carry a de-identified official name (`Patient_` and the record number), the
+- **Standard element shapes.** Patients carry a synthetic official name (`Synthetic-` and the record number), the
   US Core race, ethnicity and birth-sex extensions, a marital status and a preferred language; encounters carry a usual
   identifier assigned by the facility, the class display and a SNOMED CT type, hospital stays an HL7 priority and
   hospital service, and ED visits the patient's arrival source. Observations carry category displays and an `issued`
   instant; a share of ICU chart rounds carries reference ranges and a text heart rhythm, every triage records a text
-  chief complaint, and a few ED vital signs and rejected lab draws carry a `dataAbsentReason` instead of a value (a
-  rejected lab result also a note). A culture lists its organisms and an organism its susceptibilities as `hasMember`
-  (each keeps its `derivedFrom`), and most susceptibilities report a MIC with a comparator. ICU procedures carry a
+  chief complaint, and a few ED vital signs and rejected lab draws are `cancelled` with a `dataAbsentReason` instead of a
+  value (a rejected lab result also a note). A culture lists its organisms and an organism its susceptibilities as
+  `hasMember` (each keeps its `derivedFrom`); each is effective at collection and `issued` when its stage is reported. Most susceptibilities report a MIC with a comparator. ICU procedures carry a
   SNOMED CT category and, where it has one, a body site. Codes and shares are authored from public standards,
   statistics and practice rationale, listed in
   [`default-model.sources.md`](https://github.com/brendankowitz/ignixa-fhir/blob/main/src/Core/Ignixa.FhirFakes.Cohort/Resources/default-model.sources.md).
@@ -144,8 +144,8 @@ print it with `ignixa-cohort model show`.
 | `timeline` | Time zone rule, gaps between admissions, ED-to-admission hours. |
 | `topology` | Stays per patient, length of stay (LOS) and its bins, ED and ICU shares, ICU LOS, units, patients per facility, admit source (removing it also removes the ED visit's arrival source) and discharge disposition. |
 | `volumes` | Per-stay event counts for each volume group, by LOS bin, with a `density` multiplier each. |
-| `chains` | Shares and counts of linked resources: request to dispense to administration, test to organism to susceptibility. |
-| `items` | Catalogs keyed by code: `lab`, `chart`, `diagnosis`, `procedure`, `drug`, `compound` and more, with displays, units, value distributions and reference ranges. An entry may name its code's `system` (an absolute URI); without one, its code is written in the catalog's standard terminology (LOINC, SNOMED CT, ICD-10-CM, ICD-10-PCS or RxNorm). A `drug` or `compound` may carry `dosing` (dose and unit, SNOMED CT route and method, a timing-abbreviation frequency, an optional infusion duration and rate), written as the dosage of its orders, hospital dispenses and administrations; a `compound` may carry its own `code`, written where a resource codes its medication inline. |
+| `chains` | Shares and counts of linked resources: request to dispense to administration, test to organism to susceptibility. A request's administrations are the doses *planned*: they are given on its drug's frequency and stop at the discharge. |
+| `items` | Catalogs keyed by code: `lab`, `chart`, `diagnosis`, `procedure`, `drug`, `compound` and more, with displays, units, value distributions and reference ranges. An entry may name its code's `system` (an absolute URI); without one, its code is written in the catalog's standard terminology (LOINC, SNOMED CT, ICD-10-CM, ICD-10-PCS or RxNorm). A `drug` or `compound` may carry `dosing` (dose and unit, SNOMED CT route and method, a timing-abbreviation frequency, an optional infusion duration and rate), written as the dosage of its orders, hospital dispenses and administrations; the frequency spaces its ward administrations, and an ICU infusion lasts the dose over the rate, which must be per hour or minute in the dose's kind of unit; a `compound` may carry its own `code`, written where a resource codes its medication inline. |
 | `panels` | Lab panels: the items reported together from one specimen, a weight, and an optional correlation matrix. |
 | `baselines` | Per-item, per-patient variance share and lag-1 autocorrelation. |
 | `messiness` | `scale` and the per-fault, per-kind rates (`messiness.faults.<Fault>.<Kind>`). |
@@ -230,13 +230,14 @@ codes. A density of `0` removes the group.
 
 | Tier | What values get |
 |---|---|
-| `independent` (default) | Each value is drawn from the item's marginal distribution on its own. |
+| `independent` | Each value is drawn from the item's marginal distribution on its own. |
 | `baseline` | Adds each patient's random effect from `baselines.<item>.betweenPatientShare`. |
-| `correlated` | Also correlates a lab panel's items through `panels.<panel>.correlation`, and chains successive values within a stay by `baselines.<item>.lag1` (AR(1)). |
+| `correlated` (default) | Also correlates a lab panel's items through `panels.<panel>.correlation`, and chains successive values within a stay by `baselines.<item>.lag1` (AR(1)). |
 
-Every tier keeps each item's marginal distribution. **Learned panels and baselines only take effect when a run selects
-them** with `--fidelity labs=correlated` (and `--fidelity charting=correlated` for charted baselines): `learn` does not
-learn fidelity, and the default tiers are `independent`.
+Every tier keeps each item's marginal distribution, and keeps a round's blood pressures coherent: diastolic, mean and
+systolic are correlated and always in that order. `learn` does not learn fidelity: a learned layer runs at the default
+`correlated` tiers, which use its panels and baselines, unless `--fidelity` selects another. `independent` generates labs and
+charting fastest and suits load tests that never read values.
 
 ### Overlays
 
@@ -325,7 +326,7 @@ ignixa-cohort run --density lab=10 --patients 1000 --out ./lab-heavy
 ```
 
 **A new lab item correlated with an existing panel.** Add the item, put it in a panel (a merge patch replaces arrays
-whole, so give the full `items` list and correlation matrix), give it a baseline, and select the `correlated` tier. Save as
+whole, so give the full `items` list and correlation matrix), and give it a baseline; the default `correlated` tier reads both. Save as
 `ionized-calcium.json`:
 
 ```json
@@ -359,8 +360,8 @@ whole, so give the full `items` list and correlation matrix), give it a baseline
 ```
 
 ```bash
-ignixa-cohort model validate --model ./ionized-calcium.json --fidelity labs=correlated
-ignixa-cohort run --model ./ionized-calcium.json --fidelity labs=correlated --patients 1000 --out ./ionized-calcium
+ignixa-cohort model validate --model ./ionized-calcium.json
+ignixa-cohort run --model ./ionized-calcium.json --patients 1000 --out ./ionized-calcium
 ```
 
 The correlation matrix must be symmetric with a unit diagonal and positive definite, and an item may be in only one
@@ -511,13 +512,11 @@ Records whose kind does not resolve are counted in the learned model's `support.
 # Learn a model layer (a --model file) from a directory, a .zip, or a .ndjson / .ndjson.gz file
 ignixa-cohort learn --input ./my-corpus --kinds ./my-corpus.kinds.json --out ./my.cohort.json
 
-# Generate from it, selecting the learned panels and baselines
-ignixa-cohort run --model ./my.cohort.json --fidelity labs=correlated --fidelity charting=correlated \
-  --seed 42 --patients 100 --out ./out-learned
+# Generate from it; the default correlated tiers use the learned panels and baselines
+ignixa-cohort run --model ./my.cohort.json --seed 42 --patients 100 --out ./out-learned
 
 # Check the generated sample against the model
-ignixa-cohort verify --model ./my.cohort.json --fidelity labs=correlated --fidelity charting=correlated \
-  --sample ./out-learned
+ignixa-cohort verify --model ./my.cohort.json --sample ./out-learned
 
 # Or check the corpus itself against the learned model, with your kind map
 ignixa-cohort verify --model ./my.cohort.json --sample ./my-corpus --kinds ./my-corpus.kinds.json --report ./my-corpus-verify

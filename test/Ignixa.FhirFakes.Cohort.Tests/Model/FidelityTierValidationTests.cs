@@ -34,13 +34,13 @@ public class FidelityTierValidationTests
         LoadOverDefaultErrors("{\"fidelity\":{\"" + provider + "\":\"Correlated\"}}").Select(e => e.JsonPath).ShouldBe([$"$.fidelity.{provider}"]);
 
     [Fact]
-    public void GivenDefaultModel_WhenLoaded_ThenTiersIndependentWithAuthoredBaselinesAndCorrelations()
+    public void GivenDefaultModel_WhenLoaded_ThenTiersCorrelatedWithAuthoredBaselinesAndCorrelations()
     {
         // Act
         CohortModel model = ModelLoader.LoadDefault().Model;
 
         // Assert
-        model.Fidelity.ShouldBe(new FidelitySection());
+        model.Fidelity.ShouldBe(new FidelitySection { Labs = "correlated", Charting = "correlated" });
         model.Baselines.ShouldNotBeEmpty();
         model.Panels["blood-count"].Correlation.ShouldNotBeNull();
     }
