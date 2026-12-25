@@ -14,7 +14,7 @@ namespace Ignixa.FhirFakes.Cohort.Tests.Support;
 
 /// <summary>
 /// Validates one compact JSON resource against the FHIR R4 core StructureDefinition of its type at
-/// <see cref="ValidationDepth.Spec"/> and returns its Error and Fatal issues as text. Shared, since
+/// <see cref="ValidationDepth.Full"/> (FHIR invariants included) and returns its Error and Fatal issues as text. Shared, since
 /// the schema provider and resolver are expensive to build and safe to reuse.
 /// </summary>
 internal static class R4Validator
@@ -31,7 +31,7 @@ internal static class R4Validator
 
         ValidationResult result = schema.Validate(
             JsonNodeSourceNode.Create(((IMutableJsonNode)resource).MutableNode).ToElement(SchemaProvider),
-            new ValidationSettings { Depth = ValidationDepth.Spec });
+            new ValidationSettings { Depth = ValidationDepth.Full });
 
         return
         [
