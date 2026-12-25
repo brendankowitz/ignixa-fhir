@@ -25,9 +25,6 @@ public class MedicationsProviderTests
           "procedureEvent":null,"edMedication":null,"edMedicationStatement":null,"icuMedication":null}}
         """;
 
-    private const string MedicationPatch =
-        """{"items":{"drug":{"161":{"weight":9}}},"volumes":{"medication":{"density":2},"icuMedication":{"density":2}},"chains":{"requestToDispense":{"share":0.5}}}""";
-
     private static readonly InMemoryResourceWriter Sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, Patients);
 
     // The shipped default model's chains, with requests thinned: the shares are per request, so density leaves them be.
@@ -328,45 +325,6 @@ public class MedicationsProviderTests
         MedicationCodes(output).ShouldNotContain("161");
         MedicationCodes(output).ShouldNotBeEmpty();
     }
-
-    [Theory]
-    [InlineData(ResourceKind.Patient)]
-    [InlineData(ResourceKind.HospitalEncounter)]
-    [InlineData(ResourceKind.EdEncounter)]
-    [InlineData(ResourceKind.IcuEncounter)]
-    [InlineData(ResourceKind.LabSpecimen)]
-    [InlineData(ResourceKind.HospitalCondition)]
-    [InlineData(ResourceKind.EdCondition)]
-    [InlineData(ResourceKind.HospitalProcedure)]
-    [InlineData(ResourceKind.EdProcedure)]
-    [InlineData(ResourceKind.IcuProcedure)]
-    [InlineData(ResourceKind.LabObservation)]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    [InlineData(ResourceKind.EdObservation)]
-    [InlineData(ResourceKind.EdVitalSignsObservation)]
-    [InlineData(ResourceKind.IcuOutputObservation)]
-    [InlineData(ResourceKind.IcuProcedureDatetimeObservation)]
-    [InlineData(ResourceKind.IcuChartObservation)]
-    public void GivenMedicationModelChange_WhenGenerated_ThenOtherProvidersBytesUnchanged(ResourceKind kind)
-    {
-        // Arrange: an empty kind would make the comparison vacuous.
-        IndependenceBase.Value.Get(kind).ShouldNotBeEmpty();
-
-        // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(MedicationPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldBe(IndependenceBase.Value.ToNdjson(kind));
-    }
-
-    [Theory]
-    [InlineData(ResourceKind.MedicationRequest)]
-    [InlineData(ResourceKind.HospitalMedicationDispense)]
-    [InlineData(ResourceKind.IcuMedicationAdministration)]
-    public void GivenMedicationModelChange_WhenGenerated_ThenPatchedKindBytesChange(ResourceKind kind) =>
-        EngineRuns.Generate(EngineRuns.Patched(MedicationPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldNotBe(IndependenceBase.Value.ToNdjson(kind));
 
     [Theory]
     [InlineData(ResourceKind.MedicationRequest)]

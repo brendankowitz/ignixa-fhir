@@ -163,18 +163,22 @@ into the learner with no files, and `ModelVerifier` checks the learned layer aga
 the model's own thresholds. Chart density is 0.05 and labs, medication orders, ICU medications and ICU outputs are at
 0.1, which keeps each run near a minute and a half; every other group is at full density. The thinning is a deliberate
 trade for CI time, and it makes estimation harder, not easier: fewer events per stay leave lag-1 fewer pairs and the
-count tables fewer events per bin. It runs twice: at the default fidelity, and with labs and charting at the correlated
-tier, so that panel correlations and baselines carry real values. It runs on one target framework (net10.0), since it
+count tables fewer events per bin. It runs twice: at the default correlated tiers, so that panel correlations and baselines
+carry real values, and at the independent tier with the lab and charting groups alone, since a tier changes no other
+kind's bytes. It runs on one target framework (net10.0), since it
 checks the learner and the engine, not the runtime.
 
 | Fidelity | Records | Checks | Passed | Failed | Skipped | Wall clock |
 |---|---:|---:|---:|---:|---:|---:|
-| independent | 7,455,260 | 299 | 280 | 0 | 19 | 87 s |
-| correlated | 7,455,260 | 299 | 280 | 0 | 19 | 88 s |
+| correlated (default), every group | 7,139,420 | 373 | 351 | 0 | 22 | 313 s |
+| independent, labs and charting | 5,404,749 | 281 | 236 | 0 | 45 | 307 s |
 
-The two tiers ran in parallel, one thread each. Every skip is one of two documented kinds: the drug formulary, which is
-not learned from a sample with compound picks, and 18 cells the learner suppressed below 10 patients (two rare culture
-tests' positivity, and resistance and intermediate shares of eight rarely tested antibiotics). Every measured check's
+The two runs shared a busy machine, one thread each; the cost is linear in records, about 30 µs of CPU each, four fifths of
+it in the learner. The independent run skips what it does not generate. Every skip of the correlated run is one of two
+documented kinds: the drug formulary, which is
+not learned from a sample with compound picks, and 21 cells the learner suppressed below 10 patients (two rare culture
+tests' positivity, resistance and intermediate shares of eight rarely tested antibiotics, and the corrected-status rate of
+the three microbiology result kinds). Every measured check's
 allowance rests on counts the learner recorded for its cell.
 
 The round trip passed with the first learner; one estimator was improved on the way. A baseline's lag-1 was read off the
@@ -222,6 +226,21 @@ patients, chart density 0.1) `plan` calibrated on 700 patients estimates 3,138,2
 −1.0% and −1.1% of the run's manifest (3,169,970 resources, 3,183,069,291 bytes; tolerance ±5%). The re-authored
 medication presence shares that followed moved bytes per patient by about +0.1% (the table shows the re-measured
 value); the CI-scale and throughput figures below were measured just before that change and stay within tolerance.
+
+
+**Clinical coherence and recalibration.** Labs and charting default to the correlated tier; a round's diastolic, mean and
+systolic pressures are correlated and ordered in every tier; ward doses follow their order's frequency until the discharge;
+an ICU infusion lasts its dose over its rate; microbiology is effective at collection and issued a turnaround per stage
+later; and results not performed are `cancelled`. `DefaultModelCoherenceTests` holds a clean default run to each. Ward doses
+cut at the discharge took resources to −5.2%, so two authored values rose (`volumes.medication` 7 to 9 orders per hospital
+day, planned doses per administered order from a median of 7 to 12): 9,087 resources (−2.3%) and 8,444,415 bytes (+1.7%)
+per patient, chart share 0.717, lab share 0.126, top 1% of patients 7.9% of patient bytes. `verify` compares administrations
+per order with a simulation of the expected model through the engine's own schedule, and still fails a run with half or
+twice the planned doses at 3,000 patients.
+
+**Cost of the correlated default.** One thread into a null sink, both tiers of one build measured alternately on a shared
+machine, eight runs each of 100 patients: a median of 550 MB/s of CPU time independent and 497 MB/s correlated, 10% less.
+The BenchmarkDotNet figures below are of the independent tier on a quiet machine.
 
 **Throughput (engine version 5).** BenchmarkDotNet, .NET 10, one thread into a null sink, the default model's first
 100 patients: 988 MB/s per core at full density (889,098,051 NDJSON bytes in 899.9 ms; 1.06 M resources/s) and

@@ -34,6 +34,8 @@ public class ChartingProviderTests
 
     private static readonly InMemoryResourceWriter Run = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, Patients);
 
+    private static readonly Lazy<InMemoryResourceWriter> PatchedRun = new(() => EngineRuns.Generate(EngineRuns.Patched(ChartingPatch), Seed, 0, Patients));
+
     public static TheoryData<ResourceKind> NonChartingKinds() => [.. EngineRuns.PatientKinds.Except(EngineRuns.ChartingKinds)];
 
     private static readonly ResourceKind[] NewKinds =
@@ -160,30 +162,31 @@ public class ChartingProviderTests
             0,
             Patients);
         ItemsSection items = EngineRuns.GoldenModel.Model.Items;
-        List<JsonObject> hospitalStays = [.. EngineRuns.Parse(output, ResourceKind.HospitalEncounter)];
+        Dictionary<string, JsonObject> hospitalStays = EngineRuns.Parse(output, ResourceKind.HospitalEncounter).ToDictionary(h => $"Encounter/{h["id"]}");
+        Dictionary<ResourceKind, Dictionary<string, int>> counts = NewKinds.ToDictionary(
+            kind => kind, kind => EngineRuns.Parse(output, kind).CountBy(o => (string)o["encounter"]!["reference"]!).ToDictionary());
 
         // Act / Assert
         foreach (JsonObject icu in EngineRuns.Parse(output, ResourceKind.IcuEncounter))
         {
             int events = Events(Days(icu));
-            Count(output, ResourceKind.IcuOutputObservation, icu).ShouldBe(events * items.Output.Count);
-            Count(output, ResourceKind.IcuProcedureDatetimeObservation, icu).ShouldBe(events);
+            Count(ResourceKind.IcuOutputObservation, icu).ShouldBe(events * items.Output.Count);
+            Count(ResourceKind.IcuProcedureDatetimeObservation, icu).ShouldBe(events);
         }
 
         foreach (JsonObject ed in EngineRuns.Parse(output, ResourceKind.EdEncounter))
         {
-            JsonObject stay = hospitalStays.Single(h => $"Encounter/{h["id"]}" == (string)ed["partOf"]!["reference"]!);
+            JsonObject stay = hospitalStays[(string)ed["partOf"]!["reference"]!];
             int events = Events(Days(stay));
-            Count(output, ResourceKind.EdVitalSignsObservation, ed).ShouldBe(events * items.EdVitalSigns.Count);
-            Count(output, ResourceKind.EdObservation, ed).ShouldBe(events * (items.EdTriage.Count + 1));
+            Count(ResourceKind.EdVitalSignsObservation, ed).ShouldBe(events * items.EdVitalSigns.Count);
+            Count(ResourceKind.EdObservation, ed).ShouldBe(events * (items.EdTriage.Count + 1));
         }
 
         static double Days(JsonObject encounter) => (Instant(encounter["period"]!["end"]) - Instant(encounter["period"]!["start"])).TotalDays;
 
         static int Events(double days) => days < 2 ? 1 : days < 7 ? 2 : 3;
 
-        static int Count(InMemoryResourceWriter writer, ResourceKind kind, JsonObject encounter) =>
-            EngineRuns.Parse(writer, kind).Count(o => (string)o["encounter"]!["reference"]! == $"Encounter/{encounter["id"]}");
+        int Count(ResourceKind kind, JsonObject encounter) => counts[kind].GetValueOrDefault($"Encounter/{encounter["id"]}");
     }
 
     [Theory]
@@ -194,14 +197,14 @@ public class ChartingProviderTests
         Run.Get(kind).ShouldNotBeEmpty();
 
         // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(ChartingPatch), Seed, 0, Patients).ToNdjson(kind).ShouldBe(Run.ToNdjson(kind));
+        PatchedRun.Value.ToNdjson(kind).ShouldBe(Run.ToNdjson(kind));
     }
 
     [Fact]
     public void GivenNewChartingGroupsChange_WhenGenerated_ThenIcuChartBytesUnchangedAndNewKindsChange()
     {
         // Act
-        InMemoryResourceWriter patched = EngineRuns.Generate(EngineRuns.Patched(ChartingPatch), Seed, 0, Patients);
+        InMemoryResourceWriter patched = PatchedRun.Value;
 
         // Assert
         patched.ToNdjson(ResourceKind.IcuChartObservation).ShouldBe(Run.ToNdjson(ResourceKind.IcuChartObservation));

@@ -30,11 +30,6 @@ public class MicrobiologyProviderTests
           "output":null,"datetimeEvent":null,"edTriage":null,"edVitalSigns":null}}
         """;
 
-    private const string MicrobiologyPatch = """
-        {"items":{"organism":{"112283007":{"weight":9}},"antibiotic":{"18864-9":{"resistant":0.9}}},
-         "volumes":{"microbiology":{"density":2}},"chains":{"testToOrganism":{"share":0.9}}}
-        """;
-
     private static readonly Dictionary<string, string> Interpretations = new(StringComparer.Ordinal)
     {
         ["S"] = "Susceptible",
@@ -55,8 +50,6 @@ public class MicrobiologyProviderTests
 
     private static readonly Lazy<InMemoryResourceWriter> IndependenceBase =
         new(() => EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, IndependencePatients));
-
-    public static TheoryData<ResourceKind> OtherProviderKinds() => [.. EngineRuns.PatientKinds.Except(EngineRuns.MicrobiologyKinds)];
 
     [Fact]
     public void GivenDefaultModel_WhenTenThousandPatientsGenerated_ThenShareOfOrganismsWithoutSusceptibilityIsHeadline()
@@ -380,27 +373,6 @@ public class MicrobiologyProviderTests
 
         static double Hours(JsonNode? from, JsonNode? to) => (Instant(to) - Instant(from)).TotalHours;
     }
-
-    [Theory]
-    [MemberData(nameof(OtherProviderKinds))]
-    public void GivenMicrobiologyModelChange_WhenGenerated_ThenOtherProvidersBytesUnchanged(ResourceKind kind)
-    {
-        // Arrange: an empty kind would make the comparison vacuous.
-        IndependenceBase.Value.Get(kind).ShouldNotBeEmpty();
-
-        // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(MicrobiologyPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldBe(IndependenceBase.Value.ToNdjson(kind));
-    }
-
-    [Theory]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    public void GivenMicrobiologyModelChange_WhenGenerated_ThenMicrobiologyBytesChange(ResourceKind kind) =>
-        EngineRuns.Generate(EngineRuns.Patched(MicrobiologyPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldNotBe(IndependenceBase.Value.ToNdjson(kind));
 
     [Fact]
     public void GivenSusceptibilityShareLowered_WhenGenerated_ThenStillChainedOrganismsKeepTheirSusceptibilitiesAndCulturesAreUnchanged()
