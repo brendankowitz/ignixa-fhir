@@ -107,6 +107,51 @@ public sealed class VerifyCommandTests(VerifyCommandTests.Runs runs) : IClassFix
         }
     }
 
+    [Theory]
+    [InlineData("Condition", "\"I10\"", "fail distinctPickWeights $.items.diagnosis; the model draws I10 ")]
+    [InlineData("icu-chart", "\"8867-4\"", "fail quantiles $.items.chart.8867-4.values; the model shows it in about ")]
+    public async Task GivenARunWithEveryLineOfACommonCodeStripped_WhenVerified_ThenItFailsNamingTheCode(string directory, string code, string failure)
+    {
+        // Arrange
+        string sample = _temp.Sub("stripped");
+        CopyDirectory(runs.CleanRun, sample);
+        Directory.Delete(Path.Combine(sample, "_verify"), recursive: true);
+        int stripped = 0;
+        foreach (string file in Directory.EnumerateFiles(sample, "*.ndjson", SearchOption.AllDirectories).Where(file => file.Contains(directory, StringComparison.Ordinal)))
+        {
+            string[] lines = await File.ReadAllLinesAsync(file);
+            string[] kept = [.. lines.Where(line => !line.Contains(code, StringComparison.Ordinal))];
+            stripped += lines.Length - kept.Length;
+            await File.WriteAllLinesAsync(file, kept);
+        }
+
+        stripped.ShouldBeGreaterThan(100);
+
+        // Act
+        VerifyResult result = await runs.VerifyAsync(sample, _temp.Sub("report"));
+
+        // Assert
+        result.Exit.ShouldBe(ExitCodes.Error);
+        result.Output.ShouldStartWith("Verification FAILED: 1 failed");
+        result.Error.ShouldContain(failure);
+    }
+
+    [Fact]
+    public async Task GivenARunItsCapCuts_WhenVerifiedAgainstTheSameModel_ThenExitZero()
+    {
+        // Arrange
+        string sample = _temp.Sub("capped");
+        string[] cap = ["--set", "volumes.maxResourcesPerPatient=3000"];
+        await Runs.GenerateAsync(sample, "150", cap);
+
+        // Act
+        VerifyResult result = await runs.VerifyAsync(sample, _temp.Sub("report"), cap);
+
+        // Assert
+        result.Exit.ShouldBe(ExitCodes.Ok, result.Error);
+        Checks(result.Json).ShouldContain(check => (string?)check["note"] == "skipped: volumes.maxResourcesPerPatient cuts it");
+    }
+
     [Fact]
     public void GivenRunWithLabDensityDoubled_WhenVerifiedWithAReportDirectory_ThenTheReportsAreWrittenThere()
     {

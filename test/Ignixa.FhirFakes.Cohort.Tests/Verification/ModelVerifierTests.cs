@@ -3,8 +3,10 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
@@ -218,12 +220,11 @@ public class ModelVerifierTests
     }
 
     [Fact]
-    public void GivenVolumeGroupSuppressedInTheSample_WhenVerified_ThenItsChecksAreSkippedAsSuppressed()
+    public void GivenVolumeGroupSuppressedInASampleWhoseBinsAreThin_WhenVerified_ThenItsCheckIsSkippedAsSuppressed()
     {
-        // Arrange: the doubled lab group, withheld as the learner withholds a thin group.
-        JsonObject learned = VerifierSamples.DoubledLabs;
-        learned["volumes"]!.AsObject().Remove("lab");
-        learned["support"]!["volumes"]!["suppressedGroups"] = new JsonArray("lab");
+        // Arrange: a cell size the sample's thinnest LOS bin does not reach, under which the learner withholds the group.
+        JsonObject learned = WithLabWithheld(VerifierSamples.DoubledLabs);
+        learned["support"]!["minPatientsPerCell"] = VerifierSamples.Patients;
 
         // Act
         VerificationReport report = ModelVerifier.Verify(VerifierSamples.Model, learned);
@@ -232,7 +233,148 @@ public class ModelVerifierTests
         VerificationCheck check = report.Checks.Single(c => c.Path == "$.volumes.lab");
         check.Status.ShouldBe(CheckStatus.Skip);
         check.Note.ShouldBe("skipped: suppressed");
-        report.Passed.ShouldBeTrue(report.ToMarkdown());
+    }
+
+    [Fact]
+    public void GivenVolumeGroupSuppressedInASampleWithPatientsInEveryBin_WhenVerified_ThenItsCheckFails()
+    {
+        // Arrange: 200 patients hold far more than 10 in every LOS bin, so nothing but missing encounters withholds the group.
+        JsonObject learned = WithLabWithheld(VerifierSamples.Sample);
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(VerifierSamples.Model, learned);
+
+        // Assert
+        report.Checks.Where(check => check.Status == CheckStatus.Fail).Select(check => check.Path).ShouldBe(["$.volumes.lab"]);
+    }
+
+    [Fact]
+    public void GivenAGroupTheModelLacksSuppressedInTheSample_WhenVerified_ThenItsCheckFails()
+    {
+        // Arrange: the sample holds cultures, too few to learn, and the model draws none.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Model, """{ "volumes": { "microbiology": null } }""");
+        JsonObject learned = VerifierSamples.Sample;
+        learned["volumes"]!.AsObject().Remove("microbiology");
+        learned["support"]!["volumes"]!["suppressedGroups"] = new JsonArray("microbiology");
+
+        // Act
+        VerificationCheck check = ModelVerifier.Verify(model, learned).Checks.Single(c => c.Path == "$.volumes.microbiology");
+
+        // Assert
+        check.Status.ShouldBe(CheckStatus.Fail, check.ToString());
+        check.Note.ShouldBe("the model has no such group, but the sample has its events");
+    }
+
+    [Theory]
+    [InlineData(ResourceKind.HospitalCondition, ResourceKind.EdCondition, "I10", "$.items.diagnosis")]
+    [InlineData(ResourceKind.IcuChartObservation, ResourceKind.IcuChartObservation, "8867-4", "$.items.chart.8867-4.values")]
+    [InlineData(ResourceKind.LabObservation, ResourceKind.LabObservation, "718-7", "$.items.lab.718-7.values")]
+    public void GivenARunWithoutACommonCode_WhenVerified_ThenItsCheckFailsInsteadOfTakingItForSuppressed(ResourceKind kind, ResourceKind otherKind, string code, string path)
+    {
+        // Arrange: a sample that suppresses other cells, as every sample of this size does.
+        JsonObject learned = VerifierSamples.LearnWithout(
+            VerifierSamples.Model, VerifierSamples.Patients, (record, json) => (record == kind || record == otherKind) && json.IndexOf(Encoding.UTF8.GetBytes($"\"{code}\"")) >= 0);
+        ((long)learned["support"]!["items"]!["suppressedCells"]!).ShouldBeGreaterThan(0);
+
+        // Act
+        VerificationCheck check = ModelVerifier.Verify(VerifierSamples.Model, learned).Checks.Single(c => c.Path == path);
+
+        // Assert
+        check.Status.ShouldBe(CheckStatus.Fail, check.ToString());
+        check.Note.ShouldNotBeNull().ShouldContain(path == "$.items.diagnosis" ? code : "but the sample has fewer than the 10");
+    }
+
+    [Fact]
+    public void GivenARunHoldingACodeOnTooFewPatientsToLearnIt_WhenVerified_ThenTheCheckOfItsCatalogPasses()
+    {
+        // Arrange: 200 patients test few cultures, so most antibiotics rest on fewer than 10 of them.
+        JsonObject learned = VerifierSamples.Sample;
+        learned["items"]!["antibiotic"].ShouldSatisfyAllConditions(
+            catalog => (catalog?.AsObject().Count ?? 0).ShouldBeLessThan(VerifierSamples.Model.Model.Items.Antibiotic.Count));
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(VerifierSamples.Model, learned);
+
+        // Assert
+        report.Checks.Where(check => check.Path.StartsWith("$.items.antibiotic", StringComparison.Ordinal)).ShouldAllBe(check => check.Status != CheckStatus.Fail);
+    }
+
+    [Fact]
+    public void GivenARunWhoseHeaviestPatientsTheCapCuts_WhenVerified_ThenItPassesAndTheCutKindsChecksSayWhyTheyAreSkipped()
+    {
+        // Arrange: the cap drops ICU outputs, charting and more of the patients above it, never a diagnosis.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Model, """{ "volumes": { "maxResourcesPerPatient": 4000 } }""");
+        (JsonObject learned, long records) = VerifierSamples.LearnInProcess(model, model, VerifierSamples.Patients, VerifierSamples.Seed);
+        records.ShouldBeLessThan(VerifierSamples.LearnInProcess(VerifierSamples.Model, model, VerifierSamples.Patients, VerifierSamples.Seed).Records);
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(model, learned);
+
+        // Assert
+        report.Checks.Where(check => check.Status == CheckStatus.Fail).ShouldBeEmpty(report.ToMarkdown());
+        VerificationCheck[] cut = [.. report.Checks.Where(check => check.Note == "skipped: volumes.maxResourcesPerPatient cuts it")];
+        cut.Select(check => check.Path).ShouldContain("$.volumes.output");
+        cut.Select(check => check.Path).ShouldContain("$.volumes.chart");
+        report.Checks.Single(check => check.Path == "$.volumes.diagnosis.counts.long").Status.ShouldBe(CheckStatus.Pass);
+        report.Checks.Single(check => check.Path == "$.items.lab.718-7.values").Status.ShouldBe(CheckStatus.Pass);
+    }
+
+    [Fact]
+    public void GivenARunBelowTheCap_WhenVerified_ThenNoCheckIsSkippedForIt()
+    {
+        // Arrange
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Model, """{ "volumes": { "maxResourcesPerPatient": 10000000 } }""");
+
+        // Act
+        VerificationReport report = ModelVerifier.Verify(model, VerifierSamples.Sample);
+
+        // Assert
+        report.Checks.ShouldNotContain(check => check.Note != null && check.Note.Contains("maxResourcesPerPatient", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GivenSparseRuns_WhenVerified_ThenNoBaselineCheckFailsAndUnidentifiableOnesSaySo()
+    {
+        // Arrange: few draws per stay leave an item's lag-1 resting on a handful of within-stay pairs, whatever its patients.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.LabsOnly, """{ "volumes": { "lab": { "density": 0.05 } } }""");
+
+        // Act
+        VerificationCheck[] checks =
+        [
+            .. Enumerable.Range(100, 6).AsParallel()
+                .SelectMany(seed => ModelVerifier.Verify(model, VerifierSamples.LearnInProcess(model, model, VerifierSamples.Patients, (ulong)seed).Layer).Checks)
+                .Where(check => check.Name == VerificationThresholds.BaselinesName),
+        ];
+
+        // Assert
+        checks.Where(check => check.Status == CheckStatus.Fail).Select(check => check.ToString()).ShouldBeEmpty();
+        checks.Count(check => check.Status == CheckStatus.Pass && check.Path.EndsWith("lag1", StringComparison.Ordinal)).ShouldBeGreaterThan(50);
+        checks.ShouldContain(check => check.Note == "skipped: not identifiable at this sample size");
+    }
+
+    [Fact]
+    public void GivenAnItemInAnotherPanelToo_WhenVerified_ThenItsCorrelationIsExpectedAsTheOtherPanelsDrawsDiluteIt()
+    {
+        // Arrange: 2823-3 is drawn four times out of five in a panel of its own, which moves its chain and not 2160-0's.
+        EffectiveModel model = VerifierSamples.Patched(VerifierSamples.LabsOnly, """
+            {
+              "panels": {
+                "basic-metabolic": { "items": ["2823-3", "2160-0"], "weight": 1, "correlation": [[1, 0.9], [0.9, 1]] },
+                "potassium": { "items": ["2823-3"], "weight": 4 },
+                "blood-count": null, "magnesium-phosphate": null, "coagulation": null, "blood-gas": null, "hepatic-function": null, "lactate": null
+              },
+              "baselines": { "2823-3": { "betweenPatientShare": 0, "lag1": 0.9 }, "2160-0": { "betweenPatientShare": 0, "lag1": 0.9 } }
+            }
+            """);
+        (JsonObject learned, _) = VerifierSamples.LearnInProcess(model, model, 600, VerifierSamples.Seed);
+        ((double)learned["panels"]!["basic-metabolic"]!["correlation"]![0]![1]!).ShouldBeLessThan(0.7);
+
+        // Act
+        VerificationCheck check = ModelVerifier.Verify(model, learned).Checks.Single(c => c.Path == "$.panels.basic-metabolic.correlation");
+
+        // Assert
+        check.Status.ShouldBe(CheckStatus.Pass, check.ToString());
+        check.Measured!.Value.ShouldBeLessThan(0.1);
     }
 
     [Fact]
@@ -532,6 +674,14 @@ public class ModelVerifierTests
         json["checks"]!.AsArray().Count.ShouldBe(report.Checks.Count);
         ((int)json["summary"]!["failed"]!).ShouldBe(report.Checks.Count(check => check.Status == CheckStatus.Fail));
         json["checks"]![0]!.AsObject().Select(property => property.Key).ShouldBe(["name", "path", "status", "measured", "threshold", "note"]);
+    }
+
+    private static JsonObject WithLabWithheld(JsonObject learned)
+    {
+        learned["volumes"]!.AsObject().Remove("lab");
+        learned["support"]!["volumes"]!["suppressedGroups"] = new JsonArray("lab");
+        learned["support"]!["volumes"]!["suppressedCells"] = 3;
+        return learned;
     }
 
     private static double PatientsOf(JsonObject learned, string cell) => learned["support"]!["baselines"]!["cells"]![cell]!["patients"]!.Deserialize<double>();

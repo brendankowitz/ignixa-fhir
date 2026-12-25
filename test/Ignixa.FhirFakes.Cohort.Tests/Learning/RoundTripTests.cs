@@ -101,10 +101,8 @@ public class RoundTripTests(ITestOutputHelper output)
     private static readonly (string Path, string Note)[] LabsAndChartingExpectedSkips =
     [
         .. ChainNames.All.Select(chain => ($"$.chains.{chain}.share", NotObserved)),
-        .. ((string[])["diagnosis", "procedure", "edProcedure", "icuProcedure", "homeMedication", "organism"]).Select(catalog => ($"$.items.{catalog}", NotObserved)),
-        ("$.items.drug", "skipped: the formulary is not learned from a sample with compound picks"),
-        ("$.items.microTest", NotObserved),
-        ("$.items.antibiotic", NotObserved),
+        .. ((string[])["diagnosis", "procedure", "edProcedure", "icuProcedure", "homeMedication", "organism", "drug", "microTest", "antibiotic"])
+            .Select(catalog => ($"$.items.{catalog}", NotObserved)),
         .. FaultCatalogue.All.SelectMany(fault => fault.AppliesTo
             .Where(kind => !LabAndChartingKinds.Contains(kind))
             .Select(kind => ($"$.messiness.faults.{fault.Name}.{ResourceKinds.Get(kind).Name}", NotObserved))),

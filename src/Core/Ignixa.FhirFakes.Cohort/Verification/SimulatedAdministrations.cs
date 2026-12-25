@@ -25,7 +25,22 @@ internal static class SimulatedAdministrations
     private const int MaxAdministeredOrders = 500_000;
 
     /// <summary>The administrations per administered order under <paramref name="model"/>, or null when it administers none.</summary>
-    public static NumericCdf? PerOrder(EffectiveModel model)
+    public static NumericCdf? PerOrder(EffectiveModel model) => Orders(model) is { Count: > 0 } orders
+        ? NumericCdf.Of(new DistributionSpec(
+            DistributionFactory.MixtureFamily,
+            Value: null,
+            Knots: null,
+            Weights: null,
+            [.. orders.Select(entry => new MixtureComponentSpec(
+                entry.Value, new DistributionSpec(DistributionFactory.ConstFamily, entry.Key, Knots: null, Weights: null, Components: null)))]))
+        : null;
+
+    /// <summary>The mean administrations per administered order under <paramref name="model"/>, 0 when it administers none.</summary>
+    public static double MeanPerOrder(EffectiveModel model) =>
+        Orders(model) is { Count: > 0 } orders ? orders.Sum(entry => (double)entry.Key * entry.Value) / orders.Values.Sum() : 0;
+
+    // The administered orders by their administrations.
+    private static SortedDictionary<int, int> Orders(EffectiveModel model)
     {
         var sampler = new SkeletonSampler(model);
         var provider = new MedicationsProvider(CohortShapes.FromCanonicals(model.Model.Canonicals), model.Model);
@@ -42,14 +57,6 @@ internal static class SimulatedAdministrations
             }
         }
 
-        return administered == 0
-            ? null
-            : NumericCdf.Of(new DistributionSpec(
-                DistributionFactory.MixtureFamily,
-                Value: null,
-                Knots: null,
-                Weights: null,
-                [.. orders.Select(entry => new MixtureComponentSpec(
-                    entry.Value, new DistributionSpec(DistributionFactory.ConstFamily, entry.Key, Knots: null, Weights: null, Components: null)))]));
+        return orders;
     }
 }
