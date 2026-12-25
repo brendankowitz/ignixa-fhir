@@ -188,11 +188,7 @@ internal sealed class FaultCensus
     // The catalog whose code each code element of a kind carries, for the systems the census's given catalogs declare.
     private static readonly (ResourceKind Kind, int Element, string Catalog)[] CatalogElements =
     [
-        (ResourceKind.LabObservation, CodeElement, "lab"),
-        (ResourceKind.IcuChartObservation, CodeElement, "chart"),
-        (ResourceKind.IcuOutputObservation, CodeElement, "output"),
-        (ResourceKind.EdObservation, CodeElement, "edTriage"),
-        (ResourceKind.EdVitalSignsObservation, CodeElement, "edVitalSigns"),
+        .. ItemsSection.MeasuredCatalogKinds.Select(catalog => (catalog.Kind, CodeElement, catalog.Name)),
         (ResourceKind.IcuProcedureDatetimeObservation, CodeElement, "datetimeEvent"),
         (ResourceKind.HospitalCondition, CodeElement, "diagnosis"),
         (ResourceKind.EdCondition, CodeElement, "diagnosis"),

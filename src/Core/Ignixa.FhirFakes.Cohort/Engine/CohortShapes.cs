@@ -11,10 +11,10 @@ namespace Ignixa.FhirFakes.Cohort.Engine;
 
 /// <summary>
 /// The emitter shapes of every kind the engine emits, built once per engine. Profiles and identifier systems come
-/// from the model's patchable, neutral <c>canonicals</c>; code systems fixed by their specifications
-/// (LOINC, HL7 terminology, ICD-10-CM, ICD-10-PCS, SNOMED CT) and each charting kind's observation category are constants
-/// here, since <c>items</c> are keyed by codes of those systems (<see cref="CatalogSystems"/>); a catalog entry naming its
-/// own <c>system</c> overrides its kind's for its code. The ICU chart, output and datetime kinds share the chart
+/// from the model's patchable, neutral <c>canonicals</c>; each coded kind's code system is its catalog's
+/// (<see cref="CatalogSystems"/>), since <c>items</c> are keyed by codes of it, and the other code systems and each charting
+/// kind's observation category are constants here; a catalog entry naming its own <c>system</c> overrides its kind's for its
+/// code. The ICU chart, output and datetime kinds share the chart
 /// identifier system and the two ED observation kinds share the ED one; identifiers stay unique per system because the kind
 /// is part of every identifier hash.
 /// </summary>
@@ -93,15 +93,13 @@ internal sealed record CohortShapes(
     /// </summary>
     public const string LocalCodeSystemKey = "localCodeSystem";
 
-    private const string Loinc = CodeSystems.Loinc;
+
     private const string SpecimenTypeSystem = "http://terminology.hl7.org/CodeSystem/v2-0487";
     private const string EncounterPrioritySystem = "http://terminology.hl7.org/CodeSystem/v3-ActPriority";
     private const string HospitalServiceSystem = "http://terminology.hl7.org/CodeSystem/v2-0069";
     private const string AdmitSourceSystem = EncounterTerminology.AdmitSourceSystem;
     private const string DischargeDispositionSystem = EncounterTerminology.DischargeDispositionSystem;
-    private const string Icd10Cm = CodeSystems.Icd10Cm;
-    private const string Icd10Pcs = CodeSystems.Icd10Pcs;
-    private const string SnomedCt = CodeSystems.SnomedCt;
+
 
     // Codes of http://terminology.hl7.org/CodeSystem/observation-category.
     private const string VitalSignsCategory = "vital-signs";
@@ -175,7 +173,7 @@ internal sealed record CohortShapes(
 
         var patient = new PatientShape(Get(PatientProfileKey), Get(PatientIdentifierSystemKey));
         var encounter = new EncounterShape(
-            Get(EncounterIdentifierSystemKey), SnomedCt, HospitalServiceSystem, EncounterPrioritySystem, AdmitSourceSystem, DischargeDispositionSystem);
+            Get(EncounterIdentifierSystemKey), CodeSystems.SnomedCt, HospitalServiceSystem, EncounterPrioritySystem, AdmitSourceSystem, DischargeDispositionSystem);
         string hospital = Get(HospitalEncounterProfileKey);
         string ed = Get(EdEncounterProfileKey);
         string icu = Get(IcuEncounterProfileKey);
@@ -185,21 +183,21 @@ internal sealed record CohortShapes(
             SpecimenTypeSystem,
             Get(LabObservationProfileKey),
             Get(LabObservationIdentifierSystemKey),
-            Loinc);
+            CatalogSystems.StandardOf("lab"));
         string chartSystem = Get(ChartObservationIdentifierSystemKey);
-        var chart = new ChartShape(Get(ChartObservationProfileKey), chartSystem, Loinc, VitalSignsCategory);
-        var icuOutput = new ChartShape(Get(IcuOutputObservationProfileKey), chartSystem, Loinc, ExamCategory);
-        var icuDatetime = new ChartShape(Get(IcuProcedureDatetimeObservationProfileKey), chartSystem, SnomedCt, ProcedureCategory);
+        var chart = new ChartShape(Get(ChartObservationProfileKey), chartSystem, CatalogSystems.StandardOf("chart"), VitalSignsCategory);
+        var icuOutput = new ChartShape(Get(IcuOutputObservationProfileKey), chartSystem, CatalogSystems.StandardOf("output"), ExamCategory);
+        var icuDatetime = new ChartShape(Get(IcuProcedureDatetimeObservationProfileKey), chartSystem, CatalogSystems.StandardOf("datetimeEvent"), ProcedureCategory);
         string edSystem = Get(EdObservationIdentifierSystemKey);
-        var edTriage = new ChartShape(Get(EdObservationProfileKey), edSystem, Loinc, SurveyCategory);
-        var edVitalSigns = new ChartShape(Get(EdVitalSignsObservationProfileKey), edSystem, Loinc, VitalSignsCategory);
+        var edTriage = new ChartShape(Get(EdObservationProfileKey), edSystem, CatalogSystems.StandardOf("edTriage"), SurveyCategory);
+        var edVitalSigns = new ChartShape(Get(EdVitalSignsObservationProfileKey), edSystem, CatalogSystems.StandardOf("edVitalSigns"), VitalSignsCategory);
         string conditionSystem = Get(ConditionIdentifierSystemKey);
-        var hospitalCondition = new ConditionShape(Get(HospitalConditionProfileKey), conditionSystem, Icd10Cm);
-        var edCondition = new ConditionShape(Get(EdConditionProfileKey), conditionSystem, Icd10Cm);
+        var hospitalCondition = new ConditionShape(Get(HospitalConditionProfileKey), conditionSystem, CatalogSystems.StandardOf("diagnosis"));
+        var edCondition = new ConditionShape(Get(EdConditionProfileKey), conditionSystem, CatalogSystems.StandardOf("diagnosis"));
         string procedureSystem = Get(ProcedureIdentifierSystemKey);
-        var hospitalProcedure = new ProcedureShape(Get(HospitalProcedureProfileKey), procedureSystem, Icd10Pcs);
-        var edProcedure = new ProcedureShape(Get(EdProcedureProfileKey), procedureSystem, SnomedCt);
-        var icuProcedure = new ProcedureShape(Get(IcuProcedureProfileKey), procedureSystem, SnomedCt);
+        var hospitalProcedure = new ProcedureShape(Get(HospitalProcedureProfileKey), procedureSystem, CatalogSystems.StandardOf("procedure"));
+        var edProcedure = new ProcedureShape(Get(EdProcedureProfileKey), procedureSystem, CatalogSystems.StandardOf("edProcedure"));
+        var icuProcedure = new ProcedureShape(Get(IcuProcedureProfileKey), procedureSystem, CatalogSystems.StandardOf("icuProcedure"));
         var medication = new MedicationShape(
             Get(MedicationRequestProfileKey),
             Get(HospitalMedicationDispenseProfileKey),
