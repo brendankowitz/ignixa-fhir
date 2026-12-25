@@ -14,7 +14,8 @@ dotnet tool install --global Ignixa.FhirFakes.Cohort.Cli --prerelease
 ## Quick Start
 
 ```bash
-# 100 patients (about 0.9 GB of NDJSON) plus an import-manifest.json for $import
+# 100 patients (about 0.9 GB of NDJSON) plus an import-manifest.json for $import, whose URLs
+# --url-prefix points at the server's storage
 ignixa-cohort run --seed 42 --patients 100 --out ./out
 ```
 

@@ -618,17 +618,17 @@ ignixa-cohort plan --target-size 1PB --size-basis raw --shard-size 64GB --cores 
 ```
 
 ```text
-Calibrated on 2,000 patients: 18,228,801 resources, 16,921,179,989 bytes (8,460,589 bytes per patient).
+Calibrated on 2,000 patients: 18,284,611 resources, 16,997,705,328 bytes (8,498,852 bytes per patient).
 ...
-Patients:   118,195,034
-Resources:  1,077,277,467,989
-Bytes:      999,999,997,276,869 raw NDJSON (1 PB); about 62.5 TB gzip at ratio 16
+Patients:   117,662,908
+Resources:  1,075,710,839,281
+Bytes:      999,999,993,080,974 raw NDJSON (1 PB); about 62.5 TB gzip at ratio 16
 ...
 Shards:     15,625 of up to 64 GB raw
 Core-hours: 13,888.9 at 20 MB/s per core
 Wall clock on 512 cores: 27.1 hours
-Objects:    4,281,250 (parts plus one manifest per shard)
-Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --out <run> --max-patients 7565 --max-bytes 80.01GB
+Objects:    4,296,875 (parts plus one manifest per shard)
+Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --out <run> --max-patients 7531 --max-bytes 80.01GB
 ```
 
 - Size by `--patients N` or `--target-size` (`--size-basis raw`, the default, counts uncompressed NDJSON;
@@ -642,7 +642,7 @@ Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --
   and writes no manifest, so rerun it with a higher `--max-bytes`.
 
 **Sizing compute.** Core-hours assume `--mbps-per-core` (default 20 MB/s). Generation itself is much faster, about
-1,000 MB/s per core into a null sink, and `plan` prints this machine's measured rate. Real runs are usually **bound by
+900 MB/s per core into a null sink, and `plan` prints this machine's measured rate. Real runs are usually **bound by
 storage, not CPU**: a 100 GB local run on 16 logical cores wrote about 241 MB/s in total (about 15 MB/s per core). Measure
 your own sink with a trial shard and pass its per-core rate as `--mbps-per-core`.
 
@@ -650,7 +650,7 @@ your own sink with a trial shard and pass its per-core rate as `--mbps-per-core`
 
 ```bash
 # A shard of a plan (0-based); falls back to COHORT_SHARD_INDEX
-ignixa-cohort run --plan ./plan.json --shard 0 --out ./run --max-patients 7565 --max-bytes 80.01GB
+ignixa-cohort run --plan ./plan.json --shard 0 --out ./run --max-patients 7531 --max-bytes 80.01GB
 
 # Without a plan: shard i of N of a run defined by flags; falls back to COHORT_SHARD_INDEX and COHORT_SHARD_COUNT
 ignixa-cohort run --seed 42 --patients 10000 --shard 3/8 --out ./run2
@@ -824,7 +824,7 @@ spec:
             - --out
             - /data/cohort-1pb
             - --max-patients
-            - "7565"
+            - "7531"
             - --max-bytes
             - 80.01GB
             - --parallelism
@@ -874,7 +874,7 @@ density unless the rung says otherwise.
 | Rung | Patients | Raw size | Use |
 |---|---|---|---|
 | dev | 100 | ~0.9 GB | Local development; quick smoke run. |
-| CI | ~1,000 at `--density chart=0.1` | ~3.2 GB | Merge gates: `verify`, `plan` accuracy, learn/generate round trip. |
+| CI | ~1,000 at `--density chart=0.1` | ~3.3 GB | Merge gates: `verify`, `plan` accuracy, learn/generate round trip. |
 | local perf | ~12,000 | ~100 GB | Throughput and `plan` accuracy on a real disk. |
 | perf | 100,000–1,000,000 | 0.8–8 TB | Throughput and fidelity at scale. |
 | 10 TB | ~1,200,000 | ~10 TB | End to end, verified on sampled patient ranges (`--range`, each in its own `--out`). |
