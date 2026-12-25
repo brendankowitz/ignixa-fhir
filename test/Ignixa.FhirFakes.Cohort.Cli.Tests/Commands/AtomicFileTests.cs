@@ -60,6 +60,27 @@ public sealed class AtomicFileTests : IDisposable
     }
 
     [Fact]
+    public async Task GivenTheUsersOwnTmpAndBakFilesBesideTheTarget_WhenWritten_ThenTheyAreUntouched()
+    {
+        // Arrange
+        Directory.CreateDirectory(_temp.Path);
+        var plan = new FileInfo(_temp.Sub("plan.json"));
+        await File.WriteAllTextAsync(plan.FullName, "old plan");
+        await File.WriteAllTextAsync(plan.FullName + ".bak", "my backup");
+        await File.WriteAllTextAsync(plan.FullName + ".tmp", "my temp");
+
+        // Act: once alone and once as the first of a set, which is the one that is backed up.
+        await AtomicFile.WriteAsync(plan, "new plan"u8.ToArray(), "plan", CancellationToken.None);
+        await AtomicFile.WriteAllAsync([(plan, "newer plan"u8.ToArray()), (new FileInfo(_temp.Sub("other.json")), "other"u8.ToArray())], "plan", CancellationToken.None);
+
+        // Assert
+        (await File.ReadAllTextAsync(plan.FullName)).ShouldBe("newer plan");
+        (await File.ReadAllTextAsync(plan.FullName + ".bak")).ShouldBe("my backup");
+        (await File.ReadAllTextAsync(plan.FullName + ".tmp")).ShouldBe("my temp");
+        Directory.GetFiles(_temp.Path).Select(Path.GetFileName).Order(StringComparer.Ordinal).ShouldBe(["other.json", "plan.json", "plan.json.bak", "plan.json.tmp"]);
+    }
+
+    [Fact]
     public async Task GivenPreviousFiles_WhenWritten_ThenBothAreReplacedAndNoBackupIsLeft()
     {
         // Arrange
