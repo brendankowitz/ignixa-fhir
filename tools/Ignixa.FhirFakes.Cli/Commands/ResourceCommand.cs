@@ -408,23 +408,12 @@ internal static class ResourceCommand
         }
         finally
         {
-            DeleteStagingFiles(staged);
+            StagedFile.DeleteStagingFiles(staged);
         }
     }
 
-    // Writes UTF-8 text (no BOM) to a new file beside finalPath. The file joins `owned` as soon as this call has created it,
-    // so cleanup only ever deletes files this run created.
-    private static async Task<string> StageAsync(string finalPath, string text, List<string> owned, CancellationToken cancellationToken)
-    {
-        var stagingPath = Path.Combine(
-            Path.GetDirectoryName(Path.GetFullPath(finalPath))!,
-            $".{Path.GetFileName(finalPath)}.{Path.GetRandomFileName()}.tmp");
-        await using var stream = new FileStream(stagingPath, FileMode.CreateNew, FileAccess.Write);
-        owned.Add(stagingPath);
-        await using var writer = new StreamWriter(stream);
-        await writer.WriteAsync(text.AsMemory(), cancellationToken);
-        return stagingPath;
-    }
+    private static Task<string> StageAsync(string finalPath, string text, List<string> owned, CancellationToken cancellationToken) =>
+        StagedFile.StageAsync(finalPath, (writer, token) => writer.WriteAsync(text.AsMemory(), token), owned, cancellationToken);
 
     // Says what an unseeded run left beside its resource after failing to publish its own manifest, without letting a failed
     // inspection replace that publication failure.
@@ -454,24 +443,6 @@ internal static class ResourceCommand
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return $"The earlier run's manifest could not be deleted either ({ex.Message}) and does not describe this resource.";
-        }
-    }
-
-    // Reported rather than thrown: a staging file is only left when publication already failed, and that failure must
-    // reach the caller.
-    private static void DeleteStagingFiles(List<string> staged)
-    {
-        foreach (var path in staged)
-        {
-            try
-            {
-                File.Delete(path);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Console.Error.WriteLine($"⚠  Could not delete staging file {path}: {ex.Message}");
-                Environment.ExitCode = 1;
-            }
         }
     }
 
