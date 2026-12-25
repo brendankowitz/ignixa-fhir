@@ -203,7 +203,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "AllergyIntolerance",
             "onsetDateTime");
-        node[onsetField] = onsetDateTime.ToString("o");
+        node[onsetField] = FhirDates.Instant(onsetDateTime);
 
         // Set recorded date (STU3 uses "assertedDate" instead of "recordedDate")
         var recordedDateTime = RecordedDate ?? context.CurrentTime;
@@ -211,7 +211,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "AllergyIntolerance",
             "recordedDate");
-        node[recordedDateField] = recordedDateTime.ToString("o");
+        node[recordedDateField] = FhirDates.Instant(recordedDateTime);
 
         // Set recorder (who documented this allergy)
         // R5 removed "recorder" and replaced it with a "participant" backbone (actor + function).
@@ -256,7 +256,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
                 new JsonObject
                 {
                     ["text"] = Note,
-                    ["time"] = recordedDateTime.ToString("o")
+                    ["time"] = FhirDates.Instant(recordedDateTime)
                 }
             };
         }
@@ -382,7 +382,7 @@ public sealed class AllergyIntoleranceState : ScenarioState, ICodedScenarioState
 
             // Note: AllergyIntolerance.reaction.onset[x] has onsetDateTime as the R4+ normative
             // For now we set as a simple string representation for cross-version compatibility
-            reactionNode["onset"] = bogus.Date.Recent(365).ToString("o");
+            reactionNode["onset"] = FhirDates.Instant(bogus.Date.Recent(365));
             reactions.Add(reactionNode);
         }
 

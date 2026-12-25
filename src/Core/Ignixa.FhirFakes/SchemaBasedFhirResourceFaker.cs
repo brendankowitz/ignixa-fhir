@@ -418,8 +418,8 @@ public class SchemaBasedFhirResourceFaker
                 FhirPrimitive.Url => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Canonical => JsonValue.Create($"http://example.org/{_faker.Random.Word()}"),
                 FhirPrimitive.Date => JsonValue.Create(FhirDates.Date(_faker.Date.Past(10))),
-                FhirPrimitive.DateTime => JsonValue.Create(_faker.Date.Past(5).ToString("o")),
-                FhirPrimitive.Instant => JsonValue.Create(_faker.Date.Recent().ToString("o")),
+                FhirPrimitive.DateTime => JsonValue.Create(FhirDates.Instant(_faker.Date.Past(5))),
+                FhirPrimitive.Instant => JsonValue.Create(FhirDates.Instant(_faker.Date.Recent())),
                 FhirPrimitive.Time => JsonValue.Create($"{_faker.Random.Int(0, 23):D2}:{_faker.Random.Int(0, 59):D2}:{_faker.Random.Int(0, 59):D2}"),
                 FhirPrimitive.Code => GenerateCodeValue(lowerName, declaredElement),
                 FhirPrimitive.Id => JsonValue.Create(_faker.Random.AlphaNumeric(8)),
@@ -473,7 +473,7 @@ public class SchemaBasedFhirResourceFaker
             return new JsonObject
             {
                 ["type"] = new JsonArray { GenerateCoding("signature-type", element) },
-                ["when"] = JsonValue.Create(_faker.Date.Recent().ToString("o")),
+                ["when"] = JsonValue.Create(FhirDates.Instant(_faker.Date.Recent())),
                 ["who"] = new JsonObject { ["reference"] = $"Practitioner/{_faker.Random.Guid()}" }
             };
         }

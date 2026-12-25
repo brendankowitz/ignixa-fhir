@@ -131,14 +131,14 @@ public sealed class ConditionOnsetState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "Condition",
             "onsetDateTime");
-        node[onsetField] = context.CurrentTime.ToString("o");
+        node[onsetField] = FhirDates.Instant(context.CurrentTime);
 
         // Set recorded date using version-appropriate field name (STU3 uses "assertedDate" instead of "recordedDate")
         var recordedDateField = VersionFieldOverrides.GetFieldName(
             faker.SchemaProvider.Version,
             "Condition",
             "recordedDate");
-        node[recordedDateField] = context.CurrentTime.ToString("o");
+        node[recordedDateField] = FhirDates.Instant(context.CurrentTime);
 
         // Add to context
         context.AddCondition(condition, Code.Display);

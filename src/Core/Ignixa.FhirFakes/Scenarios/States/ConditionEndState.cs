@@ -104,7 +104,7 @@ public sealed class ConditionEndState : ScenarioState
             faker.SchemaProvider.Version,
             "Condition",
             "abatementDateTime");
-        condition.MutableNode[abatementField] = context.CurrentTime.ToString("o");
+        condition.MutableNode[abatementField] = FhirDates.Instant(context.CurrentTime);
 
         // Get condition display name for logging
         var displayName = AttributeName ?? ConditionCode?.Display ?? "Unknown";

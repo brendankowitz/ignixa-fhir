@@ -139,7 +139,7 @@ public sealed class MedicationOrderState : ScenarioState, ICodedScenarioState
         }
 
         // Set authored date
-        node["authoredOn"] = context.CurrentTime.ToString("o");
+        node["authoredOn"] = FhirDates.Instant(context.CurrentTime);
 
         // Set requester if practitioner is available.
         // STU3 models requester as a BackboneElement { agent (1..1), onBehalfOf } - a bare

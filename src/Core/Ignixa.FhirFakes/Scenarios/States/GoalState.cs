@@ -201,7 +201,7 @@ public sealed class GoalState : ScenarioState, ICodedScenarioState
                 new JsonObject
                 {
                     ["text"] = Note,
-                    ["time"] = context.CurrentTime.ToString("o")
+                    ["time"] = FhirDates.Instant(context.CurrentTime)
                 }
             };
         }

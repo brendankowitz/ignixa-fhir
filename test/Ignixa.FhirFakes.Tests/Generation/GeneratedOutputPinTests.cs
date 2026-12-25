@@ -35,7 +35,7 @@ public class GeneratedOutputPinTests
     [Fact]
     public void GivenPopulationPatient_WhenGenerated_ThenOutputMatchesThePin() =>
         Hash(new PopulationGenerator(Schema).Generate("Texas", 1, seed: 42).Single().AllResources)
-            .ShouldBe("8fd8e4ceec2a37b5");
+            .ShouldBe("b5ad29edd8fd981f");
 
     [Fact]
     public void GivenLifecycle_WhenSimulated_ThenOutputMatchesThePin() =>
@@ -47,7 +47,7 @@ public class GeneratedOutputPinTests
                 .AddImmunizationSchedule()
                 .SimulateUntilAge(20)
                 .AllResources)
-            .ShouldBe("88fac5c9094aab69");
+            .ShouldBe("b03ce1fd63e86973");
 
     [Fact]
     public void GivenWorkflow_WhenInvoked_ThenOutputMatchesThePin() =>

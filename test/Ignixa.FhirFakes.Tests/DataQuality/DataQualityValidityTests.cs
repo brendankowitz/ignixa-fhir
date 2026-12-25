@@ -7,6 +7,7 @@ using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.DataQuality;
 using Ignixa.FhirFakes.EdgeCases;
+using Ignixa.FhirFakes.Lifecycle;
 using Ignixa.FhirFakes.Population;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Serialization;
@@ -29,6 +30,7 @@ namespace Ignixa.FhirFakes.Tests.DataQuality;
 public class DataQualityValidityTests(ITestOutputHelper output)
 {
     private const int CityPatients = 3;
+    private const int PopulationSize = 3;
     private const int PipelineSeeds = 6;
 
     private static readonly R4CoreSchemaProvider Schema = new();
@@ -90,13 +92,23 @@ public class DataQualityValidityTests(ITestOutputHelper output)
         IEnumerable<ResourceJsonNode> cityPatients = Enumerable.Range(0, CityPatients)
             .Select(seed => PatientBuilderFactory.Create(Schema, seed).FromCity(KnownCities.LosAngeles).WithName().Build());
 
+        IEnumerable<ResourceJsonNode> lifecycles = new Func<IFhirSchemaProvider, ScenarioContext>[]
+        {
+            LifecycleExampleScenarios.GetHealthyChildLifecycle,
+            LifecycleExampleScenarios.GetTypicalAdultLifecycle,
+            LifecycleExampleScenarios.GetMetabolicSyndromeLifecycle,
+            LifecycleExampleScenarios.GetPediatricAsthmaLifecycle,
+            LifecycleExampleScenarios.GetElderlyMultiMorbidityLifecycle,
+        }.SelectMany(simulate => simulate(Schema).AllResources);
+        IEnumerable<ResourceJsonNode> population = new PopulationGenerator(Schema).Generate("Texas", PopulationSize)
+            .SelectMany(patient => patient.AllResources);
+
+        List<ResourceJsonNode> all = [.. scenarioResources, .. lifecycles, .. population, .. cityPatients];
+        all.SelectMany(resource => Errors(resource).Select(error => $"{resource.ResourceType}: {error}")).Distinct().ShouldBeEmpty();
+
         // One resource of each shape (its type and the elements it has), so rare elements such as an abatement are covered.
-        List<ResourceJsonNode> resources =
-        [
-            .. scenarioResources.DistinctBy(resource => $"{resource.ResourceType}:{string.Join(',', resource.MutableNode().Select(element => element.Key))}"),
-            .. cityPatients,
-        ];
-        resources.SelectMany(resource => Errors(resource).Select(error => $"{resource.ResourceType}: {error}")).ShouldBeEmpty();
+        IEnumerable<ResourceJsonNode> resources =
+            all.DistinctBy(resource => $"{resource.ResourceType}:{string.Join(',', resource.MutableNode().Select(element => element.Key))}");
         return [.. resources.Select(resource => resource.SerializeToString())];
     }
 

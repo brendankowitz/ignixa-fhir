@@ -135,7 +135,7 @@ public sealed class ImmunizationState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "Immunization",
             "occurrenceDateTime");
-        node[occurrenceField] = context.CurrentTime.ToString("o");
+        node[occurrenceField] = FhirDates.Instant(context.CurrentTime);
 
         // Set primary source (true = data was recorded by administering provider)
         node["primarySource"] = true;

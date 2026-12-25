@@ -177,7 +177,7 @@ public sealed class CarePlanState : ScenarioState
         node["period"] = FhirDates.Period(periodStart, periodEnd);
 
         // Set created date
-        node["created"] = context.CurrentTime.ToString("o");
+        node["created"] = FhirDates.Instant(context.CurrentTime);
 
         // Set author if practitioner available
         if (context.CurrentPractitioner is not null)
@@ -267,7 +267,7 @@ public sealed class CarePlanState : ScenarioState
                 new JsonObject
                 {
                     ["text"] = Note,
-                    ["time"] = context.CurrentTime.ToString("o")
+                    ["time"] = FhirDates.Instant(context.CurrentTime)
                 }
             };
         }

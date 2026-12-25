@@ -235,12 +235,12 @@ public sealed class ServiceRequestState : ScenarioState, ICodedScenarioState
         SetPerformer(node, context);
 
         // Set authoredOn
-        node["authoredOn"] = (AuthoredOn ?? context.CurrentTime).ToString("o");
+        node["authoredOn"] = FhirDates.Instant(AuthoredOn ?? context.CurrentTime);
 
         // Set occurrenceDateTime if specified
         if (OccurrenceDateTime.HasValue)
         {
-            node["occurrenceDateTime"] = OccurrenceDateTime.Value.ToString("o");
+            node["occurrenceDateTime"] = FhirDates.Instant(OccurrenceDateTime.Value);
         }
 
         // Set reason (code or reference) - version-aware
@@ -256,7 +256,7 @@ public sealed class ServiceRequestState : ScenarioState, ICodedScenarioState
                 new JsonObject
                 {
                     ["text"] = Note,
-                    ["time"] = context.CurrentTime.ToString("o")
+                    ["time"] = FhirDates.Instant(context.CurrentTime)
                 }
             };
         }

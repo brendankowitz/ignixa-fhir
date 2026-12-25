@@ -115,7 +115,7 @@ public sealed class ObservationState : ScenarioState, ICodedScenarioState
             .WithStatus(Status)
             .WithQuantityValue(observationValue, Unit ?? "unit", FhirCode.Systems.Ucum)
             .WithSubject(context.Patient!.Id!)
-            .WithEffectiveDateTime(context.CurrentTime.ToString("o"))
+            .WithEffectiveDateTime(FhirDates.Instant(context.CurrentTime))
             .WithCategory("vital-signs");
 
         // Add tag if faker has one
@@ -203,7 +203,7 @@ public sealed class ObservationState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "Observation",
             "effectiveDateTime");
-        node[effectiveField] = context.CurrentTime.ToString("o");
+        node[effectiveField] = FhirDates.Instant(context.CurrentTime);
 
         // Build component array with version-appropriate field names
         var componentArray = new JsonArray();

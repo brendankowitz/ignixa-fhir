@@ -162,10 +162,10 @@ public sealed class DiagnosticReportState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "DiagnosticReport",
             "effectiveDateTime");
-        node[effectiveField] = context.CurrentTime.ToString("o");
+        node[effectiveField] = FhirDates.Instant(context.CurrentTime);
 
         // Set issued date (when report was made available)
-        node["issued"] = context.CurrentTime.AddMinutes(bogus.Random.Int(5, 120)).ToString("o");
+        node["issued"] = FhirDates.Instant(context.CurrentTime.AddMinutes(bogus.Random.Int(5, 120)));
 
         // Set performer
         // STU3 performer is a BackboneElement[] holding the Reference in "actor"; from R4 on it is Reference[] itself.
@@ -283,7 +283,7 @@ public sealed class DiagnosticReportState : ScenarioState, ICodedScenarioState
             faker.SchemaProvider.Version,
             "Observation",
             "effectiveDateTime");
-        node[effectiveField] = context.CurrentTime.ToString("o");
+        node[effectiveField] = FhirDates.Instant(context.CurrentTime);
 
         // Set value using version-appropriate field name (R4+ normative is "valueQuantity")
         var valueField = VersionFieldOverrides.GetFieldName(

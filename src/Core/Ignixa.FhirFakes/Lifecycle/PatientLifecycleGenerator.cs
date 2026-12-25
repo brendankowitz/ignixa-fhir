@@ -446,8 +446,8 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         var patient = GeneratePatient(context, birthYear);
         context.Patient = patient;
         context.AddPatient(patient); // Add to AllResources for bundle generation
-        context.BirthDate = new DateTime(birthYear, 1, 1);
-        context.CurrentTime = new DateTime(birthYear, 1, 1);
+        context.BirthDate = new DateTime(birthYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        context.CurrentTime = new DateTime(birthYear, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
         // Store demographics as attributes
         context.SetAttribute("gender", _gender);
@@ -457,7 +457,7 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         for (int age = 0; age <= targetAge; age++)
         {
             // Set current simulation date to January 1st of this year of life
-            context.CurrentTime = new DateTime(birthYear + age, 1, 1);
+            context.CurrentTime = new DateTime(birthYear + age, 1, 1, 0, 0, 0, DateTimeKind.Utc);
             context.SetAttribute("age", age);
 
             // Execute all applicable events for this age (in order added), each in its own entropy scope keyed by

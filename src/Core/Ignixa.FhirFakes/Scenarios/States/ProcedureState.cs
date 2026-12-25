@@ -166,7 +166,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
             "Procedure",
             "performedDateTime");
 
-        node[performedField] = startTime.ToString("o");
+        node[performedField] = FhirDates.Instant(startTime);
 
         // Set performer
         var performerName = PerformerName ?? GeneratePerformerName(bogus);
@@ -260,7 +260,7 @@ public sealed class ProcedureState : ScenarioState, ICodedScenarioState
                 new JsonObject
                 {
                     ["text"] = Note,
-                    ["time"] = endTime.ToString("o")
+                    ["time"] = FhirDates.Instant(endTime)
                 }
             };
         }

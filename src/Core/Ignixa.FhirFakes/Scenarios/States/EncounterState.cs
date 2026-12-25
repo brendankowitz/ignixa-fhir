@@ -94,8 +94,8 @@ public sealed class EncounterState : ScenarioState, ICodedScenarioState
             "period");
         node[periodField] = new JsonObject
         {
-            ["start"] = startTime.ToString("o"),
-            ["end"] = endTime.ToString("o")
+            ["start"] = FhirDates.Instant(startTime),
+            ["end"] = FhirDates.Instant(endTime)
         };
 
         // Set reason if provided (version-aware field name: R4/R4B uses "reasonCode", STU3 uses "reason", R5 uses backbone element)
