@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Globalization;
+using System.Reflection;
 using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Generation;
@@ -297,6 +298,94 @@ public class GenerationIdentityTests
 
         // Assert
         second.ShouldBe(first);
+    }
+
+    [Fact]
+    public void GivenRelativesBuiltInsideTheConfigureCallback_WhenScenarioBuiltTwice_ThenEachHasItsOwnReproducibleId()
+    {
+        // Act
+        string[] first = BuildFamily();
+        string[] second = BuildFamily();
+
+        // Assert
+        first.ShouldBeUnique();
+        second.ShouldBe(first);
+    }
+
+    [Theory]
+    [InlineData(nameof(SimulateLifecycle))]
+    [InlineData(nameof(GeneratePopulation))]
+    [InlineData(nameof(ExecuteStateInDefaultContext))]
+    [InlineData(nameof(ExecuteStateInExplicitContext))]
+    public void GivenOneFactoryUnderTwoScenarioIds_WhenInvokedWithOneSeed_ThenNoIdIsShared(string factory)
+    {
+        // Act
+        string[] first = InvokeAs("ScenarioA", factory);
+        string[] repeated = InvokeAs("ScenarioA", factory);
+        string[] second = InvokeAs("ScenarioB", factory);
+
+        // Assert
+        first.ShouldNotBeEmpty();
+        repeated.ShouldBe(first);
+        second.Intersect(first).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GivenLivesDifferingOnlyInEvents_WhenSimulatedWithOneSeed_ThenTheyShareThePatientId()
+    {
+        // Act
+        string plain = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(1980).SimulateUntilAge(3));
+        string immunized = PatientId(new PatientLifecycleGenerator(Schema).WithBirthYear(1980).AddImmunizationSchedule().SimulateUntilAge(3));
+
+        // Assert
+        immunized.ShouldBe(plain);
+    }
+
+    private static string[] InvokeAs(string scenarioId, string factory)
+    {
+        var scenario = new DiscoveredScenario
+        {
+            Id = scenarioId,
+            Title = scenarioId,
+            Parameters = [],
+            Method = typeof(GenerationIdentityTests).GetMethod(factory, BindingFlags.NonPublic | BindingFlags.Static)!,
+        };
+        return [.. ScenarioCatalog.Invoke(scenario, Schema).AllResources.Select(resource => $"{resource.ResourceType}/{resource.Id}")];
+    }
+
+    private static ScenarioContext SimulateLifecycle(IFhirSchemaProvider schemaProvider) =>
+        new PatientLifecycleGenerator(schemaProvider).WithBirthYear(1980).AddImmunizationSchedule().SimulateUntilAge(2);
+
+    private static ScenarioContext GeneratePopulation(IFhirSchemaProvider schemaProvider) =>
+        new PopulationGenerator(schemaProvider).Generate("Texas", 1).Single();
+
+    private static ScenarioContext ExecuteStateInDefaultContext(IFhirSchemaProvider schemaProvider) =>
+        ExecuteState(new ScenarioContext(), schemaProvider);
+
+    private static ScenarioContext ExecuteStateInExplicitContext(IFhirSchemaProvider schemaProvider) =>
+        ExecuteState(new ScenarioContext(new FakeGenerationOptions { Seed = 9 }), schemaProvider);
+
+    private static ScenarioContext ExecuteState(ScenarioContext context, IFhirSchemaProvider schemaProvider)
+    {
+        PractitionerState.Internist().Execute(context, new SchemaBasedFhirResourceFaker(schemaProvider, context.Seed, context.Clock));
+        return context;
+    }
+
+    private static string[] BuildFamily()
+    {
+        string? mother = null;
+        string? father = null;
+        ScenarioContext context = new ScenarioBuilder(Schema, 11)
+            .AddState(new PatientBuilderState(
+                child =>
+                {
+                    mother = PatientBuilderFactory.Create(Schema).WithGender("female").WithAge(30).Build().Id;
+                    father = PatientBuilderFactory.Create(Schema).WithGender("male").WithAge(31).Build().Id;
+                    return child.WithAge(1);
+                },
+                schema => PatientBuilderFactory.Create(schema)))
+            .Build();
+        return [PatientId(context), mother!, father!];
     }
 
     private static string BuildWithSamplingReplacement()

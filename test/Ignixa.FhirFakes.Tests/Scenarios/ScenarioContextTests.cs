@@ -33,4 +33,19 @@ public class ScenarioContextTests
         Should.Throw<ArgumentNullException>(() => context.NewId(null!));
         Should.Throw<ArgumentException>(() => context.NewId(string.Empty));
     }
+
+    [Fact]
+    public void GivenFakerPerson_WhenCreatedTwiceWithOneSeed_ThenBirthDateFollowsTheClock()
+    {
+        // Arrange
+        var options = new FakeGenerationOptions { Seed = 3, Clock = FakeClock.At(new DateTimeOffset(1950, 6, 1, 0, 0, 0, TimeSpan.Zero)) };
+
+        // Act
+        DateTime first = new ScenarioContext(options).CreateFaker("person").Person.DateOfBirth;
+        DateTime second = new ScenarioContext(options).CreateFaker("person").Person.DateOfBirth;
+
+        // Assert: Bogus draws a birth date in the 50 years that end 20 years before its reference date
+        second.ShouldBe(first);
+        first.ShouldBeInRange(new DateTime(1880, 6, 1), new DateTime(1930, 6, 1));
+    }
 }

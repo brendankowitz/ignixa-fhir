@@ -6,10 +6,10 @@
 namespace Ignixa.FhirFakes.Generation;
 
 /// <summary>
-/// Options applied to <see cref="Scenarios.ScenarioBuilder"/> instances created without explicit options while a
-/// catalog invocation is in progress. Predefined scenarios construct their own builders, so this is how
+/// Options applied to builders, lifecycle and population generators and contexts created without explicit options while a
+/// catalog invocation is in progress. Predefined scenarios construct their own, so this is how
 /// <see cref="Scenarios.ScenarioCatalog.Invoke(Scenarios.DiscoveredScenario, Ignixa.Abstractions.IFhirSchemaProvider, FakeGenerationOptions, IReadOnlyDictionary{string, object?}?)"/>
-/// seeds them. Explicit options passed to a builder always win.
+/// seeds them. Explicit options always win.
 /// </summary>
 /// <remarks>
 /// The async-local value is a revocable holder rather than the options themselves: work queued inside a scope captures
@@ -26,8 +26,8 @@ internal static class AmbientGenerationOptions
     public static FakeGenerationOptions? Current => CurrentValue.Value?.Ambient?.Options;
 
     /// <summary>
-    /// The entropy scope segment of the current invocation (for example <c>catalog:DiabeticPatient</c>), which every
-    /// <see cref="Scenarios.ScenarioBuilder"/> created during it enters around its own scope, or <see langword="null"/>.
+    /// The entropy scope segment of the current invocation (for example <c>catalog:DiabeticPatient</c>), under which
+    /// everything generated during it is keyed, or <see langword="null"/>.
     /// </summary>
     public static string? CurrentScope => CurrentValue.Value?.Ambient?.ScopeSegment;
 

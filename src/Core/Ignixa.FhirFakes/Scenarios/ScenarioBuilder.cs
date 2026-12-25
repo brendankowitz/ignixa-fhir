@@ -77,6 +77,12 @@ public sealed class ScenarioBuilder
     /// <see cref="ScenarioCatalog"/> invocation): two builders configured alike produce byte-identical scenarios. Use
     /// <see cref="ScenarioBuilder(IFhirSchemaProvider, int)"/> for distinct data.
     /// </summary>
+    /// <remarks>
+    /// Ids derive from the seed, the scenario name and each state's key, not from the content. Under one seed, scenarios
+    /// with the same name (every builder without <see cref="WithName"/> included) therefore share the ids of like states,
+    /// such as the patient, even when their content differs, and <see cref="ResourceBundleComposer"/> rejects such
+    /// resources in one bundle. Give each scenario its own seed to combine them.
+    /// </remarks>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     public ScenarioBuilder(IFhirSchemaProvider schemaProvider)
         : this(schemaProvider, AmbientGenerationOptions.Capture(), seed: null)
@@ -84,7 +90,8 @@ public sealed class ScenarioBuilder
     }
 
     /// <summary>
-    /// Creates a new scenario builder whose randomness is seeded for reproducible generation.
+    /// Creates a new scenario builder whose randomness is seeded for reproducible generation. Scenarios with the same name
+    /// need different seeds to have different ids.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     /// <param name="seed">The run seed. Every id and random value in the scenario derives from it and from the
@@ -95,7 +102,8 @@ public sealed class ScenarioBuilder
     }
 
     /// <summary>
-    /// Creates a new scenario builder whose seed and clock come from <paramref name="options"/>.
+    /// Creates a new scenario builder whose seed and clock come from <paramref name="options"/>. Scenarios with the same
+    /// name need different seeds to have different ids.
     /// </summary>
     /// <param name="schemaProvider">The FHIR schema provider for resource generation.</param>
     /// <param name="options">The run seed and clock.</param>
@@ -1803,7 +1811,7 @@ public sealed class ScenarioBuilder
     /// </summary>
     public ScenarioContext Build()
     {
-        var context = new ScenarioContext(_options)
+        var context = new ScenarioContext(_options, _invocationScope)
         {
             ScenarioName = _scenarioName,
             Description = _description
@@ -1815,10 +1823,9 @@ public sealed class ScenarioBuilder
         // Configure faker with tag before executing states
         _faker.WithTag(_tag);
 
-        // Keyed under the scenario's name, and under the catalog scenario's id when created during a ScenarioCatalog
-        // invocation: differently named scenarios under one seed get different ids, but unnamed builders outside a
-        // catalog invocation share one scope (and so share ids).
-        using (_invocationScope is null ? null : (IDisposable)context.Entropy.Enter(_invocationScope))
+        // Keyed under the scenario's name, inside the enclosing catalog invocation's scope if any: differently named
+        // scenarios under one seed get different ids, but unnamed builders outside a catalog invocation share one scope
+        // (and so share ids).
         using (context.Entropy.Enter("scenario:" + _scenarioName))
         {
             ScenarioStateRunner.Run(_states, context, _faker);

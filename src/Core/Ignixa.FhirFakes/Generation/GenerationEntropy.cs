@@ -32,11 +32,18 @@ internal sealed class GenerationEntropy
     private readonly List<string> _path = [];
     private readonly Dictionary<string, int> _counters = new(StringComparer.Ordinal);
 
-    public GenerationEntropy(FakeGenerationOptions options)
+    /// <summary>
+    /// Creates the entropy of one run, with every key under <paramref name="rootScope"/> when given.
+    /// </summary>
+    public GenerationEntropy(FakeGenerationOptions options, string? rootScope = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         Seed = options.Seed;
         Clock = options.Clock;
+        if (rootScope is not null)
+        {
+            _path.Add(Escape(rootScope));
+        }
     }
 
     public int Seed { get; }
@@ -75,17 +82,23 @@ internal sealed class GenerationEntropy
 
     /// <summary>
     /// Creates a Bogus <see cref="Faker"/> seeded with <paramref name="seed"/> whose relative date helpers
-    /// (<c>Date.Past</c>, <c>Date.Recent</c> and so on) are anchored to <paramref name="clock"/>.
+    /// (<c>Date.Past</c>, <c>Date.Recent</c> and so on) and <see cref="Faker.Person"/> are anchored to
+    /// <paramref name="clock"/>.
     /// </summary>
     public static Faker CreateFaker(int seed, TimeProvider clock)
     {
         ArgumentNullException.ThrowIfNull(clock);
-        return CreateFaker(seed, () => clock);
+
+        // Person reads DateTimeReference, whose setter also replaces the clock of Date, so it is set first.
+        var faker = new Faker { Random = new Randomizer(seed), DateTimeReference = clock.GetUtcNow().UtcDateTime };
+        faker.Date.LocalSystemClock = () => clock.GetUtcNow().UtcDateTime;
+        return faker;
     }
 
     /// <summary>
     /// Creates a Bogus <see cref="Faker"/> seeded with <paramref name="seed"/> whose relative date helpers read the
     /// clock returned by <paramref name="clock"/> at each call, for owners whose clock can be replaced later.
+    /// <see cref="Faker.Person"/> is not anchored: Bogus gives it a fixed reference date.
     /// </summary>
     public static Faker CreateFaker(int seed, Func<TimeProvider> clock)
     {

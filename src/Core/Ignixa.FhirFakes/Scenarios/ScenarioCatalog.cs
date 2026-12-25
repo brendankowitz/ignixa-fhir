@@ -93,10 +93,11 @@ public static class ScenarioCatalog
 
     /// <summary>
     /// Invokes a discovered scenario like <see cref="Invoke(DiscoveredScenario, IFhirSchemaProvider, IReadOnlyDictionary{string, object?}?)"/>,
-    /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/> the scenario creates without
-    /// explicit options uses this seed and clock, and every builder it creates keys its ids under
-    /// <see cref="DiscoveredScenario.Id"/>, so differently identified scenarios never share ids under one seed even when
-    /// their builders are unnamed. Builders the scenario creates with an explicit seed or options keep them.
+    /// generating with <paramref name="options"/>: every <see cref="ScenarioBuilder"/>, <see cref="ScenarioContext"/>,
+    /// <see cref="Lifecycle.PatientLifecycleGenerator"/> and <see cref="Population.PopulationGenerator"/> the scenario uses
+    /// without explicit options takes this seed and clock, and all of them key their ids under
+    /// <see cref="DiscoveredScenario.Id"/>, so differently identified scenarios never share generated ids under one seed
+    /// even when their builders are unnamed. An explicit seed or options the scenario passes are kept.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="scenario"/>, <paramref name="schemaProvider"/> or
     /// <paramref name="options"/> is <see langword="null"/>.</exception>

@@ -27,6 +27,9 @@ namespace Ignixa.FhirFakes.Population;
 /// - Full lifecycle simulation from birth to current age (PatientLifecycleGenerator)
 /// - Age/race-stratified disease risk modeling (DiseaseRiskCalculator)
 ///
+/// Patients generated during a <see cref="ScenarioCatalog"/> invocation are also keyed by the scenario's id, so two
+/// scenarios never share patients.
+///
 /// Example:
 /// Generate 1,000 patients from Massachusetts with demographics matching Boston census data.
 /// </remarks>
@@ -70,8 +73,11 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     ///     var bundle = patient.ToBundle();
     /// }
     /// </example>
-    public IEnumerable<ScenarioContext> Generate(string state, int populationSize) =>
-        GeneratePatients(state, populationSize, AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default);
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize)
+    {
+        var invocation = AmbientGenerationOptions.Capture();
+        return GeneratePatients(state, populationSize, invocation?.Options ?? FakeGenerationOptions.Default, invocation?.ScopeSegment);
+    }
 
     /// <summary>
     /// Generates a reproducible population with <paramref name="seed"/> and the clock of an enclosing
@@ -87,8 +93,11 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// the same patients again. A <paramref name="populationSize"/> of zero yields an empty sequence.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="state"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="populationSize"/> is negative.</exception>
-    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, int seed) =>
-        Generate(state, populationSize, (AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default) with { Seed = seed });
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, int seed)
+    {
+        var invocation = AmbientGenerationOptions.Capture();
+        return Generate(state, populationSize, (invocation?.Options ?? FakeGenerationOptions.Default) with { Seed = seed }, invocation?.ScopeSegment);
+    }
 
     /// <summary>
     /// Generates a reproducible population with the seed and clock in <paramref name="options"/>: patient <c>i</c>
@@ -103,30 +112,39 @@ public class PopulationGenerator(IFhirSchemaProvider schemaProvider)
     /// <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="populationSize"/> is negative.</exception>
     /// <remarks>Arguments are validated when this method is called, not when the sequence is enumerated.</remarks>
-    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, FakeGenerationOptions options)
+    public IEnumerable<ScenarioContext> Generate(string state, int populationSize, FakeGenerationOptions options) =>
+        Generate(state, populationSize, options, AmbientGenerationOptions.CurrentScope);
+
+    private IEnumerable<ScenarioContext> Generate(string state, int populationSize, FakeGenerationOptions options, string? invocationScope)
     {
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(options);
         ArgumentOutOfRangeException.ThrowIfNegative(populationSize);
 
-        return GeneratePatients(state, populationSize, options);
+        return GeneratePatients(state, populationSize, options, invocationScope);
     }
 
     // Unvalidated, so the shipped two-argument overload keeps its original behaviour: a negative size yields nothing and
-    // a missing state fails on enumeration.
-    private IEnumerable<ScenarioContext> GeneratePatients(string state, int populationSize, FakeGenerationOptions options)
+    // a missing state fails on enumeration. The invocation scope is captured by the caller, because the sequence may be
+    // enumerated after the invocation ended.
+    private IEnumerable<ScenarioContext> GeneratePatients(string state, int populationSize, FakeGenerationOptions options, string? invocationScope)
     {
         for (int i = 0; i < populationSize; i++)
         {
-            yield return GeneratePatient(state, i, options);
+            yield return GeneratePatient(state, i, options, invocationScope);
         }
     }
 
-    private ScenarioContext GeneratePatient(string state, int index, FakeGenerationOptions options)
+    private ScenarioContext GeneratePatient(string state, int index, FakeGenerationOptions options, string? invocationScope)
     {
-        // Keys every draw and id of the patient by state and index, so populations of different states under one seed
-        // never share ids.
+        // Keys every draw and id of the patient by the enclosing invocation, state and index, so populations of different
+        // scenarios or states under one seed never share ids.
         var patientScope = string.Create(CultureInfo.InvariantCulture, $"population:{state}/patient/{index}");
+        if (invocationScope is not null)
+        {
+            patientScope = invocationScope + '\u001F' + patientScope;
+        }
+
         var patientSeed = GenerationEntropy.DeriveSeed(options.Seed, patientScope);
         var random = new Bogus.Randomizer(GenerationEntropy.DeriveSeed(patientSeed, "selection"));
 

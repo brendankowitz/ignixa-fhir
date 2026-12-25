@@ -48,22 +48,37 @@ public sealed class ScenarioContext
     /// <see cref="FakeClock.Reference"/>.
     /// </summary>
     public ScenarioContext()
-        : this(AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default)
+        : this(AmbientGenerationOptions.Capture())
     {
     }
 
     /// <summary>
-    /// Creates a context whose ids, random draws and timestamps are determined by <paramref name="options"/>.
+    /// Creates a context whose ids, random draws and timestamps are determined by <paramref name="options"/> and, during a
+    /// <see cref="ScenarioCatalog"/> invocation, the scenario's id.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The clock's current instant is less than one year after
     /// <see cref="DateTime.MinValue"/>, so the default <see cref="CurrentTime"/> (one year earlier) cannot be
     /// represented.</exception>
     public ScenarioContext(FakeGenerationOptions options)
+        : this(options, AmbientGenerationOptions.CurrentScope)
+    {
+    }
+
+    /// <summary>
+    /// Creates a context keyed under <paramref name="invocationScope"/>, for callers that captured the enclosing
+    /// invocation earlier; <see langword="null"/> keys it by the options alone.
+    /// </summary>
+    internal ScenarioContext(FakeGenerationOptions options, string? invocationScope)
     {
         ArgumentNullException.ThrowIfNull(options);
-        _entropy = new GenerationEntropy(options);
+        _entropy = new GenerationEntropy(options, invocationScope);
         CurrentTime = Now.AddYears(-1);
+    }
+
+    private ScenarioContext(AmbientGenerationOptions.Ambient? ambient)
+        : this(ambient?.Options ?? FakeGenerationOptions.Default, ambient?.ScopeSegment)
+    {
     }
 
     /// <summary>
@@ -97,7 +112,8 @@ public sealed class ScenarioContext
 
     /// <summary>
     /// Creates a Bogus <see cref="Faker"/> for <paramref name="purpose"/> within the executing state, keyed like
-    /// <see cref="CreateRandomizer"/>, whose relative date helpers are anchored to <see cref="Clock"/>.
+    /// <see cref="CreateRandomizer"/>, whose relative date helpers and <see cref="Faker.Person"/> are anchored to
+    /// <see cref="Clock"/>.
     /// </summary>
     /// <exception cref="ArgumentNullException"><paramref name="purpose"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="purpose"/> is empty.</exception>
@@ -107,6 +123,12 @@ public sealed class ScenarioContext
     /// Returns a new id for a <paramref name="resourceType"/> resource created by the executing state. Ids are
     /// UUID version 8 text derived from (seed, state, resource type, call count).
     /// </summary>
+    /// <remarks>
+    /// Only a <see cref="ScenarioBuilder"/> or another generator marks a state as executing. When
+    /// <see cref="States.ScenarioState.Execute"/> is called directly, ids derive from (seed, resource type, call count), so
+    /// the first resource of a type gets the same id in every context with the same seed. Give each such context its own
+    /// seed when their resources are combined. <see cref="CreateRandomizer"/> and <see cref="CreateFaker"/> repeat likewise.
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="resourceType"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException"><paramref name="resourceType"/> is empty.</exception>
     public string NewId(string resourceType) => _entropy.NextId(resourceType);

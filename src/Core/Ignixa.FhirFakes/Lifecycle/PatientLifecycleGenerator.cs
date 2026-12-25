@@ -69,8 +69,8 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     private readonly List<ILifecycleEvent> _events = [];
 
     private int? _birthYear;
-    // One read of the enclosing invocation's options, so the default seed and clock always come from the same invocation.
-    private readonly FakeGenerationOptions _defaults = AmbientGenerationOptions.Current ?? FakeGenerationOptions.Default;
+    // One read of the enclosing invocation, so the default seed, clock and scope always come from the same invocation.
+    private readonly AmbientGenerationOptions.Ambient? _invocation = AmbientGenerationOptions.Capture();
     private int? _seed;
     private string? _entityScope;
     private TimeProvider? _clock;
@@ -88,18 +88,21 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     /// <summary>
     /// Gets the run seed. Defaults to the seed of an enclosing <see cref="Scenarios.ScenarioCatalog"/> invocation, else 0.
     /// </summary>
-    public int Seed => _seed ?? _defaults.Seed;
+    public int Seed => _seed ?? Defaults.Seed;
 
     /// <summary>
     /// Gets the clock behind generated timestamps. Defaults to the clock of an enclosing
     /// <see cref="Scenarios.ScenarioCatalog"/> invocation, else <see cref="FakeClock.Reference"/>.
     /// </summary>
-    public TimeProvider Clock => _clock ?? _defaults.Clock;
+    public TimeProvider Clock => _clock ?? Defaults.Clock;
+
+    private FakeGenerationOptions Defaults => _invocation?.Options ?? FakeGenerationOptions.Default;
 
     /// <summary>
     /// Sets the run seed. With a fixed clock, the same library version, configuration, seed and sequence of calls
-    /// simulate the same life; lives with different demographics (gender, birth year, names, postal code, area code)
-    /// get different ids under one seed.
+    /// simulate the same life. Under one seed, lives with different demographics (gender, birth year, names, postal code,
+    /// area code) get different ids, but lives that differ only in their events share the patient's id and those of like
+    /// events; give each its own seed.
     /// </summary>
     /// <param name="seed">The run seed.</param>
     /// <returns>The current generator instance for fluent chaining.</returns>
@@ -110,8 +113,9 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
     }
 
     /// <summary>
-    /// Sets the root entropy scope every draw and id of a simulation is keyed under, so lives simulated under one run
-    /// seed (for example a population's patients) get distinct ids without squeezing identity into a 32-bit seed.
+    /// Sets the root entropy scope every draw and id of a simulation is keyed under, in place of the enclosing
+    /// invocation's scope and the demographics, so lives simulated under one run seed (for example a population's
+    /// patients) get distinct ids without squeezing identity into a 32-bit seed.
     /// </summary>
     internal PatientLifecycleGenerator WithEntityScope(string scope)
     {
@@ -120,7 +124,8 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         return this;
     }
 
-    // Keys a standalone simulation by its demographics, so two different lives under one seed never share ids.
+    // Keys a standalone simulation by its demographics, so patients who differ in them never share ids under one seed. The
+    // events are not part of the key: lives that differ only in their events share the patient's id.
     private string DefaultEntityScope(int birthYear) => string.Join(
         '\u001F',
         "lifecycle",
@@ -428,7 +433,9 @@ public sealed class PatientLifecycleGenerator(IFhirSchemaProvider schemaProvider
         }
 
         // Create context and patient
-        var context = new ScenarioContext(new FakeGenerationOptions { Seed = Seed, Clock = Clock })
+        var context = new ScenarioContext(
+            new FakeGenerationOptions { Seed = Seed, Clock = Clock },
+            _entityScope is null ? _invocation?.ScopeSegment : null)
         {
             ScenarioName = $"Lifecycle_{_gender}_{birthYear}",
             Description = $"Patient lifecycle simulation from birth to age {targetAge}"
