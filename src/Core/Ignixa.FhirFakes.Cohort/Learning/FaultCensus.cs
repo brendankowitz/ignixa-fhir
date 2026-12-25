@@ -75,7 +75,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <item><b>ReducedDatePrecision</b>: an event time (such as <c>effectiveDateTime</c> or a period's bounds) written
 /// without a time; trials are records with one.</item>
 /// <item><b>DroppedOptionalLink</b>: a hospital encounter without <c>hospitalization.dischargeDisposition</c>.</item>
-/// <item><b>CorrectedStatus</b>: <c>status</c> <c>corrected</c>. <b>BoilerplateNarrative</b>: a <c>text.div</c>.</item>
+/// <item><b>CorrectedStatus</b>: <c>status</c> <c>corrected</c>; trials are records not <c>cancelled</c>, as a result never
+/// performed is never corrected. <b>BoilerplateNarrative</b>: a <c>text.div</c>.</item>
 /// <item>A narrative on a kind BoilerplateNarrative does not apply to is the kind's shape where most of its records carry
 /// one (a compound Medication describes its mix), and an oddity where most do not.</item>
 /// </list>
@@ -140,6 +141,8 @@ internal sealed class FaultCensus
     private const ulong ContentSeed = 0x636F_6E74_656E_7473; // "contents"
     private const ulong CodeSeed = 0x6974_656D_636F_6465; // "itemcode"
     private const string Hl7TerminologyPrefix = "http://terminology.hl7.org/CodeSystem/";
+
+    private const string CancelledStatus = "cancelled";
 
     // The code elements, by their index in _elements' rows.
     private const int CodeElement = 0;
@@ -512,8 +515,10 @@ internal sealed class FaultCensus
 
     private void ObserveStatusAndNarrative(ResourceKind kind, in Fields fields, ulong? patient)
     {
-        bool corrected = fields.Status.ValueKind == JsonValueKind.String && fields.Status.ValueEquals(FaultValues.CorrectedStatus);
-        if (!Trial(FaultKind.CorrectedStatus, kind, patient, corrected) && corrected)
+        bool stated = fields.Status.ValueKind == JsonValueKind.String;
+        bool corrected = stated && fields.Status.ValueEquals(FaultValues.CorrectedStatus);
+        bool cancelled = stated && fields.Status.ValueEquals(CancelledStatus);
+        if (!cancelled && !Trial(FaultKind.CorrectedStatus, kind, patient, corrected) && corrected)
         {
             Unclassify(kind, "status");
         }

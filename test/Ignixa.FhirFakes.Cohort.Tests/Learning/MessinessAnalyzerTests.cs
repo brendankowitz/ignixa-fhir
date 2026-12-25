@@ -358,6 +358,28 @@ public class MessinessAnalyzerTests
     }
 
     [Fact]
+    public void GivenCancelledResults_WhenLearned_ThenTheyAreNoTrialsOfACorrection()
+    {
+        // Arrange: every fifth lab result of a run was never performed.
+        EffectiveModel model = EngineRuns.GoldenModel;
+        InMemoryResourceWriter writer = EngineRuns.GenerateRun(model, Seed, 0, 60);
+        int performed = 0;
+        List<CorpusRecord> records = [.. Records(writer, ResourceKind.LabObservation, (line, resource) =>
+        {
+            resource["status"] = line % 5 == 0 ? "cancelled" : "final";
+            performed += line % 5 == 0 ? 0 : 1;
+        })];
+
+        // Act
+        JsonObject learned = Learn(model, records);
+
+        // Assert
+        Trials(learned, "CorrectedStatus", "LabObservation").ShouldBe(performed);
+        Trials(learned, "BoilerplateNarrative", "LabObservation").ShouldBeGreaterThan(performed);
+        Unclassified(learned).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void GivenANarrativeOnEveryRecordOfAKind_WhenLearned_ThenItIsTheKindsShapeWhileARareOneElsewhereIsUnclassified()
     {
         // Arrange: compound Medications carry a narrative by shape; one ED vital sign carrying one is an oddity.
