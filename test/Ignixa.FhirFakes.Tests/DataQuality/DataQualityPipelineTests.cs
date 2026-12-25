@@ -652,6 +652,146 @@ public class DataQualityPipelineTests
         json.ShouldNotContain("fault", Case.Insensitive);
     }
 
+    [Theory]
+    [InlineData(FaultKind.CodeSystemFallback)]
+    [InlineData(FaultKind.FreeTextCode)]
+    public void GivenConditionWithRequiredBoundStatuses_WhenCodingFaultForced_ThenOnlyTheConditionCodeChanges(FaultKind fault)
+    {
+        for (int i = 0; i < 30; i++)
+        {
+            // Arrange
+            JsonObject original = Condition($"condition-{i}", "\"abatementDateTime\": \"2024-03-05\",");
+
+            // Act
+            (JsonObject resource, MutationManifest manifest) = Force(fault, original.ToJsonString());
+
+            // Assert
+            manifest.Mutations.ShouldHaveSingleItem().Path.ShouldStartWith("Condition.code");
+            resource["clinicalStatus"]!.ToJsonString().ShouldBe(original["clinicalStatus"]!.ToJsonString());
+            resource["verificationStatus"]!.ToJsonString().ShouldBe(original["verificationStatus"]!.ToJsonString());
+        }
+    }
+
+    [Theory]
+    [InlineData("Age", "{ \"value\": 52, \"unit\": \"years\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"a\" }")]
+    [InlineData("Count", "{ \"value\": 3, \"system\": \"http://unitsofmeasure.org\", \"code\": \"1\" }")]
+    [InlineData("Distance", "{ \"value\": 12, \"unit\": \"km\", \"system\": \"http://unitsofmeasure.org\", \"code\": \"km\" }")]
+    public void GivenQuantityTypeWhoseInvariantNeedsAUnit_WhenMissingUnitForced_ThenNothingChanges(string type, string quantity)
+    {
+        // Arrange
+        JsonObject original = Condition("condition-1", $$"""
+            "extension": [ { "url": "http://example.org/measure", "value{{type}}": {{quantity}} } ],
+            """);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.MissingUnit, original.ToJsonString());
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource.ToJsonString().ShouldBe(original.ToJsonString());
+    }
+
+    [Fact]
+    public void GivenOnsetAge_WhenMissingUnitForced_ThenNothingChanges()
+    {
+        // Arrange
+        JsonObject original = Condition("condition-1", """
+            "onsetAge": { "value": 52, "unit": "years", "system": "http://unitsofmeasure.org", "code": "a" },
+            """);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(FaultKind.MissingUnit, original.ToJsonString());
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource.ToJsonString().ShouldBe(original.ToJsonString());
+    }
+
+    [Fact]
+    public void GivenDuration_WhenMissingUnitForced_ThenTheUnitIsDropped()
+    {
+        // Arrange
+        JsonObject original = Condition("condition-1", """
+            "extension": [ { "url": "http://example.org/measure", "valueDuration": { "value": 2, "unit": "h", "system": "http://unitsofmeasure.org", "code": "h" } } ],
+            """);
+
+        // Act
+        (JsonObject resource, _) = Force(FaultKind.MissingUnit, original.ToJsonString());
+
+        // Assert
+        resource["extension"]![0]!["valueDuration"]!.ToJsonString().ShouldBe("""{"value":2}""");
+    }
+
+    [Theory]
+    [InlineData(FaultKind.UnitVariant)]
+    [InlineData(FaultKind.MissingUnit)]
+    [InlineData(FaultKind.SentinelValue)]
+    [InlineData(FaultKind.FloatNoise)]
+    public void GivenRange_WhenQuantityFaultForced_ThenItsBoundsStayComparable(FaultKind fault)
+    {
+        // Arrange
+        JsonObject original = Condition("condition-1", """
+            "onsetRange": {
+              "low": { "value": 5, "unit": "mg/dL", "system": "http://unitsofmeasure.org", "code": "mg/dL" },
+              "high": { "value": 5, "unit": "mg/dL", "system": "http://unitsofmeasure.org", "code": "mg/dL" }
+            },
+            """);
+
+        // Act
+        (JsonObject resource, MutationManifest manifest) = Force(fault, original.ToJsonString());
+
+        // Assert
+        manifest.Mutations.ShouldBeEmpty();
+        resource.ToJsonString().ShouldBe(original.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("\"start\": \"2024-03-05T08:30:00Z\", \"end\": \"2024-03-05T09:30:00Z\"", false)]
+    [InlineData("\"start\": \"2024-03-05T08:30:00Z\"", true)]
+    public void GivenPeriod_WhenReducedDatePrecisionForced_ThenOnlyAnOpenPeriodChanges(string bounds, bool changes)
+    {
+        // Arrange
+        JsonObject original = Condition("condition-1", $$""" "onsetPeriod": { {{bounds}} }, """);
+
+        // Act
+        (_, MutationManifest manifest) = Force(FaultKind.ReducedDatePrecision, original.ToJsonString());
+
+        // Assert
+        manifest.Mutations.Select(record => record.Path).ShouldBe(changes ? ["Condition.onsetPeriod.start"] : []);
+    }
+
+    [Theory]
+    [InlineData("""{"extension":[{"url":"http://example.org/count","valueCount":{"value":3,"system":"http://unitsofmeasure.org","code":"1"}}]}""", false)]
+    [InlineData("""{"prediction":[{"probabilityDecimal":100}]}""", false)]
+    [InlineData("""{"prediction":[{"probabilityDecimal":99.5}]}""", true)]
+    public void GivenDecimalWithAnInvariant_WhenFloatNoiseForced_ThenItChangesOnlyWhenTheInvariantHolds(string elements, bool changes)
+    {
+        // Arrange
+        JsonObject risk = JsonNode.Parse(elements)!.AsObject();
+        risk["resourceType"] = "RiskAssessment";
+        risk["id"] = "risk-1";
+        risk["status"] = "final";
+        risk["subject"] = new JsonObject { ["reference"] = "Patient/p1" };
+
+        // Act
+        (_, MutationManifest manifest) = Force(FaultKind.FloatNoise, risk.ToJsonString());
+
+        // Assert
+        manifest.Mutations.Count.ShouldBe(changes ? 1 : 0);
+    }
+
+    private static JsonObject Condition(string id, string elements) => JsonNode.Parse($$"""
+        {
+          "resourceType": "Condition",
+          "id": "{{id}}",
+          {{elements}}
+          "clinicalStatus": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/condition-clinical", "code": "resolved", "display": "Resolved" } ] },
+          "verificationStatus": { "coding": [ { "system": "http://terminology.hl7.org/CodeSystem/condition-ver-status", "code": "confirmed", "display": "Confirmed" } ] },
+          "code": { "coding": [ { "system": "http://snomed.info/sct", "code": "195967001", "display": "Asthma" } ], "text": "Asthma" },
+          "subject": { "reference": "Patient/p1" }
+        }
+        """)!.AsObject();
+
     private static (JsonObject Resource, MutationManifest Manifest) Force(FaultKind fault, string json = Observation)
     {
         var pipeline = new DataQualityPipeline(Seed, Schema, new Dictionary<FaultKind, double> { [fault] = 1 }, localCodeSystem: LocalSystem);

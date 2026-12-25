@@ -45,6 +45,9 @@ internal static partial class SingleResourceFaults
     private static readonly HashSet<string> QuantityTypes =
         new(["Quantity", "SimpleQuantity", "Age", "Count", "Distance", "Duration", "MoneyQuantity"], StringComparer.Ordinal);
 
+    // The quantity types whose invariants (age-1, cnt-3, dis-1, mtqy-1) require a code beside the value.
+    private static readonly HashSet<string> CodedQuantityTypes = new(["Age", "Count", "Distance", "MoneyQuantity"], StringComparer.Ordinal);
+
     // The JSON number FaultKind.SentinelValue writes.
     private static readonly string SentinelLiteral = FaultValues.SentinelValue.ToString(CultureInfo.InvariantCulture);
 
@@ -60,7 +63,7 @@ internal static partial class SingleResourceFaults
     public static List<IElement> Candidates(FaultKind fault, IElement resource, string? localCodeSystem)
     {
         var found = new List<IElement>();
-        Collect(resource, fault, localCodeSystem, found);
+        Collect(resource, fault, localCodeSystem, withinRequiredBinding: false, found);
         return found;
     }
 
@@ -93,27 +96,45 @@ internal static partial class SingleResourceFaults
     private static ArgumentException Unsupported(FaultKind fault) =>
         new($"Fault {fault} is not applied to a single resource; the cohort engine applies it.", nameof(fault));
 
-    private static void Collect(IElement parent, FaultKind fault, string? localCodeSystem, List<IElement> found)
+    private static void Collect(IElement parent, FaultKind fault, string? localCodeSystem, bool withinRequiredBinding, List<IElement> found)
     {
         // Resource metadata (tags, security labels, profiles), of the resource and of any contained or bundled one, is
         // server-managed and keeps test-isolation tags searchable, so faults never touch it.
         foreach (IElement child in parent.Children().Where(child => child.InstanceType != "Meta"))
         {
-            if (IsCandidate(fault, child, parent, localCodeSystem))
+            if (ChangesComparedBounds(fault, child))
+            {
+                continue;
+            }
+
+            bool requiredBinding = withinRequiredBinding || ElementTreeEnumerator.IsRequiredBound(child.Type);
+            if (!(requiredBinding && ReplacesCodings(fault)) && IsCandidate(fault, child, parent, localCodeSystem))
             {
                 found.Add(child);
             }
 
-            Collect(child, fault, localCodeSystem, found);
+            Collect(child, fault, localCodeSystem, requiredBinding, found);
         }
     }
+
+    // Faults that leave an element without a code from its value set, which a required binding does not allow.
+    private static bool ReplacesCodings(FaultKind fault) => fault is FaultKind.FreeTextCode or FaultKind.CodeSystemFallback;
+
+    // The base invariants of a Range (rng-2) and of a Period with both bounds (per-1) compare the bounds, which fails when a
+    // number, unit or precision changes on one side only.
+    private static bool ChangesComparedBounds(FaultKind fault, IElement element) => element.InstanceType switch
+    {
+        "Range" => fault is FaultKind.UnitVariant or FaultKind.MissingUnit or FaultKind.SentinelValue or FaultKind.FloatNoise,
+        "Period" => fault is FaultKind.ReducedDatePrecision && Child(element, "start") is not null && Child(element, "end") is not null,
+        _ => false,
+    };
 
     private static bool IsCandidate(FaultKind fault, IElement element, IElement parent, string? localCodeSystem) => fault switch
     {
         FaultKind.UnitVariant => element.Name == "unit" && IsQuantity(parent) && StringValue(element) is { } unit && UnitVariants.Of(unit).Count > 0,
-        FaultKind.MissingUnit => IsQuantity(element) && NumberLiteral(Child(element, "value")) is not null && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
+        FaultKind.MissingUnit => IsQuantity(element) && !CodedQuantityTypes.Contains(element.InstanceType) && NumberLiteral(Child(element, "value")) is not null && element.Children().Any(child => child.Name is "unit" or "system" or "code"),
         FaultKind.SentinelValue => element.Name == "value" && IsQuantity(parent) && NumberLiteral(element) is { } value && value != SentinelLiteral,
-        FaultKind.FloatNoise => element.InstanceType == "decimal" && NumberLiteral(element) is { } literal && CanCarryNoise(literal),
+        FaultKind.FloatNoise => element.InstanceType == "decimal" && parent.InstanceType != "Count" && NumberLiteral(element) is { } literal && CanCarryNoise(literal) && !IsCertainProbability(element, literal),
         FaultKind.ReducedDatePrecision => element.InstanceType == "dateTime" && StringValue(element) is { } dateTime && IsDateTimeWithTime(dateTime),
         FaultKind.TrailingWhitespace => element.InstanceType == "string" && element.Name is "display" or "text" && StringValue(element) is { Length: > 0 } text && !char.IsWhiteSpace(text[^1]),
         FaultKind.PlaceholderText => element.InstanceType == "string" && element.Name == "text" && StringValue(element) is { } text && text != FaultValues.Placeholder,
@@ -195,6 +216,11 @@ internal static partial class SingleResourceFaults
     private static bool IsDateTimeWithTime(string dateTime) =>
         DateTimeWithTime().IsMatch(dateTime)
         && DateOnly.TryParseExact(dateTime.AsSpan(0, 10), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    // A predicted probability may not exceed 100 (ras-2), which noise on 100 would.
+    private static bool IsCertainProbability(IElement element, string literal) =>
+        element.Location.EndsWith(".probabilityDecimal", StringComparison.Ordinal)
+        && double.Parse(literal, NumberStyles.Float, CultureInfo.InvariantCulture) == 100;
 
     // The noisy double, written in shortest round-trip form: the noise of a binary floating-point export.
     private static string WithFloatNoise(IElement leaf)

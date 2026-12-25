@@ -24,6 +24,14 @@ namespace Ignixa.FhirFakes.DataQuality;
 /// engine (<c>Ignixa.FhirFakes.Cohort</c>) and rejected here.
 /// </para>
 /// <para>
+/// Validity: a fault never makes a resource that is valid against the base specification invalid.
+/// <see cref="FaultKind.FreeTextCode"/> and <see cref="FaultKind.CodeSystemFallback"/> skip elements with a required
+/// binding; <see cref="FaultKind.MissingUnit"/> skips the quantity types that need a unit (Age, Count, Distance and
+/// MoneyQuantity) and <see cref="FaultKind.FloatNoise"/> a Count, which is a whole number; and faults on units, numbers and
+/// date precision skip the bounds of a Range and of a Period with both bounds, which are compared with each other. Profile
+/// rules are not consulted.
+/// </para>
+/// <para>
 /// Determinism: a decision depends only on the seed, the resource's type and id, the fault and its effective rate, so
 /// rating another fault never changes which resources a fault is decided for. The element a decided fault lands on is
 /// chosen, with <see cref="FaultDecisions.Choose"/>, among its candidates in the resource as given, in schema-typed
