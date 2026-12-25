@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
+using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.DataQuality;
 
@@ -32,7 +33,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <list type="bullet">
 /// <item><c>system</c>: the code's dominant system, when it is not the catalog's standard one (LOINC);</item>
 /// <item><c>decimals</c>: the fewest decimals that write at least 99% of the values as observed (from the JSON number's
-/// text; noisy values are not counted), so occasional over-precise values do not widen it;</item>
+/// text; noisy values are not counted), so occasional over-precise values do not widen it, nor do those of fewer than
+/// <see cref="LearnOptions.MinPatientsPerCell"/> patients;</item>
 /// <item><c>values</c>: a quantile table (<see cref="SectionCells.QuantileTable"/>, knots rounded to two decimals past
 /// <c>decimals</c>) of the item's values without its implausible readings (<see cref="FaultCensus.PlausibleBound"/>),
 /// resting on the patients left with a plausible value (a lower bound, from the item's <see cref="PatientSample"/> and
@@ -40,8 +42,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// no mixture is learned for a spike, catalogued or not;</item>
 /// <item><c>referenceLow</c>/<c>referenceHigh</c>: the first <c>referenceRange</c>'s bounds when every valued record
 /// carrying a range carries the same pair (a range is the item's, while how many results carry it is a shape: a share of
-/// chart rounds, say); explicitly <c>null</c> when none carries a range (merged over a model, the layer removes its
-/// range); not written, and counted in <c>inconsistentReferenceRanges</c>, otherwise.</item>
+/// chart rounds, say) and at least <see cref="LearnOptions.MinPatientsPerCell"/> patients do; explicitly <c>null</c> when
+/// none carries a range (merged over a model, the layer removes its range); not written, and counted in
+/// <c>inconsistentReferenceRanges</c>, otherwise.</item>
 /// </list>
 /// The shares of the item's whitelisted units are written to <c>support.items.units.&lt;catalog&gt;.&lt;code&gt;</c>
 /// (the model holds one unit per item, the modal one), a variant spelling of the modal unit counted as it.</para>
@@ -57,7 +60,7 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
     private const int MaxKnotDecimals = 15;
 
     // Measured catalogs in ItemsSection.MeasuredCatalogs order, with the kind each is learned from.
-    private static readonly IReadOnlyList<(string Name, ResourceKind Kind)> Measured = Model.ItemsSection.MeasuredCatalogKinds;
+    private static readonly IReadOnlyList<(string Name, ResourceKind Kind)> Measured = ItemsSection.MeasuredCatalogKinds;
 
     // Indexed by kind: the index in Measured of the catalog it carries, -1 for none.
     private static readonly int[] CatalogOfKind = BuildCatalogOfKind();
@@ -87,7 +90,7 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
 
     public string Section => "items";
 
-    /// <summary>The measured catalogs in <see cref="Model.ItemsSection"/> order, each with the kind it is learned from.</summary>
+    /// <summary>The measured catalogs in <see cref="ItemsSection"/> order, each with the kind it is learned from.</summary>
     internal static IReadOnlyList<(string Name, ResourceKind Kind)> MeasuredCatalogs => Measured;
 
     /// <summary>
@@ -270,7 +273,7 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
             return null;
         }
 
-        if (!tally.Displays.TryBest(out string? display) || !tally.Units.TryBest(out string? unit)
+        if (!ModelValidator.IsCode(code) || !tally.Displays.TryBest(out string? display, ModelValidator.IsText) || !tally.Units.TryBest(out string? unit, ModelValidator.IsCode)
             || !CatalogAnalyzer.TryLearnedSystem(tally.Systems, CatalogSystems.StandardOf(catalog.Name), out string? system))
         {
             cells.Suppress();
@@ -379,8 +382,9 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
     // One measured item's accumulated observations.
     private sealed class ItemTally(int minPatients)
     {
-        private readonly long[] _decimals = new long[ScaledDecimal.MaxScale + 1];
-        private readonly Dictionary<(double? Low, double? High), long> _ranges = [];
+        // Per number of decimals, the values written with that many and their capped patients.
+        private readonly (long Values, PatientCounter? Patients)[] _decimals = new (long, PatientCounter?)[ScaledDecimal.MaxScale + 1];
+        private readonly Dictionary<(double? Low, double? High), PatientCounter> _ranges = [];
 
         public QuantileSketch Values { get; } = new(QuantileSketch.DefaultCapacity, minPatients);
 
@@ -412,8 +416,11 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
 
             if (decimals is { } written)
             {
-                _decimals[written]++;
+                PatientCounter writers = _decimals[written].Patients ?? new PatientCounter(minPatients);
+                Count(writers, patient);
+                _decimals[written] = (_decimals[written].Values + 1, writers);
             }
+
             if (display is not null)
             {
                 Displays.Add(display, patient);
@@ -431,29 +438,49 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
 
             if (range is { } pair)
             {
-                _ranges[pair] = _ranges.GetValueOrDefault(pair) + 1;
+                if (!_ranges.TryGetValue(pair, out PatientCounter? carriers))
+                {
+                    carriers = new PatientCounter(minPatients);
+                    _ranges.Add(pair, carriers);
+                }
+
+                Count(carriers, patient);
+            }
+
+            static void Count(PatientCounter counter, ulong? patient)
+            {
+                if (patient is { } key)
+                {
+                    counter.Add(key);
+                }
             }
         }
 
-        // The fewest decimals covering DecimalsCoverage of the values.
+        // The fewest decimals covering DecimalsCoverage of the values, or all but those of too few patients.
         public int Decimals()
         {
-            long total = _decimals.Sum();
-            long covered = 0;
-            for (int d = 0; d < _decimals.Length; d++)
+            long total = _decimals.Sum(written => written.Values);
+            long beyond = 0;
+            var writers = new PatientCounter(minPatients);
+            for (int d = _decimals.Length - 1; d > 0; d--)
             {
-                covered += _decimals[d];
-                if (covered >= total * DecimalsCoverage)
+                beyond += _decimals[d].Values;
+                if (_decimals[d].Patients is { } patients)
+                {
+                    writers.UnionWith(patients);
+                }
+
+                if (total - beyond < total * DecimalsCoverage && writers.Count == writers.Cap)
                 {
                     return d;
                 }
             }
 
-            return _decimals.Length - 1;
+            return 0;
         }
 
-        // The range every value carrying one carries (both bounds null when none does); false when ranges disagree or the
-        // one range is upside down.
+        // The range every value carrying one carries (both bounds null when none does); false when ranges disagree, the one
+        // range is of too few patients or it is upside down.
         public bool TryReferenceRange(out double? low, out double? high)
         {
             low = null;
@@ -468,8 +495,8 @@ internal sealed class ItemAnalyzer : IModelSectionAnalyzer
                 return false;
             }
 
-            (low, high) = _ranges.Keys.Single();
-            return !(low > high);
+            ((low, high), PatientCounter carriers) = _ranges.Single();
+            return carriers.Count == carriers.Cap && !(low > high);
         }
     }
 }

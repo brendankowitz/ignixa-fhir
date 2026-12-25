@@ -785,7 +785,7 @@ public class ItemAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private sealed record Corpus(EffectiveModel Model, InMemoryResourceWriter Writer, JsonObject Learned, CohortModel Merged)

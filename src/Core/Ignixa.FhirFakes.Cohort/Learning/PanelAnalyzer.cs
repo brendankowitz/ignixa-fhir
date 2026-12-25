@@ -63,6 +63,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// </remarks>
 internal sealed class PanelAnalyzer : IModelSectionAnalyzer
 {
+    /// <summary>The <c>support.panels</c> property counting the draws sampled.</summary>
+    public const string SampledDrawsProperty = "sampledDraws";
+
     /// <summary>The draws sampled by default: enough for weights within ±0.01 and correlations within about ±0.02.</summary>
     public const int DefaultSampleCapacity = 1 << 15;
 
@@ -273,7 +276,7 @@ internal sealed class PanelAnalyzer : IModelSectionAnalyzer
         JsonObject support = modelOut[SectionSupport.SupportProperty]![Section]!.AsObject();
         support["definitions"] = isDerived ? CorpusDefinitions : BaseDefinitions;
         support["sampleCapacity"] = _capacity;
-        support["sampledDraws"] = draws.Length;
+        support[SampledDrawsProperty] = draws.Length;
         support["drawsOnBasePanels"] = drawsOnBasePanels;
         support["unassignedDraws"] = weighing.Unassigned;
         if (isDerived)

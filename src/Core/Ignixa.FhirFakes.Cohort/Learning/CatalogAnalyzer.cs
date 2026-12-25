@@ -56,6 +56,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// </remarks>
 internal sealed class CatalogAnalyzer
 {
+    /// <summary>The <c>support.items</c> property counting each catalog's codes seen but not written.</summary>
+    public const string WithheldCodesProperty = "withheldCodes";
+
     private const ulong LinkSeed = 0x6361_7461_6C6F_6773; // "catalogs"
     private const string EncounterType = "Encounter";
     private const string ObservationType = "Observation";
@@ -223,18 +226,20 @@ internal sealed class CatalogAnalyzer
     /// </summary>
     public void Complete(JsonObject items, SectionCells cells, CellSupport cellSupport, JsonObject support)
     {
-        Write(items, "diagnosis", _diagnosis, cells, cellSupport);
-        Write(items, "procedure", _procedure, cells, cellSupport);
-        Write(items, "edProcedure", _edProcedure, cells, cellSupport);
-        Write(items, "icuProcedure", _icuProcedure, cells, cellSupport);
-        Write(items, "datetimeEvent", _datetimeEvent, cells, cellSupport);
-        Write(items, "homeMedication", _homeMedication, cells, cellSupport);
-        Write(items, "organism", _organism, cells, cellSupport);
-        WriteMicroTests(items, cells, cellSupport);
-        Write(items, "antibiotic", _antibiotic, cells, cellSupport, (code, entry) => Resistance(cells, cellSupport, code, entry));
+        var withheldCodes = new JsonObject();
+        Write(items, withheldCodes, "diagnosis", _diagnosis, cells, cellSupport);
+        Write(items, withheldCodes, "procedure", _procedure, cells, cellSupport);
+        Write(items, withheldCodes, "edProcedure", _edProcedure, cells, cellSupport);
+        Write(items, withheldCodes, "icuProcedure", _icuProcedure, cells, cellSupport);
+        Write(items, withheldCodes, "datetimeEvent", _datetimeEvent, cells, cellSupport);
+        Write(items, withheldCodes, "homeMedication", _homeMedication, cells, cellSupport);
+        Write(items, withheldCodes, "organism", _organism, cells, cellSupport);
+        WriteMicroTests(items, withheldCodes, cells, cellSupport);
+        Write(items, withheldCodes, "antibiotic", _antibiotic, cells, cellSupport, (code, entry) => Resistance(cells, cellSupport, code, entry));
         (long compoundPicks, long unresolvedPicks) = ResolveFormulary();
-        bool formularyLearned = compoundPicks == 0 && Write(items, "drug", _drug, cells, cellSupport);
+        bool formularyLearned = compoundPicks == 0 && Write(items, withheldCodes, "drug", _drug, cells, cellSupport);
 
+        support[WithheldCodesProperty] = withheldCodes;
         support["unlinkedRecords"] = _unlinkedRecords + _diagnosis.Unlinked + _homeMedication.Unlinked + _organism.Unlinked + _antibiotic.Unlinked;
         support["uninterpretedSusceptibilities"] = _uninterpretedSusceptibilities;
         support["formulary"] = new JsonObject
@@ -258,9 +263,9 @@ internal sealed class CatalogAnalyzer
 
     private static ulong? Link(string? id) => id is { Length: > 0 } ? StableHash.Hash64(id, LinkSeed) : null;
 
-    // Writes items[name] with the entries that pass, recording the catalog's patients and the picks of its entries;
-    // returns whether any did.
-    private static bool Write(JsonObject items, string name, CodedTally tally, SectionCells cells, CellSupport cellSupport, Func<string, JsonObject, bool>? complete = null)
+    // Writes items[name] with the entries that pass, recording the catalog's patients, the picks of its entries and the
+    // codes left out; returns whether any passed.
+    private static bool Write(JsonObject items, JsonObject withheldCodes, string name, CodedTally tally, SectionCells cells, CellSupport cellSupport, Func<string, JsonObject, bool>? complete = null)
     {
         (string[] codes, double[] shares) = tally.Shares();
         var entries = new List<(string Code, double Share, JsonObject Entry)>();
@@ -272,7 +277,8 @@ internal sealed class CatalogAnalyzer
                 continue;
             }
 
-            if (!code.Displays.TryBest(out string? display) || !TryLearnedSystem(code.Systems, CatalogSystems.StandardOf(name), out string? system))
+            // A code, display or system the model would refuse is left out as any other that cannot be named.
+            if (!ModelValidator.IsCode(codes[i]) || !code.Displays.TryBest(out string? display, ModelValidator.IsText) || !TryLearnedSystem(code.Systems, CatalogSystems.StandardOf(name), out string? system))
             {
                 cells.Suppress();
                 continue;
@@ -297,6 +303,7 @@ internal sealed class CatalogAnalyzer
             total += share;
         }
 
+        withheldCodes[name] = codes.Length - entries.Count;
         if (!(total > 0))
         {
             return false;
@@ -427,7 +434,7 @@ internal sealed class CatalogAnalyzer
         return (compounds, unresolved);
     }
 
-    private void WriteMicroTests(JsonObject items, SectionCells cells, CellSupport cellSupport)
+    private void WriteMicroTests(JsonObject items, JsonObject withheldCodes, SectionCells cells, CellSupport cellSupport)
     {
         // Per test code: its cultures' specimen types, and its positivity counts.
         Dictionary<string, (TextTally<(string Code, string Display)> Specimens, OutcomeTally Positivity)> tests = new(StringComparer.Ordinal);
@@ -447,10 +454,10 @@ internal sealed class CatalogAnalyzer
             test.Positivity.Observe(_culturesWithOrganisms.Contains(id) ? Positive : Negative, culture.Patient);
         }
 
-        Write(items, "microTest", _microTest, cells, cellSupport, (code, entry) =>
+        Write(items, withheldCodes, "microTest", _microTest, cells, cellSupport, (code, entry) =>
         {
             if (!tests.TryGetValue(code, out (TextTally<(string Code, string Display)> Specimens, OutcomeTally Positivity) test)
-                || !test.Specimens.TryBest(out (string Code, string Display) specimen))
+                || !test.Specimens.TryBest(out (string Code, string Display) specimen, type => ModelValidator.IsCode(type.Code) && ModelValidator.IsText(type.Display)))
             {
                 cells.Suppress();
                 return false;

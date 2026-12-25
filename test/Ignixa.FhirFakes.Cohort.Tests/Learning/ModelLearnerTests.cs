@@ -31,7 +31,7 @@ public class ModelLearnerTests
         learner.Observe(Record(3, """{"resourceType":"Observation","subject":{"reference":"Patient/b"}}"""));
 
         // Act
-        JsonObject model = learner.Complete();
+        JsonObject model = learner.CompleteExact();
 
         // Assert
         JsonNode support = model["support"]!;
@@ -62,7 +62,7 @@ public class ModelLearnerTests
         // Assert
         exception.Message.ShouldStartWith($"{Source}:7: ");
         exception.Message.ShouldContain(reason);
-        ((long)learner.Complete()["support"]!["records"]!).ShouldBe(0, "A rejected line leaves the learner unchanged.");
+        ((long)learner.CompleteExact()["support"]!["records"]!).ShouldBe(0, "A rejected line leaves the learner unchanged.");
     }
 
     [Fact]
@@ -85,9 +85,9 @@ public class ModelLearnerTests
             engine.GeneratePatient(i, writer, ledger);
         }
 
-        JsonObject learned = learner.Complete();
+        JsonObject learned = learner.CompleteExact();
         EffectiveModel loaded = ModelLoader.Load([ModelLoader.ReadDefaultLayer(), new ModelLayer("learned", learned)]);
-        JsonObject censusModel = censusLearner.Complete();
+        JsonObject censusModel = censusLearner.CompleteExact();
 
         // Assert
         JsonNode support = learned["support"]!;
@@ -120,7 +120,7 @@ public class ModelLearnerTests
         learner.Observe(Record(4, """{"resourceType":"Patient","id":"a"}"""));
 
         // Act
-        JsonObject model = learner.Complete();
+        JsonObject model = learner.CompleteExact();
 
         // Assert
         analyzer.Observed.ShouldBe([ResourceKind.LabObservation, ResourceKind.LabObservation, ResourceKind.LabObservation]);
@@ -143,7 +143,7 @@ public class ModelLearnerTests
 
         // Assert
         analyzer.Observed.Count.ShouldBe(3);
-        ((long)learner.Complete()["support"]!["unresolvedRecords"]!).ShouldBe(1);
+        ((long)learner.CompleteExact()["support"]!["unresolvedRecords"]!).ShouldBe(1);
     }
 
     [Fact]
@@ -176,7 +176,7 @@ public class ModelLearnerTests
         learner.Observe(Record(2, """{"resourceType":"Patient","id":"a"}"""));
 
         // Act
-        JsonObject model = learner.Complete();
+        JsonObject model = learner.CompleteExact();
 
         // Assert
         AssertSorted(model);
@@ -194,7 +194,7 @@ public class ModelLearnerTests
             [new RecordingAnalyzer("zeta", completions), new RecordingAnalyzer("alpha", completions), new RecordingAnalyzer("mid", completions)]);
 
         // Act
-        learner.Complete();
+        learner.CompleteExact();
 
         // Assert
         completions.ShouldBe(["zeta", "alpha", "mid"]);
@@ -207,11 +207,11 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [new RecordingAnalyzer("labs", writeSupport: false)]);
 
         // Act
-        var exception = Should.Throw<InvalidOperationException>(() => learner.Complete());
+        var exception = Should.Throw<InvalidOperationException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldContain("'labs'");
-        Should.Throw<InvalidOperationException>(() => learner.Complete()).Message.ShouldContain("faulted");
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact()).Message.ShouldContain("faulted");
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public class ModelLearnerTests
 
         // Assert
         exception.Message.ShouldBe($"{Source}:12: valueQuantity.value is not a number.");
-        Should.Throw<InvalidOperationException>(() => learner.Complete()).Message.ShouldContain("faulted");
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact()).Message.ShouldContain("faulted");
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public class ModelLearnerTests
         exception.Message.ShouldBe($"analyzer 'labs' observing {Source}:12 failed with an internal error (InvalidOperationException).");
         exception.Message.ShouldNotContain("patient-secret");
         exception.InnerException.ShouldBeSameAs(original);
-        Should.Throw<InvalidOperationException>(() => learner.Complete()).Message.ShouldContain("faulted");
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact()).Message.ShouldContain("faulted");
     }
 
     [Theory]
@@ -274,12 +274,12 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act
-        var exception = Should.Throw<LearnerInternalException>(() => learner.Complete());
+        var exception = Should.Throw<LearnerInternalException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldBe("analyzer 'labs' completing failed with an internal error (ArgumentException).");
         exception.InnerException.ShouldBeSameAs(original);
-        Should.Throw<InvalidOperationException>(() => learner.Complete()).Message.ShouldContain("faulted");
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact()).Message.ShouldContain("faulted");
     }
 
     [Fact]
@@ -291,7 +291,7 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act
-        var exception = Should.Throw<InvalidDataException>(() => learner.Complete());
+        var exception = Should.Throw<InvalidDataException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldBe("analyzer 'labs' failed while completing (FormatException).");
@@ -306,7 +306,7 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act / Assert
-        Should.Throw<InvalidDataException>(() => learner.Complete()).Message.ShouldBe("analyzer 'labs': No panel has a draw.");
+        Should.Throw<InvalidDataException>(() => learner.CompleteExact()).Message.ShouldBe("analyzer 'labs': No panel has a draw.");
     }
 
     [Theory]
@@ -319,7 +319,7 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act
-        var exception = Should.Throw<InvalidOperationException>(() => learner.Complete());
+        var exception = Should.Throw<InvalidOperationException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldContain("$.labs.share");
@@ -336,11 +336,11 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act
-        var exception = Should.Throw<InvalidOperationException>(() => learner.Complete());
+        var exception = Should.Throw<InvalidOperationException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldContain($"'{property}'");
-        Should.Throw<InvalidOperationException>(() => learner.Complete()).Message.ShouldContain("faulted");
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact()).Message.ShouldContain("faulted");
     }
 
     [Theory]
@@ -353,7 +353,7 @@ public class ModelLearnerTests
         var learner = new ModelLearner(EmptyMap, new LearnOptions(), [analyzer]);
 
         // Act
-        var exception = Should.Throw<InvalidOperationException>(() => learner.Complete());
+        var exception = Should.Throw<InvalidOperationException>(() => learner.CompleteExact());
 
         // Assert
         exception.Message.ShouldContain($"support.{property}");
@@ -410,11 +410,11 @@ public class ModelLearnerTests
     {
         // Arrange
         var learner = new ModelLearner(EmptyMap, new LearnOptions());
-        learner.Complete();
+        learner.CompleteExact();
 
         // Act / Assert
         Should.Throw<InvalidOperationException>(() => learner.Observe(Record(1, """{"resourceType":"Patient","id":"a"}""")));
-        Should.Throw<InvalidOperationException>(() => learner.Complete());
+        Should.Throw<InvalidOperationException>(() => learner.CompleteExact());
     }
 
     [Theory]
@@ -433,7 +433,7 @@ public class ModelLearnerTests
         learner.Observe(Record(3, """{"resourceType":"Observation","subject":{"reference":"Patient/z"}}"""));
 
         // Act
-        JsonObject model = learner.Complete();
+        JsonObject model = learner.CompleteExact();
 
         // Assert
         ((long)model["support"]!["patients"]!).ShouldBe(isPatient ? 2 : 1);
@@ -467,7 +467,7 @@ public class ModelLearnerTests
             learner.Observe(Record(i + 1, lines[i]));
         }
 
-        return learner.Complete().ToJsonString();
+        return learner.CompleteExact().ToJsonString();
     }
 
     private static void AssertSorted(JsonNode? node)

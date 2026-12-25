@@ -473,7 +473,7 @@ public class VolumeChainAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private static IReadOnlyDictionary<string, (long Total, long Resolved)> Census(IEnumerable<CorpusRecord> records)

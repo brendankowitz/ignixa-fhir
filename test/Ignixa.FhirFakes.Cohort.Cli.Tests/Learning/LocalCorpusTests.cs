@@ -21,7 +21,7 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Learning;
 /// run against the learned model.
 /// </summary>
 /// <remarks>
-/// Only counts are printed: the learn wall clock, the records and patients learned and the check outcomes. A failing
+/// Only counts are printed: the learn wall clock, the patients learned and the check outcomes. A failing
 /// command's own messages are not, as they can name corpus files; rerun the command by hand to read them.
 /// </remarks>
 public sealed class LocalCorpusTests(ITestOutputHelper output) : IDisposable
@@ -58,7 +58,7 @@ public sealed class LocalCorpusTests(ITestOutputHelper output) : IDisposable
         JsonNode support = JsonNode.Parse(await File.ReadAllBytesAsync(layer))!["support"]!;
         output.WriteLine(string.Create(
             CultureInfo.InvariantCulture,
-            $"learn: {(long)support["records"]!} records of {(long)support["patients"]!} patients in {learning.TotalSeconds:0.0} s."));
+            $"learn: at least {(long)support["patients"]!} patients in {learning.TotalSeconds:0.0} s."));
 
         int generated = await InvokeAsync(RunCommand.Create(_ => null), ["--patients", Patients, "--out", run, "--model", layer]);
         generated.ShouldBe(ExitCodes.Ok, "run over the learned layer failed; rerun ignixa-cohort run --model <layer> to read why.");

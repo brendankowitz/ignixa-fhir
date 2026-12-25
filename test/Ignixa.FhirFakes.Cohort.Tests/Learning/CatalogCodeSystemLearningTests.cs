@@ -319,7 +319,7 @@ public class CatalogCodeSystemLearningTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private sealed record Corpus(

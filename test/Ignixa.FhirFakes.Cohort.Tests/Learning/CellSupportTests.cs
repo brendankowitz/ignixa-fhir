@@ -140,6 +140,6 @@ public class CellSupportTests
             }
         }
 
-        return (writer, learner.Complete());
+        return (writer, learner.CompleteExact());
     }
 }

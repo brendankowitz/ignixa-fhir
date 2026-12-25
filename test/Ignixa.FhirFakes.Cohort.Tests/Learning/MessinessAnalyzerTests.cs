@@ -416,6 +416,6 @@ public class MessinessAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 }

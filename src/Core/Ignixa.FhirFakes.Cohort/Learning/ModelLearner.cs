@@ -22,11 +22,11 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// model unless given; <c>ModelLoader.Load([base, learned])</c>): sections the learner does not learn keep their base
 /// values. Panels are re-weighted over the base model's panel definitions when those explain the corpus's lab draws, else
 /// derived from the corpus's co-drawn codes and set to replace the base panels.</para>
-/// <para>The corpus <c>support</c> record is <c>{basis: "learned", minPatientsPerCell, patients, records, references,
-/// unresolvedRecords, unresolvedRecordsByResourceType}</c>; records whose kind does not resolve are counted there and
-/// otherwise ignored. <c>references</c> counts <c>{"&lt;path&gt;": {total, resolved}}</c> over every record, resolved
-/// or not: a diagnostic for verification, not part of any model section. The output depends only on the multiset of
-/// records, never their order, and every object's keys are ordinal-sorted.</para>
+/// <para>The corpus <c>support</c> record is <c>{basis: "learned", minPatientsPerCell, patients}</c> beside every section's.
+/// Every number in the layer rests on at least <see cref="LearnOptions.MinPatientsPerCell"/> patients, and no count in it
+/// lets a suppressed group be derived: patients are rounded down to a multiple of that minimum and every other count of
+/// records or patients is left out. Records whose kind does not resolve are ignored. The output depends only on the multiset
+/// of records, never their order, and every object's keys are ordinal-sorted.</para>
 /// <para>Catalogued faults are counted, never learned as data: an exact copy of an earlier record (but for its id) is
 /// counted and otherwise ignored; sentinel and implausible values are dropped and float noise is snapped back before values are learned; a unit
 /// is learned by its UCUM code when it has a known one. The <c>messiness</c> section holds the fault rates and the
@@ -250,7 +250,7 @@ public sealed class ModelLearner
 
     /// <summary>
     /// Completes every analyzer in registration order and returns the learned model layer, with every object's keys
-    /// ordinal-sorted. Call once.
+    /// ordinal-sorted and only publishable support. Call once.
     /// </summary>
     /// <exception cref="InvalidDataException">An analyzer failed while completing with a data error (<see cref="InvalidDataException"/>,
     /// <see cref="JsonException"/> or <see cref="FormatException"/>). The message names the analyzer and carries the
@@ -261,7 +261,15 @@ public sealed class ModelLearner
     /// <exception cref="InvalidOperationException">The learner has already completed or faulted; or an analyzer broke its
     /// output contract (did not record its section's support, wrote outside its section or wrote a non-finite number), also
     /// a defect of the learner, after which the learner faults.</exception>
-    public JsonObject Complete()
+    public JsonObject Complete() => PublishedSupport.Of(CompleteExact());
+
+    /// <summary>
+    /// As <see cref="Complete"/>, with the exact counts in <c>support</c> a verifier needs: each cell's patients and records,
+    /// the records of every oddity, and <c>{records, references, unresolvedRecords, unresolvedRecordsByResourceType}</c> of the
+    /// corpus, where <c>references</c> counts <c>{"&lt;path&gt;": {total, resolved}}</c> over every record, resolved or not.
+    /// They disclose groups the layer suppresses, so this layer is never written out.
+    /// </summary>
+    internal JsonObject CompleteExact()
     {
         ThrowUnlessOpen();
         try

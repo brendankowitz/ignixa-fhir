@@ -39,6 +39,8 @@ internal static class VerifierSamples
 
     private static readonly Lazy<JsonObject> LazySample = new(() => Learn(Model, Model));
 
+    public delegate bool RecordPredicate(ResourceKind kind, ReadOnlySpan<byte> json);
+
     private static readonly ConcurrentDictionary<double, Lazy<JsonObject>> ScaledLabsCache = new();
 
     /// <summary>The model the sample is generated from.</summary>
@@ -97,8 +99,45 @@ internal static class VerifierSamples
             engine.GeneratePatient(patient, writer, ledger);
         }
 
-        return (learner.Complete(), writer.Records);
+        return (learner.CompleteExact(), writer.Records);
+    }
+
+    /// <summary>The sample model's labs alone: every other volume group off.</summary>
+    public static EffectiveModel LabsOnly { get; } = Patched(
+        Model,
+        new JsonObject
+        {
+            ["volumes"] = new JsonObject(new VolumesSection().Groups().Where(group => group.Name != "lab").Select(group => KeyValuePair.Create(group.Name, (JsonNode?)null))),
+        }.ToJsonString());
+
+    /// <summary>
+    /// The layer learned to verify <paramref name="model"/> from <paramref name="patients"/> of its own patients without the
+    /// records <paramref name="drops"/> accepts, as a run some lines were stripped from.
+    /// </summary>
+    public static JsonObject LearnWithout(EffectiveModel model, int patients, RecordPredicate drops)
+    {
+        var learner = ModelLearner.ForVerification(KindMap.ForEngine(model), new LearnOptions(), model.Model);
+        var writer = new StrippingWriter(new LearningResourceWriter(learner), drops);
+        CohortEngine engine = CohortEngine.Create(model, new EngineOptions(Seed));
+        engine.GenerateReference(0, writer);
+        for (long patient = 0; patient < patients; patient++)
+        {
+            engine.GeneratePatient(patient, writer);
+        }
+
+        return learner.CompleteExact();
     }
 
     private static JsonObject Learn(EffectiveModel generating, EffectiveModel expected) => LearnInProcess(generating, expected, Patients, Seed).Layer;
+
+    private sealed class StrippingWriter(IResourceWriter target, RecordPredicate drops) : IResourceWriter
+    {
+        public void Write(ResourceKind kind, ReadOnlySpan<byte> resourceJson)
+        {
+            if (!drops(kind, resourceJson))
+            {
+                target.Write(kind, resourceJson);
+            }
+        }
+    }
 }

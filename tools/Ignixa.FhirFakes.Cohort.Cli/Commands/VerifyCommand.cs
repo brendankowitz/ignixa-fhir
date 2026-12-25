@@ -219,7 +219,7 @@ internal static class VerifyCommand
         JsonObject learned;
         try
         {
-            learned = learner.Complete();
+            learned = learner.CompleteExact();
         }
         catch (InvalidOperationException exception)
         {

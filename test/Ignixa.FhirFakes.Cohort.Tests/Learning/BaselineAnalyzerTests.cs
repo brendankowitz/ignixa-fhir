@@ -141,6 +141,6 @@ public class BaselineAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 }
