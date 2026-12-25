@@ -23,19 +23,7 @@ public class PortableDeterminismGuardTests
         "src/Core/Ignixa.FhirFakes/DataQuality",
     ];
 
-    private static readonly BannedApi[] Banned =
-    [
-        .. new[]
-        {
-            "Math.Exp(", "Math.Log(", "Math.Log10(", "Math.Pow(", "Math.Sin(", "Math.Cos(", "MathF.", "FusedMultiplyAdd",
-            "new Random(", "Random.Shared", "Guid.NewGuid", "DateTime.UtcNow", "DateTime.Now", "DateTimeOffset.UtcNow",
-            "DateTimeOffset.Now", "GetHashCode(", "TimeZoneInfo",
-        }.Select(literal => BannedApi.Literal(literal)),
-        BannedApi.Matching("HashCode", @"\bHashCode\b"),
-        BannedApi.Matching("Random", @"\bRandom\b"),
-        BannedApi.Matching("using static System.Math", @"\busing\s+static\s+System\.Math"),
-        BannedApi.Matching("Stopwatch", "Stopwatch"),
-    ];
+    private static readonly IReadOnlyList<BannedApi> Banned = PlatformDependentApis.Banned();
 
     [Fact]
     public void GivenPortableSources_WhenScanned_ThenNoPlatformDependentApis()
@@ -59,6 +47,32 @@ public class PortableDeterminismGuardTests
     [InlineData("private readonly Random _random;")]
     [InlineData("using static System.Math;")]
     [InlineData("long started = Stopwatch.GetTimestamp();")]
+    [InlineData("double y = double.Exp(x);")]
+    [InlineData("double y = double.Log(x);")]
+    [InlineData("double y = double.Pow(x, 2);")]
+    [InlineData("float y = float.SinCos(x).Sin;")]
+    [InlineData("double[] y = [.. xs.Select(Math.Exp)];")]
+    [InlineData("double y = Math.Tan(x);")]
+    [InlineData("double y = Math.Atan2(x, 1);")]
+    [InlineData("double y = Math.Tanh(x);")]
+    [InlineData("double y = Math.Cbrt(x);")]
+    [InlineData("double y = Math.Log2(x);")]
+    [InlineData("var (s, c) = Math.SinCos(x);")]
+    [InlineData("double y = double.FusedMultiplyAdd(x, x, 1);")]
+    [InlineData("using M = System.Math;")]
+    [InlineData("using M = global::System.MathF;")]
+    [InlineData("var random = Random.Shared;")]
+    [InlineData("byte[] bytes = RandomNumberGenerator.GetBytes(8);")]
+    [InlineData("var id = Guid.NewGuid();")]
+    [InlineData("var id = Guid.CreateVersion7();")]
+    [InlineData("var now = DateTime.UtcNow;")]
+    [InlineData("var now = DateTimeOffset.Now;")]
+    [InlineData("var today = DateTime.Today;")]
+    [InlineData("var clock = TimeProvider.System;")]
+    [InlineData("long ticks = Environment.TickCount64;")]
+    [InlineData("var local = instant.ToLocalTime();")]
+    [InlineData("int h = HashCode.Combine(a, b);")]
+    [InlineData("var hashes = keys.Select(key => key.GetHashCode(StringComparison.Ordinal));")]
     public void GivenPlatformDependentLine_WhenMatched_ThenAGuardPatternCatchesIt(string line)
     {
         // Act
@@ -71,6 +85,10 @@ public class PortableDeterminismGuardTests
     [Theory]
     [InlineData("double y = DeterministicMath.Log(x);")]
     [InlineData("double y = Math.Floor(x);")]
+    [InlineData("double y = Math.Sqrt(Math.Max(Math.Abs(x), Math.Round(z)));")]
+    [InlineData("double y = double.Parse(text, CultureInfo.InvariantCulture);")]
+    [InlineData("var now = clock.GetUtcNow().UtcDateTime;")]
+    [InlineData("var random = new KeyedRandom();")]
     [InlineData("ulong h = StableHash.Hash64(bytes, seed);")]
     public void GivenPortableLine_WhenMatched_ThenNoGuardPatternFires(string line)
     {
