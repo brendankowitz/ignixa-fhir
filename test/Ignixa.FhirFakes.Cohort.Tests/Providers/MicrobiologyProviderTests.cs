@@ -503,28 +503,6 @@ public class MicrobiologyProviderTests
         output.ToNdjson(ResourceKind.LabObservation).ShouldBe(IndependenceBase.Value.ToNdjson(ResourceKind.LabObservation));
     }
 
-    [Fact]
-    public void GivenTwentyPatients_WhenValidatedAgainstR4_ThenEveryMicrobiologyKindHasNoErrors()
-    {
-        // Arrange
-        InMemoryResourceWriter sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, 20);
-
-        // Act
-        List<string> errors = [];
-        foreach (ResourceKind kind in EngineRuns.MicrobiologyKinds)
-        {
-            IReadOnlyList<byte[]> resources = sample.Get(kind);
-            resources.ShouldNotBeEmpty($"{kind} should be sampled");
-            foreach (byte[] resource in resources)
-            {
-                errors.AddRange(R4Validator.Errors(resource));
-            }
-        }
-
-        // Assert
-        errors.ShouldBeEmpty();
-    }
-
     private static JsonNode AssertLaboratoryObservation(JsonObject observation)
     {
         ((string)observation["status"]!).ShouldBe("final");

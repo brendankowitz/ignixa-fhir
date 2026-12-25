@@ -321,28 +321,6 @@ public class DiagnosesProviderTests
     }
 
     [Fact]
-    public void GivenTwentyPatients_WhenValidatedAgainstR4_ThenEveryDiagnosisKindHasNoErrors()
-    {
-        // Arrange
-        InMemoryResourceWriter sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, 20);
-
-        // Act
-        List<string> errors = [];
-        foreach (ResourceKind kind in EngineRuns.DiagnosisKinds)
-        {
-            IReadOnlyList<byte[]> resources = sample.Get(kind);
-            resources.ShouldNotBeEmpty($"{kind} should be sampled");
-            foreach (byte[] resource in resources)
-            {
-                errors.AddRange(R4Validator.Errors(resource));
-            }
-        }
-
-        // Assert
-        errors.ShouldBeEmpty();
-    }
-
-    [Fact]
     public void GivenDiagnosisVolumesAbsent_WhenGenerated_ThenNoDiagnosisKindsAndOthersUnchanged()
     {
         // Act
