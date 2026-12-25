@@ -15,19 +15,25 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// regenerate the corpus.
 /// </summary>
 /// <remarks>
-/// <para>Parents are grouped by their number of distinct codes <c>m</c>. A group with <c>m = 1</c> is one weighted pick,
-/// so its frequencies are the weights. For <c>m ≥ 2</c> the estimate inverts Wallenius' approximation of the expected
-/// inclusion of each code in <c>m</c> sequential weighted draws without replacement, <c>1 − π_i = θ^(w_i)</c> for a θ
-/// shared by every code: weights are proportional to <c>−ln(1 − π̂_i)</c>, with each observed inclusion share π̂ capped
-/// at <c>1 − 1 / (2N)</c> for a group of <c>N</c> parents. A group whose <c>m</c> is at least the number of codes seen
-/// is uninformative (it holds every code whatever the weights) and is skipped. The groups' normalized estimates are
-/// averaged, weighted by their parents. Without any informative group, the raw frequencies are returned.</para>
-/// <para>The approximation is close for catalogs much larger than <c>m</c>, the usual case for real corpora; on
-/// catalogs of a handful of codes picked nearly exhaustively its shares are off by up to about 0.03, against up to an
-/// order of magnitude more for raw frequencies.</para>
+/// <para>The estimate is the weights under which each code's expected inclusions, over all parents with their numbers of
+/// distinct codes <c>m</c>, equal the observed ones. Successive weighted picks are the order in which independent
+/// exponential clocks of rates <c>w_i</c> ring, so code <c>i</c> is among a parent's <c>m</c> exactly when fewer than
+/// <c>m</c> other codes ring before it: <c>π_i(m) = ∫ w_i·e^(−w_i·t)·P(K_i(t) &lt; m) dt</c>, with <c>K_i(t)</c> the others
+/// rung by <c>t</c> (a sum of independent Bernoulli counts). The integral is summed over <see cref="Nodes"/> instants, and
+/// the weights are corrected by <c>ln(1 − observed) / ln(1 − expected)</c> until they settle.</para>
+/// <para>A parent whose <c>m</c> is at least the number of codes seen says nothing about the weights (it holds every code)
+/// and is left out; without any other parent, the raw frequencies are returned. A code in every parent has no finite
+/// estimate, so its observed inclusion is capped at <c>1 − 1 / (2N)</c> for <c>N</c> parents.</para>
 /// </remarks>
 internal static class DistinctPickWeights
 {
+    // Instants the clocks are read at, spaced geometrically from almost no code rung to more than any parent holds.
+    private const int Nodes = 96;
+    private const double FirstRung = 0.01;
+
+    private const int MaxIterations = 60;
+    private const double Settled = 1e-7;
+
     /// <summary>
     /// Returns a share per code index (summing to 1 when any set is non-empty) from the parents' distinct code sets.
     /// </summary>
@@ -37,7 +43,7 @@ internal static class DistinctPickWeights
     {
         ArgumentNullException.ThrowIfNull(sets);
         var groups = new SortedDictionary<int, (long Parents, long[] Inclusions)>();
-        var seen = new bool[codeCount];
+        var totals = new long[codeCount];
         foreach (IReadOnlyCollection<int> set in sets)
         {
             if (set.Count == 0)
@@ -53,51 +59,30 @@ internal static class DistinctPickWeights
             foreach (int code in set)
             {
                 group.Inclusions[code]++;
-                seen[code] = true;
+                totals[code]++;
             }
 
             groups[set.Count] = (group.Parents + 1, group.Inclusions);
         }
 
-        int codesSeen = seen.Count(flag => flag);
-        var shares = new double[codeCount];
-        long informativeParents = 0;
-        foreach ((int m, (long parents, long[] inclusions)) in groups)
+        int codesSeen = totals.Count(count => count > 0);
+        (int Picks, long Parents)[] informative = [.. groups.Where(group => group.Key < codesSeen).Select(group => (group.Key, group.Value.Parents))];
+        if (informative.Length == 0)
         {
-            if (m >= codesSeen)
-            {
-                continue;
-            }
-
-            double[] estimate = m == 1 ? Frequencies(inclusions) : Inverted(inclusions, parents);
-            for (int i = 0; i < codeCount; i++)
-            {
-                shares[i] += parents * estimate[i];
-            }
-
-            informativeParents += parents;
-        }
-
-        if (informativeParents == 0)
-        {
-            var totals = new long[codeCount];
-            foreach ((_, (_, long[] inclusions)) in groups)
-            {
-                for (int i = 0; i < codeCount; i++)
-                {
-                    totals[i] += inclusions[i];
-                }
-            }
-
             return Frequencies(totals);
         }
 
-        for (int i = 0; i < codeCount; i++)
+        var inclusions = new long[codeCount];
+        foreach ((int picks, _) in informative)
         {
-            shares[i] /= informativeParents;
+            for (int i = 0; i < codeCount; i++)
+            {
+                inclusions[i] += groups[picks].Inclusions[i];
+            }
         }
 
-        return shares;
+        // A single weighted pick per parent: its frequencies are the weights.
+        return informative is [(1, _)] ? Frequencies(inclusions) : Fitted(inclusions, informative);
     }
 
     private static double[] Frequencies(long[] counts)
@@ -106,24 +91,163 @@ internal static class DistinctPickWeights
         return [.. counts.Select(count => total == 0 ? 0 : (double)count / total)];
     }
 
-    // Weights proportional to -ln(1 - inclusion share), normalized; summed in index order so the bits are fixed.
-    private static double[] Inverted(long[] inclusions, long parents)
+    // The weights whose expected inclusions are the observed ones; sums run in index order so the bits are fixed.
+    private static double[] Fitted(long[] inclusions, (int Picks, long Parents)[] groups)
     {
+        long parents = groups.Sum(group => group.Parents);
         double cap = 1 - (0.5 / parents);
-        var weights = new double[inclusions.Length];
-        double total = 0;
-        for (int i = 0; i < inclusions.Length; i++)
+        int[] codes = [.. Enumerable.Range(0, inclusions.Length).Where(i => inclusions[i] > 0)];
+        double[] observed = [.. codes.Select(i => -DeterministicMath.Log(1 - Math.Min((double)inclusions[i] / parents, cap)))];
+        double[] weights = Normalized(observed);
+        for (int iteration = 0; iteration < MaxIterations; iteration++)
         {
-            double included = Math.Min((double)inclusions[i] / parents, cap);
-            weights[i] = included > 0 ? -DeterministicMath.Log(1 - included) : 0;
-            total += weights[i];
+            double[] expected = Inclusions(weights, groups, parents);
+            double[] corrected = Normalized([.. weights.Select((weight, i) => weight * observed[i] / -DeterministicMath.Log(1 - Math.Min(expected[i], cap)))]);
+            double change = weights.Zip(corrected, (before, after) => Math.Abs(after - before)).Max();
+            weights = corrected;
+            if (change < Settled)
+            {
+                break;
+            }
         }
 
-        for (int i = 0; i < weights.Length; i++)
+        var shares = new double[inclusions.Length];
+        for (int i = 0; i < codes.Length; i++)
         {
-            weights[i] /= total;
+            shares[codes[i]] = weights[i];
         }
 
-        return weights;
+        return shares;
+    }
+
+    private static double[] Normalized(double[] weights)
+    {
+        double total = weights.Sum();
+        return [.. weights.Select(weight => weight / total)];
+    }
+
+    // Each code's share of the parents that hold it, for weights summing to 1: the integral of the class remarks, by parts
+    // over the nodes, with P(K_i(t) < m) taken as linear between them.
+    private static double[] Inclusions(double[] weights, (int Picks, long Parents)[] groups, long parents)
+    {
+        int mostPicks = groups[^1].Picks;
+
+        // Beyond this many rung on average, fewer than mostPicks rung is negligible; beyond counted, so is any count.
+        double lastRung = Spread(mostPicks);
+        int counted = Math.Min(weights.Length, (int)Spread((int)lastRung));
+        var included = new double[weights.Length];
+        var waiting = new double[weights.Length];
+        var chance = new double[weights.Length];
+        waiting.AsSpan().Fill(1);
+        chance.AsSpan().Fill(1);
+        var rung = new double[weights.Length];
+        var counts = new double[counted + 2];
+        var others = new double[counted + 2];
+
+        // The clocks' rates sum to 1, so about t of them have rung by an early t; the last node leaves none unrung that
+        // could still matter.
+        double step = DeterministicMath.Exp(DeterministicMath.Log(LastInstant(weights, lastRung) / FirstRung) / (Nodes - 1));
+        double instant = FirstRung;
+        for (int node = 0; node < Nodes; node++, instant *= step)
+        {
+            double mean = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                rung[i] = 1 - DeterministicMath.Exp(-weights[i] * instant);
+                mean += rung[i];
+            }
+
+            bool possible = mean <= lastRung;
+            if (possible)
+            {
+                Count(rung, counts, counted);
+            }
+
+            for (int i = 0; i < weights.Length; i++)
+            {
+                double later = possible ? ChanceFewerRung(rung[i], counts, others, counted, groups, parents) : 0;
+                included[i] += (waiting[i] - (1 - rung[i])) * (chance[i] + later) / 2;
+                waiting[i] = 1 - rung[i];
+                chance[i] = later;
+            }
+        }
+
+        return included;
+
+        static double Spread(int count) => count + (6 * Math.Sqrt(count)) + 8;
+    }
+
+    // An instant by which more than rung codes have rung on average, or all but a trace of them.
+    private static double LastInstant(double[] weights, double rung)
+    {
+        double instant = 1;
+        while (true)
+        {
+            double mean = 0;
+            foreach (double weight in weights)
+            {
+                mean += 1 - DeterministicMath.Exp(-weight * instant);
+            }
+
+            if (mean > rung || weights.Length - mean < 1e-4)
+            {
+                return instant;
+            }
+
+            instant *= 2;
+        }
+    }
+
+    // counts[k] = P(k codes rung) for k up to counted, each code i independently with probability rung[i].
+    private static void Count(double[] rung, double[] counts, int counted)
+    {
+        counts.AsSpan().Clear();
+        counts[0] = 1;
+        for (int i = 0; i < rung.Length; i++)
+        {
+            for (int k = Math.Min(i + 1, counted); k > 0; k--)
+            {
+                counts[k] = (counts[k] * (1 - rung[i])) + (counts[k - 1] * rung[i]);
+            }
+
+            counts[0] *= 1 - rung[i];
+        }
+    }
+
+    // The parents' mean chance that fewer than their m codes other than one have rung, that one ringing with probability p:
+    // its own Bernoulli count divided out of counts, from the end where the division is stable.
+    private static double ChanceFewerRung(double p, double[] counts, double[] others, int counted, (int Picks, long Parents)[] groups, long parents)
+    {
+        if (p <= 0.5)
+        {
+            others[0] = counts[0] / (1 - p);
+            for (int k = 1; k < groups[^1].Picks; k++)
+            {
+                others[k] = (counts[k] - (p * others[k - 1])) / (1 - p);
+            }
+        }
+        else
+        {
+            others[counted] = 0;
+            for (int k = counted - 1; k >= 0; k--)
+            {
+                others[k] = (counts[k + 1] - ((1 - p) * others[k + 1])) / p;
+            }
+        }
+
+        double fewer = 0;
+        double chance = 0;
+        int next = 0;
+        foreach ((int picks, long group) in groups)
+        {
+            for (; next < picks; next++)
+            {
+                fewer += others[next];
+            }
+
+            chance += group * fewer;
+        }
+
+        return chance / parents;
     }
 }
