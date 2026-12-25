@@ -27,7 +27,8 @@ public static class CalibrationRun
     /// same bytes.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="patients"/> is less than 1.</exception>
-    public static CalibrationResult Measure(CohortEngine engine, int patients)
+    /// <exception cref="OperationCanceledException">Cancelled; observed before each patient.</exception>
+    public static CalibrationResult Measure(CohortEngine engine, int patients, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(engine);
         ArgumentOutOfRangeException.ThrowIfLessThan(patients, 1);
@@ -37,6 +38,7 @@ public static class CalibrationRun
         long started = Stopwatch.GetTimestamp();
         for (int i = 0; i < patients; i++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             long before = NdjsonBytes(writer);
             engine.GeneratePatient(i, writer);
             patientBytes[i] = NdjsonBytes(writer) - before;

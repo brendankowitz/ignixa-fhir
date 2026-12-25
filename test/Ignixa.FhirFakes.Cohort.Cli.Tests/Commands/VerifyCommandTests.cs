@@ -333,6 +333,23 @@ public sealed class VerifyCommandTests(VerifyCommandTests.Runs runs) : IClassFix
         result.Error.ShouldNotContain("no statistical check could be measured");
     }
 
+    [Fact]
+    public async Task GivenVerify_WhenInvoked_ThenControlReturnsBeforeItsWorkIsDoneSoCtrlCIsHandled()
+    {
+        // Arrange: a missing sample, so nothing is read that could hand control back by chance.
+        using var error = new CallerReturnedWriter();
+
+        // Act
+        Task<int> verify = VerifyCommand.Create()
+            .Parse(["--sample", _temp.Sub("missing")])
+            .InvokeAsync(new InvocationConfiguration { Output = TextWriter.Null, Error = error });
+        error.CallerReturned();
+
+        // Assert
+        (await verify).ShouldBe(ExitCodes.Error);
+        error.WroteAfterReturn.ShouldBe(true);
+    }
+
     private static bool IsStatistical(JsonObject check) =>
         (string)check["name"]! is "quantiles" or "counts" or "shares" or "weights" or "distinctPickWeights" or "correlation" or "baselines" or "faultRates";
 
