@@ -100,17 +100,21 @@ where `learn` can fit it.
   name and code, with goal states keyed by their description code and predefined care plans by a stable name per factory; a custom care plan needs its own `Name` or `StateId`), numbered by occurrence among siblings sharing the
   key; nested scopes for sub-scenarios, chosen branches and lifecycle events; then purpose and counter. Ids are hashed
   from the whole key, so under one seed distinct catalog scenarios and distinct population patients get distinct ids.
+  Lifecycles, populations and contexts created during an invocation enter the `catalog:{Id}` scope as builders do.
   Ids a catalog scenario assigns explicitly are not changed, and builders with an explicit seed keep it.
 - Inserting a state whose key differs from its siblings' leaves their streams unchanged. Siblings sharing a key are
   numbered by occurrence, so inserting or reordering one changes the values and ids of those after it; values derived
   from shared simulation state, such as `CurrentTime` after a `DelayState`, can change downstream output.
-- `PatientBuilderState` seeds builders its factory or configure callback construct at construction. A replacement
-  returned by configure receives the scenario clock and, unless already set, the seed and patient id; a builder
+- `ResourceBundleComposer` rejects two different resources with one type and id, which graphs generated under one seed and
+  scope produce, and writes one entry for a resource given twice.
+- `PatientBuilderState` seeds builders its factory or configure callback construct at construction, the first with the
+  state's seed and each later one with its own. A replacement returned by configure receives the scenario clock and,
+  unless already set, a seed and the patient id; a builder
   constructed elsewhere is seeded when returned, so draws it made earlier are not reproducible.
 - `ScenarioCatalog` tolerates duplicate ids: the first discovered wins, this library's scenarios first, then registered
   assemblies in registration order.
-- Lifecycles key ids by their configuration (gender, birth year, names, postal code and area code) and population
-  patients by state and index.
+- Lifecycles key ids by the patient's demographics (gender, birth year, names, postal code and area code), so lives that
+  differ only in their events share ids under one seed, and population patients by state and index.
 - Standalone builders and the unseeded schema faker keep unique ids and values unless seeded
   (`PatientBuilder.WithSeed`) or given an id (`WithId`), with timestamps from their clock; one internal
   `UnseededEntropy` holds every unseeded source.
@@ -125,15 +129,17 @@ where `learn` can fit it.
 `FaultKind` (the 15 data-quality faults, frozen numbers), `FaultDecisions` (the stateless keyed decision, choice and draw
 with the cohort's frozen hash domains), `FaultValues` (the shared placeholder, sentinel, whitespace and corrected-status
 values and the float-noise transform), `UnitVariants`, and an opt-in `DataQualityPipeline` that applies the ten
-single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). The
+single-resource faults to a `ResourceJsonNode` and records them in a `MutationManifest` (`MutationRecord.Fault`). It keeps
+a valid resource valid: coding faults skip required bindings, `MissingUnit` skips quantity types that need a unit, and
+number, unit and date faults skip `Range` and closed `Period` bounds. The
 cohort keeps its byte-path applier, catalogue, rates and ledger. `EdgeCases` is unchanged and stays the robustness
 family: hostile values for parsers, against realistic mess at a rate.
 
 ### Stronger US Core output and API tracking
 
 - The US Core profile writes an `ombCategory` coding before the required `text` when race or ethnicity maps to an OMB
-  category, adds the birth sex extension, and draws a marital status (adults) and preferred language through
-  `IPatientProfile.ApplyElements`, a default (no-op) interface method called last so earlier seeded draws do not shift.
+  category (a `Hispanic` race label without an ethnicity adds the ethnicity 2135-2), adds the birth sex extension,
+  and draws a marital status (adults) and preferred language through `IPatientProfile.ApplyElements`, a default (no-op) interface method called last so earlier seeded draws do not shift.
 - Lab code documentation cites common adult reference intervals, names LOINC 2339-0 as blood glucose and adds
   `GlucoseSerumOrPlasma` (2345-7).
 - `Microsoft.CodeAnalysis.PublicApiAnalyzers` tracks the Fakes public API: `PublicAPI.Shipped.txt` is the API before
@@ -157,7 +163,9 @@ Defaults change, which is breaking for callers that relied on them:
 
 | Change | Was | Now | To keep the old behaviour |
 |---|---|---|---|
-| Unseeded scenarios, populations, lifecycles, workflows, CLI `scenario`/`population`/`workflow` | New data and ids per run | Seed 0: identical data and ids | Pass a distinct seed per run |
+| Unseeded scenarios, populations, lifecycles, workflows, CLI `scenario`/`population`/`workflow` | New data and ids per run | Seed 0: identical data and ids | Pass a distinct seed per run; for a predefined scenario, `ScenarioCatalog.Invoke` with `FakeGenerationOptions` |
+| Bundling two different resources with one type and id | Duplicate `fullUrl` entries | `ArgumentException` | Generate each graph with its own seed |
+| `ScenarioState.Execute` called directly on separate contexts | A random id per resource | Ids derive from the context's seed and call count, so the first resource of a type has one id in every same-seed context | Give each `ScenarioContext` its own seed |
 | Timestamps (`meta.lastUpdated`, ages, start dates) | Wall clock | `FakeClock.Reference` | Pass `TimeProvider.System` |
 | `WorkflowScenarioOptions.Clock` default | `TimeProvider.System` | `FakeClock.Reference` | Set `Clock = TimeProvider.System` |
 | US Core patients | Race and ethnicity text only | Plus OMB codings, birth sex, marital status, language | Use a custom profile |

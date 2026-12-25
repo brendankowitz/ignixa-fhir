@@ -336,9 +336,10 @@ profile attributes from a city's demographic distribution using a seeded `Bogus.
 other profile-specific elements last, so its draws never shift the patient's other values; the default adds nothing).
 
 The US Core profile codes race and ethnicity with an `ombCategory` coding (CDC Race and Ethnicity) before the required
-`text` when the value maps to an OMB category (`Hispanic`, `Arab` and `Other` keep text only), records birth sex from
-administrative gender, and draws a marital status for adults and a preferred language from the
-[`UsCoreDemographics`](#terminology) weights.
+`text` when the value maps to an OMB category (as a race, `Hispanic`, `Arab` and `Other` keep text only). A patient whose
+race label is `Hispanic` and who has no ethnicity attribute gets the ethnicity `Hispanic or Latino` (OMB `2135-2`). The
+profile also records birth sex from administrative gender, and draws a marital status for adults and a preferred language
+from the [`UsCoreDemographics`](#terminology) weights.
 
 `PatientProfileFactory` centralizes lookup: `GetProfile(countryCode)` (falls back to
 `DefaultPatientProfile` for an unrecognized or missing code), the `USCore`/`AUBase`/`UKCore`/`Default`
@@ -390,6 +391,24 @@ var scenario = schemaProvider.GetDiabeticPatient(
 // - Multiple follow-up encounters
 ```
 
+A direct call always generates with seed `0`, so calling one scenario twice yields the same ids, even with different
+arguments. To combine several patients of one scenario, or to generate new ids, invoke it through `ScenarioCatalog` with a
+seed per patient:
+
+```csharp
+using Ignixa.FhirFakes.Generation;
+using Ignixa.FhirFakes.Scenarios;
+
+var diabetes = ScenarioCatalog.Find("DiabeticPatient")!;
+
+var first = ScenarioCatalog.Invoke(
+    diabetes, schemaProvider, new FakeGenerationOptions { Seed = 1 },
+    new Dictionary<string, object?> { ["age"] = 52 });
+var second = ScenarioCatalog.Invoke(
+    diabetes, schemaProvider, new FakeGenerationOptions { Seed = 2 },
+    new Dictionary<string, object?> { ["age"] = 71, ["severity"] = 4 });
+```
+
 ### Programmatic Discovery
 
 `ScenarioCatalog` and `ObservationStateCatalog` discover predefined scenarios and observation states by
@@ -436,9 +455,10 @@ match the parameter's declared CLR type. A `[Scenario]`-annotated factory method
 
 `ScenarioCatalog.RegisterAssembly` adds an assembly whose scenarios follow the same convention. Duplicate ids are
 tolerated: the first discovered wins, searching this library's scenarios first and then registered assemblies in
-registration order. `Invoke` derives generated ids under the scope `catalog:{Id}`, then `scenario:{Name}`, so distinct
-catalog scenarios get distinct ids under one seed; ids a scenario assigns explicitly are not changed, and builders with
-an explicit seed keep it. A positional `null` third argument to `Invoke` matches both overloads; pass null overrides
+registration order. `Invoke` derives generated ids under the scope `catalog:{Id}`, whether the scenario uses a
+`ScenarioBuilder`, a `PatientLifecycleGenerator`, a `PopulationGenerator` or its own `ScenarioContext`, so distinct catalog
+scenarios get distinct ids under one seed; ids a scenario assigns explicitly are not changed, and builders with an explicit
+seed keep it. A positional `null` third argument to `Invoke` matches both overloads; pass null overrides
 by name (`parameterOverrides: null`).
 
 ## Reusable Scenario Fragments
@@ -571,6 +591,10 @@ var batchBundle = ResourceBundleComposer.ToBatchBundle(result.Graph.AllResources
 // ResourceType/id fullUrls + PUT requests — for resources that already carry their final ids.
 ```
 
+A bundle holds each `ResourceType/id` once. A resource added twice with identical content gets one entry; two different
+resources with the same type and id throw `ArgumentException`, usually because separate graphs were generated under one
+seed. Give each scenario its own seed (see [Predefined Scenarios](#example-usage)).
+
 See [Workflow Command](#workflow-command) in the CLI Tool section below for command-line usage.
 
 ## Code Constants
@@ -619,8 +643,9 @@ foreach (var scenario in generator.Generate("California", 100))
 
 ```csharp
 var testTag = Guid.NewGuid().ToString();
+var seed = Random.Shared.Next(); // log it to reproduce the data
 
-var scenario = new ScenarioBuilder(schemaProvider)
+var scenario = new ScenarioBuilder(schemaProvider, seed)
     .WithTag(testTag)
     .WithPatient(p => p.WithAge(40))
     .AddEncounter("Visit")
@@ -631,6 +656,9 @@ var bundle = scenario.ToBundle();
 // All resources in the bundle are tagged
 // Search with: GET /Patient?_tag={testTag}
 ```
+
+The tag limits what a search returns; it does not change ids. Tests that write by id into a shared server also need a
+seed of their own, or they overwrite each other's resources.
 
 ## CLI Tool
 
@@ -869,17 +897,25 @@ path, in this order:
 4. nested scopes for sub-scenarios, chosen branches and lifecycle events;
 5. the purpose of the draw and a counter.
 
-Under one seed, unnamed builders therefore generate the same ids, while distinct catalog scenarios and distinct
-population patients get distinct ids. Inserting a state whose key differs from its siblings' leaves their streams
+Under one seed, unnamed builders therefore generate the same ids, as do builders with the same name and direct calls of one
+predefined scenario, whatever their arguments; distinct catalog scenarios and distinct population patients get distinct
+ids. Inserting a state whose key differs from its siblings' leaves their streams
 unchanged (apart from references to the new resource). Siblings that share a key are numbered by occurrence, so
 inserting or reordering one changes the values and ids of those after it. Values derived from shared simulation state,
-such as `CurrentTime` after a `DelayState`, can change downstream output. Lifecycles key their ids by their
-configuration (gender, birth year, names, postal code, area code) and populations by state and patient index, so
-different configurations or states under one seed get different ids.
+such as `CurrentTime` after a `DelayState`, can change downstream output. Lifecycles key their ids by the patient's
+demographics (gender, birth year, names, postal code, area code) and populations by state and patient index, so different
+demographics or states under one seed get different ids; lives that differ only in their events share ids and need a seed
+each.
+
+`ScenarioContext.NewId`, `CreateRandomizer` and `CreateFaker` use the scope of the state being run, which only a builder or
+generator sets. A state executed directly (`state.Execute(new ScenarioContext(), faker)`) has no scope of its own: states
+run in one context are told apart by a counter, but the first resource of a type has the same id in every context with the
+same seed. Give each such context its own seed. A `Faker` from `CreateFaker` anchors `Date` and `Person` to the clock.
 
 **Patient builders in scenarios.** A `PatientBuilderState` seeds the builders its factory or configure callback
-construct when they are constructed, so everything they sample is reproducible. The configure callback may return a
-replacement builder; it receives the scenario clock and, unless already set, the state's seed and patient id. A builder
+construct when they are constructed, so everything they sample is reproducible. The first builder takes the state's seed
+and later ones a seed each, so relatives built inside the callback get ids of their own. The configure callback may return a
+replacement builder; it receives the scenario clock and, unless already set, a seed and the scenario's patient id. A builder
 constructed elsewhere is seeded only when it is returned, so draws it made earlier are not reproducible.
 
 **Values resolved at execution.** `GoalState.TargetDate`, `CarePlanState.PeriodEnd` and
@@ -889,7 +925,9 @@ entropy when the state executes. Before then the date getters return `null` and 
 :::warning Breaking change
 Versions before this change generated new values, ids and wall-clock timestamps on every unseeded scenario, population,
 lifecycle and workflow run. Now two unseeded runs produce the same patients and ids. To generate distinct data, for
-example several scenarios written into one FHIR server, pass a distinct seed per run. To keep "now"-relative timestamps,
+example several scenarios written into one FHIR server, pass a distinct seed per run: `new ScenarioBuilder(schemaProvider,
+seed)`, `ScenarioCatalog.Invoke` with `FakeGenerationOptions` for a predefined scenario, or a seeded `ScenarioContext` for
+states executed directly. To keep "now"-relative timestamps,
 pass `TimeProvider.System` as the clock. Seeded `PatientBuilder` output keeps its random draws, but ages, birth years and
 `meta.lastUpdated` now follow the clock (`PatientBuilder.Age` is computed from it when the age was set through
 `WithBirthDate` or `WithBirthYear`), and US Core patients gain OMB codings, birth sex, marital status (adults) and a
@@ -960,7 +998,11 @@ with probability `min(1, rate × scale)`, decided from `(seed, resource type and
 changing one fault's rate never changes which resources another fault is selected for. A selected fault applies only
 when the resource has an eligible target that does not overlap an element an earlier fault changed; faults apply in
 `FaultKind` order, and a fault with no such target is not recorded. `meta` (of the resource or any contained resource)
-is never targeted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
+is never targeted. Faults keep a valid resource valid against the base specification: `FreeTextCode` and
+`CodeSystemFallback` skip elements with a required binding (such as `Condition.clinicalStatus`); `MissingUnit` skips the
+quantity types whose invariants need a unit (`Age`, `Count`, `Distance`, `MoneyQuantity`) and `FloatNoise` a `Count`; and
+faults on units, numbers and date precision skip the bounds of a `Range` and of a `Period` with both bounds, which the
+specification compares. Profile rules are not consulted. A local code-system URI is required whenever the effective `CodeSystemFallback` probability is
 positive. Every applied fault is recorded in a `MutationManifest`.
 
 ```csharp
