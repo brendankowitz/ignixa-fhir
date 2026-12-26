@@ -22,9 +22,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <c>support.verification</c>, the base's verification thresholds, is kept.</para>
 /// <para>Replacing catalogs can orphan what the base model links to them, so the merged result is reconciled: a panel
 /// keeps only items of the merged lab catalog (its correlation matrix cut to theirs, which stays positive definite) and
-/// is removed when none is left; a baseline whose code is in no merged measured catalog is removed; a compound with an
-/// ingredient missing from the merged formulary, or whose own <c>code</c> the merged formulary has as a drug, is removed.
-/// Every reconciliation is reported by JSONPath.</para>
+/// is removed when none is left; a baseline whose code is in no merged measured catalog is removed; and every compound is
+/// removed when the formulary was learned, which it is only from a corpus without compound picks, as shares of that corpus's
+/// drugs that a compound's own weight would dwarf. Every reconciliation is reported by JSONPath.</para>
 /// </remarks>
 internal static class LearnedLayer
 {
@@ -156,24 +156,15 @@ internal static class LearnedLayer
 
     private static void ReconcileCompounds(JsonObject layer, JsonObject merged, List<string> reconciled)
     {
-        if (merged[Items]?["compound"] is not JsonObject compounds)
+        if (layer[Items]?["drug"] is not JsonObject || merged[Items]?["compound"] is not JsonObject compounds)
         {
             return;
         }
 
-        HashSet<string> drugs = Codes(merged, "drug");
-        foreach ((string name, JsonNode? compound) in compounds)
+        foreach ((string name, _) in compounds)
         {
-            bool complete = compound?["ingredients"] is JsonArray ingredients
-                && ingredients.All(code => code?.GetValueKind() == JsonValueKind.String && drugs.Contains(code.GetValue<string>()));
-
-            // A corpus coding the combination inline learns its code as a drug, which then stands for the compound.
-            bool superseded = compound?["code"] is JsonValue code && code.GetValueKind() == JsonValueKind.String && drugs.Contains(code.GetValue<string>());
-            if (!complete || superseded)
-            {
-                Child(Child(layer, Items), "compound")[name] = null;
-                reconciled.Add(ModelPath.Property("$.items.compound", name));
-            }
+            Child(Child(layer, Items), "compound")[name] = null;
+            reconciled.Add(ModelPath.Property("$.items.compound", name));
         }
     }
 
