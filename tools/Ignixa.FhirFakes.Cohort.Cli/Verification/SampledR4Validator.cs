@@ -5,6 +5,7 @@
 
 using System.Globalization;
 using System.Text.Json;
+using Ignixa.Abstractions;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Verification;
 using Ignixa.Serialization;
@@ -17,8 +18,8 @@ using Ignixa.Validation.Schema;
 namespace Ignixa.FhirFakes.Cohort.Cli.Verification;
 
 /// <summary>
-/// Validates a deterministic sample of a corpus against the FHIR R4 core StructureDefinition of each record's type, at
-/// <see cref="ValidationDepth.Full"/>, whose invariants a sample this thin can afford, and counts the Error and Fatal issues per group: the directory of the record's
+/// Validates a deterministic sample of a corpus against the FHIR R4 core StructureDefinition of each record's type, its
+/// invariants and required bindings included, and counts the Error and Fatal issues per group: the directory of the record's
 /// source, which in a run is <c>&lt;ResourceType&gt;/&lt;kind&gt;</c>. The sample is the first
 /// <see cref="FirstPerGroup"/> records of each group and every <see cref="EveryNth"/>th after, in reading order, so it
 /// depends only on the corpus. Not thread-safe.
@@ -37,6 +38,12 @@ internal sealed class SampledR4Validator
     // Building the schemas is expensive, and the provider and resolver are safe to reuse.
     private static readonly R4CoreSchemaProvider SchemaProvider = new();
     private static readonly CachedValidationSchemaResolver Resolver = new(new StructureDefinitionSchemaResolver(SchemaProvider));
+
+    // Invariants need Full depth, which also reports a code outside a value set that is only preferred or extensible as an
+    // error, though R4 allows one there; Spec depth holds codes to required bindings alone. So codes are checked at Spec and
+    // everything else at Full.
+    private static readonly ValidationSettings[] Settings =
+        [new() { Depth = ValidationDepth.Full, SkipTerminologyValidation = true }, new() { Depth = ValidationDepth.Spec }];
 
     private readonly SortedDictionary<string, GroupTally> _groups = new(StringComparer.Ordinal);
 
@@ -107,14 +114,13 @@ internal sealed class SampledR4Validator
             return [$"no R4 StructureDefinition for '{resourceType}'"];
         }
 
-        ValidationResult result = schema.Validate(
-            JsonNodeSourceNode.Create(((IMutableJsonNode)resource).MutableNode).ToElement(SchemaProvider),
-            new ValidationSettings { Depth = ValidationDepth.Full });
+        IElement element = JsonNodeSourceNode.Create(((IMutableJsonNode)resource).MutableNode).ToElement(SchemaProvider);
         return
         [
-            .. result.Issues
+            .. Settings.SelectMany(settings => schema.Validate(element, settings).Issues)
                 .Where(issue => issue.Severity is IssueSeverity.Error or IssueSeverity.Fatal)
-                .Select(issue => $"{resourceType} [{issue.Severity}] {issue.Path}: {issue.Message}"),
+                .Select(issue => $"{resourceType} [{issue.Severity}] {issue.Path}: {issue.Message}")
+                .Distinct(StringComparer.Ordinal),
         ];
     }
 

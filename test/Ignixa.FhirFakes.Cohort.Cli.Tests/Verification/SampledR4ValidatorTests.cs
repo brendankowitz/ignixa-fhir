@@ -7,6 +7,7 @@ using Ignixa.FhirFakes.Cohort.Cli.Verification;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Verification;
 using Shouldly;
+using System.Text;
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Verification;
 
@@ -44,5 +45,23 @@ public class SampledR4ValidatorTests
         VerificationCheck check = validator.Checks(0).Single();
         check.Status.ShouldBe(CheckStatus.Fail);
         check.Note.ShouldNotBeNull().ShouldContain("obs-6");
+    }
+
+    [Theory]
+    [InlineData("male", 0)]
+    [InlineData("masculine", 1)]
+    public void GivenALanguageOutsideItsPreferredValueSet_WhenValidated_ThenOnlyARequiredBindingsMissIsAnError(string gender, int errors)
+    {
+        // Arrange: Patient.communication.language prefers a list of common languages without Vietnamese; Patient.gender requires its codes.
+        var validator = new SampledR4Validator();
+        string patient = """{"resourceType":"Patient","id":"x","gender":"GENDER","communication":[{"language":{"coding":[{"system":"urn:ietf:bcp:47","code":"vi"}]}}]}"""
+            .Replace("GENDER", gender, StringComparison.Ordinal);
+
+        // Act
+        validator.Observe(new CorpusRecord("Patient/patient/a.ndjson", 1, Encoding.UTF8.GetBytes(patient)));
+
+        // Assert
+        VerificationCheck check = validator.Checks(0).Single();
+        check.Measured.ShouldBe(errors, check.ToString());
     }
 }
