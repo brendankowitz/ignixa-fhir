@@ -523,14 +523,23 @@ ignixa-cohort verify --model ./my.cohort.json --sample ./my-corpus --kinds ./my-
 ```
 
 **Hygiene.** `learn` suppresses every learned cell (category, catalog entry, quantile table, correlation) resting on fewer
-than `--min-patients-per-cell` patients (default 10) and keeps no row-level values. So that no suppressed group can be
-worked out by subtraction, a section's `support` gives only patients, rounded down to a multiple of that minimum, and how
-many cells were suppressed; `learn` prints the exact counts of odd records on standard output instead. A reference range or
-a number of decimals that only a few patients' results show is not learned either. Rates are learned only for catalogued
-faults. `learn` fails with `file:line` and a nonzero exit, and writes nothing, on a bad line, a truncated archive or a
+than `--min-patients-per-cell` patients (default 10) and keeps no row-level values. What a few patients alone show is
+withheld too, however many patients the cell counts: a share when the patients with a hit, or those without, are some but
+too few; events per encounter, stays per patient and children per order when too few patients have any, or more than one;
+an item's baseline and correlation when its values differ in too few; a reference range or a number of decimals that only a
+few patients' results have. Each knot of a table is a mean of values of at least that many patients. So that no suppressed
+group can be worked out by subtraction, a section's `support` counts only patients, rounded down to a multiple of that
+minimum, and suppressed cells; `learn` prints the exact counts of odd records on standard output instead.
+
+This is suppression of small groups, not a formal privacy guarantee. A patient with far more values than the others a knot
+rests on can dominate its mean, and two layers learned from corpora differing in a few patients can be compared. A model
+learned from a corpus carries that corpus's terms of use: keep it where those terms allow, and do not commit it to a public
+repository.
+
+Rates are learned only for catalogued faults. A learned formulary (`items.drug`) replaces the shipped one, its compounds
+included. `learn` fails with `file:line` and a nonzero exit, and writes nothing, on a bad line, a truncated archive or a
 corpus with no resolvable records. When no cell meets `--min-patients-per-cell`, it still writes the layer (which then
-changes nothing but `support`) and warns on standard error. A model learned from a corpus carries that corpus's terms of
-use: keep it where those terms allow, and do not commit it to a public repository.
+changes nothing but `support`) and warns on standard error.
 
 **Values the discharge cuts.** The engine ends an ICU stay and an order's doses at the discharge, so `learn` estimates
 `topology.icuLosDays` and `chains.requestToAdministration.children` as they were before that cut (a product-limit
@@ -576,7 +585,9 @@ standard error says `measured K of M statistical checks`. A volume group the mod
 (cultures in a three-patient run, say) fails only when the sample's encounters make that absence unlikely, beyond `z`
 standard errors of the events the model expects there; otherwise its check is skipped as too few. Where
 `volumes.maxResourcesPerPatient` cuts a kind for some patients, its counts, chains and baselines are skipped with that
-reason.
+reason, and so is whatever the model says cannot occur, such as charting in a model without ICU stays. At a messiness above
+about five times the default, baselines are skipped too: re-drawn copies hide them. An overlay's run cannot be verified, as
+`verify` takes no `--overlay`.
 
 What `verify` can see depends on the sample's size, as each check allows for sampling error. Doubled lab volumes fail with
 150 patients. Doubled planned doses per order need about 3,000: the discharge hides most of the extra ones, and at 1,000
