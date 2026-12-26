@@ -12,8 +12,8 @@ namespace Ignixa.FhirFakes.Cohort.Engine;
 /// <summary>
 /// The blood pressures one round charts (LOINC diastolic 8462-4, mean 8478-0 and systolic 8480-6, in mmHg). One reading gives
 /// all of them, so under every <see cref="FidelityTier"/> their normal scores are correlated and their values ordered:
-/// diastolic below mean below systolic, with a pulse pressure of at least <see cref="MinPulsePressure"/>. Immutable, so
-/// thread-safe.
+/// diastolic below mean below systolic, with a pulse pressure of at least <see cref="MinPulsePressure"/>, or of
+/// <see cref="MinShareOfTypicalGap"/> of the model's typical one where that is less. Immutable, so thread-safe.
 /// </summary>
 /// <remarks>
 /// The correlations are authored: strong between diastolic and systolic, and between each and the mean what a mean of the
@@ -28,6 +28,15 @@ internal sealed class BloodPressureGroup
 
     // The least distance of the mean from the diastolic and from the systolic, in mmHg.
     private const double MinMeanGap = 5;
+
+    /// <summary>
+    /// The most of the distance between two pressures' medians their least distance takes: a newborn's pressures lie closer
+    /// than an adult's least, and holding them to it would move most of their values.
+    /// </summary>
+    private const double MinShareOfTypicalGap = 0.4;
+
+    // Pressures stay distinct however close the model puts them.
+    private const double MinGap = 1;
 
     private const int Diastolic = 0;
     private const int Mean = 1;
@@ -46,13 +55,25 @@ internal sealed class BloodPressureGroup
     private readonly int[] _positionOf;
     private readonly int[] _positions;
     private readonly CorrelationFactor _factor;
+    private readonly double _meanAboveDiastolic;
+    private readonly double _systolicAboveDiastolic;
+    private readonly double _systolicAboveMean;
 
-    private BloodPressureGroup(int[] positionOf)
+    private BloodPressureGroup(int[] positionOf, IReadOnlyList<MeasuredItem> items)
     {
         int[] charted = [.. Enumerable.Range(0, Codes.Length).Where(pressure => positionOf[pressure] >= 0)];
         _positionOf = positionOf;
         _positions = [.. charted.Select(pressure => positionOf[pressure])];
         _factor = CorrelationFactor.Create([.. charted.Select(row => charted.Select(column => Correlations[row][column]).ToArray())], charted.Length, "$.items");
+        _meanAboveDiastolic = LeastGap(Mean, Diastolic, MinMeanGap);
+        _systolicAboveDiastolic = LeastGap(Systolic, Diastolic, MinPulsePressure);
+        _systolicAboveMean = LeastGap(Systolic, Mean, MinMeanGap);
+
+        double LeastGap(int upper, int lower, double usual) => positionOf[upper] < 0 || positionOf[lower] < 0
+            ? usual
+            : Math.Clamp(MinShareOfTypicalGap * (Median(upper) - Median(lower)), MinGap, usual);
+
+        double Median(int pressure) => items[positionOf[pressure]].Sample(0.5).ToDouble();
     }
 
     /// <summary>The positions in the group of the pressures it charts: two or three.</summary>
@@ -71,7 +92,7 @@ internal sealed class BloodPressureGroup
             }
         }
 
-        return positionOf.Count(position => position >= 0) < 2 ? null : new BloodPressureGroup(positionOf);
+        return positionOf.Count(position => position >= 0) < 2 ? null : new BloodPressureGroup(positionOf, items);
     }
 
     /// <summary>Correlates the pressures' scores among the group's independent standard normal <paramref name="scores"/>, in place.</summary>
@@ -94,9 +115,9 @@ internal sealed class BloodPressureGroup
     /// <summary>Orders the pressures among the group's <paramref name="values"/> in place, raising the upper of two that are too close.</summary>
     public void Order(Span<ScaledDecimal> values)
     {
-        Raise(values, Mean, Diastolic, MinMeanGap);
-        Raise(values, Systolic, Diastolic, MinPulsePressure);
-        Raise(values, Systolic, Mean, MinMeanGap);
+        Raise(values, Mean, Diastolic, _meanAboveDiastolic);
+        Raise(values, Systolic, Diastolic, _systolicAboveDiastolic);
+        Raise(values, Systolic, Mean, _systolicAboveMean);
     }
 
     private void Raise(Span<ScaledDecimal> values, int upper, int lower, double gap)

@@ -90,8 +90,36 @@ public class DefaultModelCoherenceTests
         // Arrange
         ItemsSection items = ModelLoader.LoadDefault().Model.Items;
         IReadOnlyDictionary<string, ItemSpec> catalog = kind == ResourceKind.IcuChartObservation ? items.Chart : items.EdVitalSigns;
-        List<Dictionary<string, double>> rounds = [.. BloodPressures(tier, kind)];
 
+        // Act / Assert
+        MarginalsShouldBe(catalog, [.. BloodPressures(tier, kind)]);
+    }
+
+    [Fact]
+    public void GivenAModelOfNarrowPulsePressures_WhenARoundChartsThem_ThenTheyAreOrderedAndEachMarginalIsStillTheModels()
+    {
+        // Arrange: pressures as low and close as a newborn's, a pulse pressure of 19 at the medians.
+        EffectiveModel model = VerifierSamples.Patched(VitalsModel(FidelitySection.Correlated), """
+            {
+              "items": { "chart": {
+                "8462-4": { "values": { "knots": [20, 26, 29, 32, 34, 36, 39, 43, 55] } },
+                "8478-0": { "values": { "knots": [27, 33, 36, 39, 41, 43, 46, 50, 64] } },
+                "8480-6": { "values": { "knots": [35, 44, 47, 50, 53, 56, 59, 64, 82] } }
+              } }
+            }
+            """);
+
+        // Act
+        List<Dictionary<string, double>> rounds = [.. BloodPressures(Generate(model, 1_500), ResourceKind.IcuChartObservation)];
+
+        // Assert
+        rounds.Where(round => round.Count == 3).ShouldAllBe(round => round[Diastolic] < round[Mean] && round[Mean] < round[Systolic]);
+        MarginalsShouldBe(model.Model.Items.Chart, rounds);
+    }
+
+    // Each blood pressure of the rounds is distributed as the catalog says.
+    private static void MarginalsShouldBe(IReadOnlyDictionary<string, ItemSpec> catalog, List<Dictionary<string, double>> rounds)
+    {
         foreach (string code in (string[])[Diastolic, Mean, Systolic])
         {
             if (!catalog.TryGetValue(code, out ItemSpec? item))
@@ -99,12 +127,11 @@ public class DefaultModelCoherenceTests
                 continue;
             }
 
-            // Act: the sample's own 101 percentiles as a table, compared as verify compares a learned one.
+            // The sample's own 101 percentiles as a table, compared as verify compares a learned one.
             double[] values = [.. rounds.Where(round => round.ContainsKey(code)).Select(round => round[code]).Order()];
             var observed = new DistributionSpec(
                 DistributionFactory.QuantilesFamily, Value: null, [.. Enumerable.Range(0, 101).Select(p => values[p * (values.Length - 1) / 100])], Weights: null, Components: null);
 
-            // Assert
             NumericCdf.KolmogorovSmirnov(NumericCdf.Of(item.Values), NumericCdf.Of(observed), tolerance: 0.5).ShouldBeLessThan(0.05, code);
         }
     }
@@ -179,9 +206,11 @@ public class DefaultModelCoherenceTests
         cut.ShouldBeInRange(1, infusions.Count / 10);
     }
 
-    private static List<Dictionary<string, double>> BloodPressures(string tier, ResourceKind kind) =>
+    private static List<Dictionary<string, double>> BloodPressures(string tier, ResourceKind kind) => BloodPressures(Vitals[tier].Value, kind);
+
+    private static List<Dictionary<string, double>> BloodPressures(InMemoryResourceWriter run, ResourceKind kind) =>
     [
-        .. EngineRuns.Parse(Vitals[tier].Value, kind)
+        .. EngineRuns.Parse(run, kind)
             .Where(o => o.ContainsKey("valueQuantity") && Code(o) is Diastolic or Mean or Systolic)
             .GroupBy(o => (Reference(o, "encounter"), ((string)o["identifier"]![0]!["value"]!).Replace(Code(o), string.Empty, StringComparison.Ordinal)))
             .Select(round => round.ToDictionary(Code, Value, StringComparer.Ordinal)),
