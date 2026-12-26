@@ -388,8 +388,8 @@ internal sealed class FaultCensus
     /// <summary>
     /// Every catalogued fault on every kind it applies to whose kind has trials, in catalogue then kind order: its trials,
     /// hits, distinct patients of the trials, and patients with a hit and with a miss (both capped at the minimum).
-    /// Faults resolved only once every record is seen (implausible readings, unit variants without a UCUM code, code
-    /// system fallbacks) count patients with a miss among all their trials, an upper bound.
+    /// Implausible readings count patients with a miss among all their trials, an upper bound; the rest of an item's values
+    /// rests on the minimum of patients wherever it has any (<see cref="Item.ImplausibleFrom"/>).
     /// </summary>
     public IEnumerable<(FaultKind Fault, ResourceKind Kind, long Trials, long Hits, int Patients, int PatientsWithHit, int PatientsWithMiss)> Cells()
     {
@@ -555,7 +555,7 @@ internal sealed class FaultCensus
         if (coded)
         {
             element.AddSystem(StringElement(coding, "code"), firstCode, StringElement(coding, "system"), patient, _minPatients);
-            Trial(FaultKind.CodeSystemFallback, kind, patient, hit: false);
+            _cells[(int)FaultKind.CodeSystemFallback][(int)kind]?.Trial(patient);
         }
 
         JsonElement shown = coded ? StringElement(coding, "display") : text;
@@ -608,7 +608,7 @@ internal sealed class FaultCensus
         {
             // Without a code the item's own unit, its most common one, is known only once every record is seen.
             item.AddUncoded(text!, patient);
-            Trial(FaultKind.UnitVariant, kind, patient, hit: false);
+            _cells[(int)FaultKind.UnitVariant][(int)kind]?.Trial(patient);
             return;
         }
 
@@ -813,16 +813,14 @@ internal sealed class FaultCensus
         Cell? cell = _cells[(int)FaultKind.UnitVariant][(int)kind];
         foreach ((string text, (long count, PatientCounter patients)) in item.Uncoded.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (text == unit)
+            if (text != unit && cell is not null && UnitVariants.IsVariantOf(text, unit))
             {
+                cell.AddHits(count, patients);
                 continue;
             }
 
-            if (cell is not null && UnitVariants.IsVariantOf(text, unit))
-            {
-                cell.AddHits(count, patients);
-            }
-            else
+            cell?.AddMisses(patients);
+            if (text != unit)
             {
                 Unclassify(kind, "valueQuantity.unit", count);
             }
@@ -882,6 +880,7 @@ internal sealed class FaultCensus
             {
                 if (Eligible(system) && (own is null ? elementSystems.Contains(system) : string.Equals(system, own, StringComparison.Ordinal)))
                 {
+                    cell?.AddMisses(patients);
                     continue;
                 }
 
@@ -1083,6 +1082,8 @@ internal sealed class FaultCensus
             Hits += count;
             PatientsWithHit.UnionWith(patients);
         }
+
+        public void AddMisses(PatientCounter patients) => PatientsWithMiss.UnionWith(patients);
 
         public void Miss(ulong? patient)
         {

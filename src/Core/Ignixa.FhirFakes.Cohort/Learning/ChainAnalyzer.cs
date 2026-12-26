@@ -164,7 +164,7 @@ internal sealed class ChainAnalyzer(DoseCuts? cuts = null) : IModelSectionAnalyz
                 administrations = PlannedDoses;
             }
 
-            if (cells.Quantiles("children", children, childrenPatients, CountDecimals))
+            if (cells.Quantiles("children", children, childrenPatients, CountDecimals, least: 1))
             {
                 cellSupport.Add(CellSupport.PathOf(Section, name, "children"), childrenPatients, childrenParents);
             }

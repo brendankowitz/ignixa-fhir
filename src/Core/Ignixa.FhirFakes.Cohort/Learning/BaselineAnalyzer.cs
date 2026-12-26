@@ -40,8 +40,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// and φ in [−0.99, 0.99]; both are rounded to <see cref="SectionCells.ShareDecimals"/>.</para>
 /// <para>Hygiene: an item is one cell resting on its sampled patients that inform its lag-1 estimate: three or more
 /// measurements with two in one stay (a patient of two has a demeaned pair that says nothing about φ, so counting it would
-/// let a cell pass the threshold on patients its estimate does not rest on). Items whose values
-/// do not vary count in <c>constantItems</c>. The model keys baselines by code alone, so a code measured in several
+/// let a cell pass the threshold on patients its estimate does not rest on). An item whose values differ from their most
+/// common one in some patients but too few is suppressed too (<see cref="SectionCells.VariesInTooFew"/>), and items whose
+/// values do not vary count in <c>constantItems</c>. The model keys baselines by code alone, so a code measured in several
 /// catalogs is learned from the first, in catalog order, that writes it (<c>sharedCodes</c> counts the others).</para>
 /// <para>Memory: per item, the measurements of the patients with the smallest keys (<see cref="PatientKeys"/> hashes)
 /// whose measurements fit <see cref="DefaultValueBudget"/> (or the given budget), about 24 bytes each. A patient is
@@ -233,6 +234,12 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
         if (NormalScores(measurements) is not { } scores)
         {
             constantItems++;
+            return null;
+        }
+
+        if (cells.VariesInTooFew([.. patients.SelectMany(patient => patient.Value.Select(m => (m.Value, (ulong?)patient.Key)))]))
+        {
+            cells.Suppress();
             return null;
         }
 

@@ -107,6 +107,21 @@ internal sealed class QuantileSketch
         }
     }
 
+    /// <summary>
+    /// The distinct patients with a value above <paramref name="least"/>, capped at <see cref="PatientsPerWindow"/>: exact
+    /// below it while every bucket at <paramref name="least"/> is a single value, as counts are.
+    /// </summary>
+    public int DistinctPatientsAbove(double least)
+    {
+        var patients = new PatientCounter(PatientsPerWindow);
+        foreach (Bucket bucket in _buckets.Values.Where(bucket => bucket.Max > least))
+        {
+            bucket.CountPatientsInto(patients);
+        }
+
+        return patients.Count;
+    }
+
     /// <summary>Adds a finite value that belongs to no known patient.</summary>
     public void Add(double value) => Add(value, patient: null, count: 1);
 
@@ -183,7 +198,9 @@ internal sealed class QuantileSketch
     /// whole buckets resting on at least <see cref="PatientsPerWindow"/> distinct patients, so no knot is one patient's
     /// values. Knot i's window starts at the bucket holding rank <c>i / (count - 1) * (Count - 1)</c> (rounded half away
     /// from zero) and grows one bucket at a time toward whichever side's next rank is nearer that rank (the lower side on
-    /// a tie) until it rests on enough patients, or holds every value. A bucket contributes its count times its midpoint,
+    /// a tie) until it rests on enough patients, or holds every value. When the bucket that completes a window rests on
+    /// enough patients by itself, the window is that bucket alone: the patients of the others are too few, and a mean of
+    /// theirs with one value many patients share would give theirs away. A bucket contributes its count times its midpoint,
     /// which is exact for a bucket of one value. Knots are made non-decreasing by carrying the largest knot so far
     /// forward, so a knot is always the mean of some window that rests on enough patients.
     /// </summary>
@@ -214,13 +231,11 @@ internal sealed class QuantileSketch
             {
                 double below = low > 0 ? rank - (firstRanks[low] - 1) : double.PositiveInfinity;
                 double above = high < buckets.Length - 1 ? firstRanks[high + 1] - rank : double.PositiveInfinity;
-                if (below <= above)
+                int next = below <= above ? --low : ++high;
+                buckets[next].CountPatientsInto(patients);
+                if (buckets[next].PatientCount == PatientsPerWindow)
                 {
-                    buckets[--low].CountPatientsInto(patients);
-                }
-                else
-                {
-                    buckets[++high].CountPatientsInto(patients);
+                    low = high = next;
                 }
             }
 

@@ -16,7 +16,7 @@ namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
 
 /// <summary>
 /// What a learned layer (<see cref="ModelLearner.Complete"/>) tells of groups below <c>minPatientsPerCell</c>: that some were
-/// withheld, and nothing else. Each corpus is an engine run with one patient's records edited.
+/// withheld, and nothing else. Each corpus is an engine run with some patients' records edited or left out.
 /// </summary>
 public class PublishedSupportTests
 {
@@ -165,6 +165,102 @@ public class PublishedSupportTests
     }
 
     [Fact]
+    public void GivenEventsOfAGroupOnOnePatientAlone_WhenLearned_ThenItsCountsAreWithheld()
+    {
+        // Arrange: every stay counts its cultures, but only one patient's stays have any.
+        string patient = EngineRuns.Parse(Run.Value, ResourceKind.MicrobiologyTestObservation).GroupBy(Subject).MaxBy(cultures => cultures.Count())!.Key;
+
+        // Act
+        JsonObject learned = LearnOnly((kind, resource) => kind != ResourceKind.MicrobiologyTestObservation || Subject(resource) == patient);
+
+        // Assert
+        learned["volumes"]!.AsObject().ContainsKey("microbiology").ShouldBeFalse(learned["volumes"]!["microbiology"]?.ToJsonString());
+        learned["volumes"]!.AsObject().ContainsKey("diagnosis").ShouldBeTrue();
+        learned["support"]!["volumes"]!["suppressedGroups"]!.AsArray().Select(group => (string)group!).ShouldContain("microbiology");
+    }
+
+    [Fact]
+    public void GivenAFewReadmittedPatients_WhenLearned_ThenStaysPerPatientAreWithheld()
+    {
+        // Arrange: three patients keep their stays, everyone else the first alone.
+        ILookup<string, string> stays = EngineRuns.Parse(Run.Value, ResourceKind.HospitalEncounter).ToLookup(Subject, Id);
+        HashSet<string> readmitted = [.. stays.Where(patient => patient.Count() > 1).Select(patient => patient.Key).Take(3)];
+        HashSet<string> dropped = [.. stays.Where(patient => !readmitted.Contains(patient.Key)).SelectMany(patient => patient.Skip(1))];
+        readmitted.Count.ShouldBe(3);
+
+        // Act
+        JsonObject learned = LearnOnly((kind, resource) => kind != ResourceKind.HospitalEncounter || !dropped.Contains(Id(resource)));
+
+        // Assert
+        learned["topology"]!.AsObject().ContainsKey("staysPerPatient").ShouldBeFalse(learned["topology"]!["staysPerPatient"]?.ToJsonString());
+        learned["topology"]!.AsObject().ContainsKey("losDays").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void GivenAFewPatientsWithSeveralDispensesOfAnOrder_WhenLearned_ThenDispensesPerOrderAreWithheld()
+    {
+        // Arrange: two patients keep every dispense of an order, everyone else the first alone.
+        IGrouping<string, JsonObject>[] orders = [.. EngineRuns.Parse(Run.Value, ResourceKind.HospitalMedicationDispense).GroupBy(dispense => (string)dispense["authorizingPrescription"]![0]!["reference"]!)];
+        HashSet<string> several = [.. orders.Where(order => order.Count() > 1).Select(order => Subject(order.First())).Distinct().Take(2)];
+        HashSet<string> dropped = [.. orders.Where(order => !several.Contains(Subject(order.First()))).SelectMany(order => order.Skip(1)).Select(Id)];
+        several.Count.ShouldBe(2);
+
+        // Act
+        JsonObject learned = LearnOnly((kind, resource) => kind != ResourceKind.HospitalMedicationDispense || !dropped.Contains(Id(resource)));
+
+        // Assert
+        JsonObject dispenses = learned["chains"]!["requestToDispense"]!.AsObject();
+        dispenses.ContainsKey("children").ShouldBeFalse(dispenses.ToJsonString());
+        dispenses.ContainsKey("share").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void GivenAnItemVaryingInOnePatientAlone_WhenLearned_ThenNothingTellsHowItVaries()
+    {
+        // Arrange: sodium is 140 in every result but one patient's.
+        string patient = EngineRuns.Parse(Run.Value, ResourceKind.LabObservation).Where(lab => Code(lab) == "2951-2").GroupBy(Subject).MaxBy(results => results.Count())!.Key;
+
+        // Act
+        JsonObject learned = Learn((kind, resource) =>
+        {
+            if (kind == ResourceKind.LabObservation && Code(resource) == "2951-2" && resource["valueQuantity"] is JsonObject quantity)
+            {
+                quantity["value"] = Subject(resource) == patient ? 120 + (Id(resource)[0] % 7) : 140;
+            }
+        });
+
+        // Assert
+        learned["items"]!["lab"]!["2951-2"]!["values"]!["knots"]!.AsArray().Select(knot => (double)knot!).Distinct().ShouldBe([140]);
+        learned["baselines"]!.AsObject().ContainsKey("2951-2").ShouldBeFalse();
+        learned["panels"]!.AsObject().Where(panel => Model.Model.Panels[panel.Key].Items.Contains("2951-2")).ShouldAllBe(panel => panel.Value!["correlation"] == null);
+    }
+
+    [Fact]
+    public void GivenOnePatientHoldingEveryStandardCoding_WhenLearned_ThenTheRateOfTheOthersIsWithheld()
+    {
+        // Arrange: one patient's many results are coded in LOINC, a single one of 15 others in another system, by a code of
+        // its own, so that no code's own system is known and LOINC, the most common, is every code's.
+        string patient = EngineRuns.Parse(Run.Value, ResourceKind.LabObservation).GroupBy(Subject).MaxBy(results => results.Count())!.Key;
+        HashSet<string> seen = [];
+
+        // Act
+        JsonObject learned = Observed(
+            Learner(),
+            (kind, resource) =>
+            {
+                if (kind == ResourceKind.LabObservation && Subject(resource) != patient)
+                {
+                    resource["code"]!["coding"]![0]!["system"] = "http://example.org/labs";
+                    resource["code"]!["coding"]![0]!["code"] = Subject(resource)["Patient/".Length..];
+                }
+            },
+            (kind, resource) => kind != ResourceKind.LabObservation || Subject(resource) == patient || (seen.Count < 15 && seen.Add(Subject(resource)))).Complete();
+
+        // Assert
+        learned["messiness"]!["faults"]!["CodeSystemFallback"]?["LabObservation"].ShouldBeNull();
+    }
+
+    [Fact]
     public void GivenALearnerForVerification_WhenItsLayerIsPublished_ThenNoCountOfPatientsPerDrugLeavesWithIt()
     {
         // Act: the exact layer counts them, for a verifier in the same process.
@@ -200,12 +296,18 @@ public class PublishedSupportTests
 
     private static string Id(JsonObject resource) => (string)resource["id"]!;
 
+    private static string Subject(JsonObject resource) => (string)resource["subject"]!["reference"]!;
+
     private static string Code(JsonObject resource) => (string)resource["code"]!["coding"]![0]!["code"]!;
 
-    private static JsonObject Learn(Action<ResourceKind, JsonObject> edit) =>
-        Observed(new ModelLearner(KindMap.ForEngine(Model), new LearnOptions(MinPatients), Model.Model), edit).Complete();
+    private static JsonObject Learn(Action<ResourceKind, JsonObject> edit) => Observed(Learner(), edit).Complete();
 
-    private static ModelLearner Observed(ModelLearner learner, Action<ResourceKind, JsonObject> edit)
+    // Learns from the records of the run that are kept.
+    private static JsonObject LearnOnly(Func<ResourceKind, JsonObject, bool> keep) => Observed(Learner(), (_, _) => { }, keep).Complete();
+
+    private static ModelLearner Learner() => new(KindMap.ForEngine(Model), new LearnOptions(MinPatients), Model.Model);
+
+    private static ModelLearner Observed(ModelLearner learner, Action<ResourceKind, JsonObject> edit, Func<ResourceKind, JsonObject, bool>? keep = null)
     {
         foreach (ResourceKindInfo info in ResourceKinds.All)
         {
@@ -213,6 +315,11 @@ public class PublishedSupportTests
             foreach (byte[] json in Run.Value.Get(info.Kind))
             {
                 JsonObject resource = JsonNode.Parse(json)!.AsObject();
+                if (keep?.Invoke(info.Kind, resource) == false)
+                {
+                    continue;
+                }
+
                 edit(info.Kind, resource);
                 learner.Observe(new CorpusRecord($"{info.PathSegment}.ndjson", ++line, Encoding.UTF8.GetBytes(resource.ToJsonString())));
             }

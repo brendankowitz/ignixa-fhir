@@ -147,7 +147,7 @@ internal sealed class TopologyAnalyzer(StayCensus census, bool asObserved = fals
         (QuantileSketch icuDays, int icuPatients) = icuLosDays.Uncut(cells);
         int patients = census.Patients.Count;
         var cellSupport = new CellSupport();
-        Record(cells.Quantiles("staysPerPatient", staysPerPatient, patients, CountDecimals), "staysPerPatient", patients, staysPerPatient.Count);
+        Record(cells.Quantiles("staysPerPatient", staysPerPatient, patients, CountDecimals, least: 1), "staysPerPatient", patients, staysPerPatient.Count);
         Record(cells.Quantiles("losDays", losDays, losPatients, DayDecimals), "losDays", losPatients, losDays.Count);
         Record(cells.Share("edShare", edStays, stays, patients, ed.WithHit, ed.WithMiss), "edShare", patients, stays);
         Record(cells.Share("icuShare", icuStays, stays, patients, icu.WithHit, icu.WithMiss), "icuShare", patients, stays);

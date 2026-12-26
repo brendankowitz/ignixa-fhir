@@ -41,10 +41,18 @@ internal sealed class SectionCells(LearnOptions options)
 
     /// <summary>
     /// Writes <see cref="QuantileTable"/> of <paramref name="values"/> at <paramref name="property"/> unless the table is
-    /// suppressed or empty; returns whether it was written.
+    /// suppressed or empty; returns whether it was written. A table of counts names the <paramref name="least"/> value one
+    /// can have (no event, one stay), and is suppressed too when the patients above it are some but too few, as
+    /// <see cref="Share"/> is by its hits: against a value everyone else has, theirs could be read off the top knots.
     /// </summary>
-    public bool Quantiles(string property, QuantileSketch values, int patients, int decimals)
+    public bool Quantiles(string property, QuantileSketch values, int patients, int decimals, double? least = null)
     {
+        if (least is { } floor && patients >= _minPatients && IsThin(values.DistinctPatientsAbove(floor)))
+        {
+            SuppressedCells++;
+            return false;
+        }
+
         if (QuantileTable(values, patients, decimals) is not { } table)
         {
             return false;
@@ -161,6 +169,16 @@ internal sealed class SectionCells(LearnOptions options)
         }
 
         return Round((double)hits / trials, decimals);
+    }
+
+    /// <summary>
+    /// Whether <paramref name="values"/> differ from their most common one in some patients but too few, so a statistic of
+    /// how they vary would describe those patients alone.
+    /// </summary>
+    public bool VariesInTooFew(IReadOnlyCollection<(double Value, ulong? Patient)> values)
+    {
+        double most = values.CountBy(entry => entry.Value).OrderByDescending(entry => entry.Value).ThenBy(entry => entry.Key).First().Key;
+        return IsThin(values.Where(entry => entry.Value != most && entry.Patient is not null).Select(entry => entry.Patient).Distinct().Count());
     }
 
     /// <summary>Counts one cell as suppressed: a cell resting on patients that is withheld for a reason of its own.</summary>
