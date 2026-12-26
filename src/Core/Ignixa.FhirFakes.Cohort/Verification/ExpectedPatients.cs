@@ -83,8 +83,15 @@ internal sealed class ExpectedPatients
     /// <summary>Patients with a stay lacking an encounter of the <paramref name="scope"/>.</summary>
     public double WithoutEncounter(VolumeScope scope) => Mean(patient => patient.Encounters(scope) < patient.Stays ? 1 : 0);
 
-    /// <summary>Patients with an encounter of the <paramref name="scope"/> in the thinnest of the learner's LOS bins.</summary>
-    public double InThinnestBin(VolumeScope scope) => StayCensus.LosBins.Keys.Min(bin => Mean(patient => patient.Bins.Contains((scope, bin)) ? 1 : 0));
+    /// <summary>
+    /// Patients with an encounter the <paramref name="group"/> counts, or with an event of it, in the thinnest of the
+    /// learner's LOS bins; a bin the model gives no event is not thin for that.
+    /// </summary>
+    public double InThinnestBin(VolumeGroupDefinition group) => StayCensus.LosBins.Keys.Min(bin => Thinner(
+        Mean(patient => patient.HasEvent(group, bin) ? 1 : 0), Mean(patient => patient.Bins.Contains((group.Scope, bin)) ? 1 : 0)));
+
+    /// <summary>The thinner of two groups of patients the learner suppresses a cell by, where a group no patient is in is no reason to.</summary>
+    public static double Thinner(double first, double second) => first == 0 ? second : second == 0 ? first : Math.Min(first, second);
 
     /// <summary>Patients admitted from a source drawn with probability <paramref name="share"/> for a stay without an ED visit.</summary>
     public double WithAdmitSource(double share) => Mean(patient => Any(share, patient.Stays - patient.EdVisits));
@@ -93,16 +100,19 @@ internal sealed class ExpectedPatients
     public double WithDisposition(double share) =>
         Mean(patient => Any(share * Legible(ResourceKind.HospitalEncounter), patient.Stays - (patient.Dies ? 1 : 0)));
 
-    /// <summary>Patients with a parent of the chain that has (<paramref name="hit"/>) or lacks a child.</summary>
-    public double WithChainParent(string chain, bool hit)
+    /// <summary>
+    /// Patients with a parent of the chain that has (<paramref name="hit"/>) or lacks a child; of those with one, a share
+    /// <paramref name="of"/>.
+    /// </summary>
+    public double WithChainParent(string chain, bool hit, double of = 1)
     {
         double share = _model.Chains.GetValueOrDefault(chain)?.Share ?? 0;
         double growth = CultureGrowthShare(_model);
         return chain switch
         {
-            ChainNames.TestToOrganism => WithEvent(ResourceKind.MicrobiologyTestObservation, hit ? growth : 1 - growth),
-            ChainNames.OrganismToSusceptibility => WithEvent(ResourceKind.MicrobiologyOrganismObservation, growth * (hit ? share : 1 - share)),
-            _ => WithEvent(ResourceKind.MedicationRequest, hit ? share : 1 - share),
+            ChainNames.TestToOrganism => WithEvent(ResourceKind.MicrobiologyTestObservation, hit ? growth * of : 1 - growth),
+            ChainNames.OrganismToSusceptibility => WithEvent(ResourceKind.MicrobiologyOrganismObservation, growth * (hit ? share * of : 1 - share)),
+            _ => WithEvent(ResourceKind.MedicationRequest, hit ? share * of : 1 - share),
         };
     }
 
@@ -225,7 +235,7 @@ internal sealed class ExpectedPatients
     {
         var sampler = new SkeletonSampler(model);
         StayVolume?[] volumes = [.. VolumeGroupDefinition.All.Select(definition => StayVolume.Create(model.Model, definition))];
-        var icuBins = new LosBinner(StayCensus.LosBins);
+        var losBins = new LosBinner(StayCensus.LosBins);
         var patients = new SimulatedPatient[Patients];
         for (int i = 0; i < patients.Length; i++)
         {
@@ -233,7 +243,7 @@ internal sealed class ExpectedPatients
             var patient = new SimulatedPatient { Stays = skeleton.Stays.Count, Dies = skeleton.DeceasedEpoch is not null };
             foreach (StaySkeleton stay in skeleton.Stays)
             {
-                patient.Enter(stay, icuBins);
+                patient.Enter(stay, losBins);
                 for (int group = 0; group < volumes.Length; group++)
                 {
                     VolumeScope scope = VolumeGroupDefinition.All[group].Scope;
@@ -245,7 +255,8 @@ internal sealed class ExpectedPatients
                     };
                     if (drawn && volumes[group] is { } volume)
                     {
-                        patient.Add(group, volume.Count(stay, KeyedRandom.Uniform(new DrawKey(Seed, i, group + 1, 0, (ulong)stay.Ordinal))));
+                        string bin = losBins.Bin(scope == VolumeScope.IcuStay ? Days(stay.IcuStartEpoch!.Value, stay.IcuEndEpoch!.Value) : Days(stay.AdmitEpoch, stay.DischargeEpoch));
+                        patient.Add(group, bin, volume.Count(stay, KeyedRandom.Uniform(new DrawKey(Seed, i, group + 1, 0, (ulong)stay.Ordinal))));
                     }
                 }
             }
@@ -255,6 +266,8 @@ internal sealed class ExpectedPatients
 
         return patients;
     }
+
+    private static double Days(long start, long end) => (end - start) / (double)Primitives.CivilCalendar.SecondsPerDay;
 
     private double Mean(Func<SimulatedPatient, double> chance) => _patients.Average(chance);
 
@@ -378,6 +391,7 @@ internal sealed class ExpectedPatients
     {
         private readonly int[] _events = new int[VolumeGroupDefinition.All.Count];
         private readonly int[] _most = new int[VolumeGroupDefinition.All.Count];
+        private readonly HashSet<(int Group, string Bin)> _eventBins = [];
 
         public required int Stays { get; init; }
 
@@ -404,8 +418,16 @@ internal sealed class ExpectedPatients
         // The most events of the group in one encounter.
         public int Most(VolumeGroupDefinition group) => _most[IndexOf(group)];
 
-        public void Add(int group, int events)
+        // Whether an encounter in the LOS bin has an event of the group.
+        public bool HasEvent(VolumeGroupDefinition group, string bin) => _eventBins.Contains((IndexOf(group), bin));
+
+        public void Add(int group, string bin, int events)
         {
+            if (events > 0)
+            {
+                _eventBins.Add((group, bin));
+            }
+
             _events[group] += events;
             _most[group] = Math.Max(_most[group], events);
         }
@@ -427,7 +449,6 @@ internal sealed class ExpectedPatients
             }
         }
 
-        private static double Days(long start, long end) => (end - start) / (double)Primitives.CivilCalendar.SecondsPerDay;
 
         private static int IndexOf(VolumeGroupDefinition group)
         {
