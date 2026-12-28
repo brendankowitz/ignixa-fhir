@@ -364,7 +364,7 @@ Configure blob storage for bulk import/export operations:
 
 | Provider | Use Case | Configuration Section |
 |----------|----------|----------------------|
-| `Local` | Development - stores in `RootDirectory` on filesystem | `LocalFileBlobStorage` |
+| `Local` | Development - stores in `RootDirectory` on filesystem | `BlobStorage` |
 | `Azure` | Production - Azure Blob Storage with Managed Identity or connection string | `AzureBlobStorage` |
 
 For local development with filesystem:
@@ -372,13 +372,13 @@ For local development with filesystem:
 ```json
 {
   "BlobStorage": {
-    "Provider": "Local"
-  },
-  "LocalFileBlobStorage": {
+    "Provider": "Local",
     "RootDirectory": "fhir-exports"
   }
 }
 ```
+
+A relative `RootDirectory` is resolved against the server's working directory.
 
 For Azurite (Azure Storage emulator):
 
