@@ -150,14 +150,17 @@ public partial class LocalFileBlobClient : IBlobStorageClient
     public Task<List<string>> ListBlobsAsync(string pathPrefix, CancellationToken cancellationToken = default)
     {
         var fullPrefix = GetFullPath(pathPrefix);
-        var directory = Path.GetDirectoryName(fullPrefix) ?? _rootDirectory;
+
+        // A prefix naming the root itself lists the root; its parent directory is outside it.
+        var isRoot = Path.GetRelativePath(_rootDirectory, fullPrefix) == ".";
+        var directory = isRoot ? _rootDirectory : Path.GetDirectoryName(fullPrefix) ?? _rootDirectory;
 
         if (!Directory.Exists(directory))
         {
             return Task.FromResult(new List<string>());
         }
 
-        var searchPattern = Path.GetFileName(fullPrefix);
+        var searchPattern = isRoot ? "*" : Path.GetFileName(fullPrefix);
         if (string.IsNullOrEmpty(searchPattern))
         {
             searchPattern = "*";

@@ -57,6 +57,27 @@ public sealed class LocalFileBlobClientTests : IDisposable
         (await read.ShouldThrowAsync<InvalidOperationException>()).Message.ShouldContain("Path traversal detected");
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData(".")]
+    [InlineData("run1/..")]
+    public async Task GivenPrefixNamingTheRoot_WhenListed_ThenOnlyBlobsInTheRootAreReturned(string prefix)
+    {
+        // Arrange
+        string root = Path.Combine(_parent, "exports");
+        LocalFileBlobClient client = CreateClient(root);
+        await client.WriteBlobAsync("run1/Patient.ndjson", Content("{}"), CancellationToken.None);
+        string sibling = Path.Combine(_parent, "sibling");
+        Directory.CreateDirectory(sibling);
+        await File.WriteAllTextAsync(Path.Combine(sibling, "exports"), "outside");
+
+        // Act
+        List<string> blobs = await client.ListBlobsAsync(prefix, CancellationToken.None);
+
+        // Assert
+        blobs.ShouldBe(["run1/Patient.ndjson"]);
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_parent))
