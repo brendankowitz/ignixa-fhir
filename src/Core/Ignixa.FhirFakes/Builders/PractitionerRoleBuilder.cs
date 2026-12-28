@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -40,8 +41,8 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
     private bool _active = true;
     private string? _practitionerId;
     private string? _organizationId;
-    private readonly List<(string Code, string? System, string? Display)> _roles = [];
-    private readonly List<(string Code, string? System, string? Display)> _specialties = [];
+    private readonly List<(string Code, string System, string? Display)> _roles = [];
+    private readonly List<(string Code, string System, string? Display)> _specialties = [];
     private readonly List<string> _locationIds = [];
     private readonly List<string> _healthcareServiceIds = [];
 
@@ -156,7 +157,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
     public PractitionerRoleBuilder AddSpecialty(string code, string? system = null, string? display = null)
     {
         ArgumentNullException.ThrowIfNull(code);
-        _specialties.Add((code, system ?? "http://snomed.info/sct", display));
+        _specialties.Add((code, system ?? CodeSystems.SnomedCt, display));
         return this;
     }
 
@@ -209,7 +210,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         var practitionerRoleJson = new JsonObject
         {
             ["resourceType"] = "PractitionerRole",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["active"] = _active
         };
@@ -247,7 +248,7 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         return JsonSourceNodeFactory.Parse<ResourceJsonNode>(practitionerRoleJson);
     }
 
-    private JsonArray BuildCodeableConcepts(List<(string Code, string? System, string? Display)> items)
+    private JsonArray BuildCodeableConcepts(List<(string Code, string System, string? Display)> items)
     {
         var array = new JsonArray();
 
@@ -255,23 +256,16 @@ public sealed class PractitionerRoleBuilder : FhirResourceBuilder<PractitionerRo
         {
             var coding = new JsonObject
             {
-                ["code"] = code
+                ["code"] = code,
+                ["system"] = system,
             };
-
-            if (system is not null)
-            {
-                coding["system"] = system;
-            }
 
             if (display is not null)
             {
                 coding["display"] = display;
             }
 
-            array.Add(new JsonObject
-            {
-                ["coding"] = new JsonArray { coding }
-            });
+            array.Add(FhirJson.CodeableConcept(coding));
         }
 
         return array;

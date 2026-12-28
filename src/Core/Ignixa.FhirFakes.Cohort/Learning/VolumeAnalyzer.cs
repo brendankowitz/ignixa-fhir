@@ -6,8 +6,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -26,7 +26,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// coded <c>code</c> its unit needs, counts in <c>support.volumes.unattributedRecords</c>; an event on an encounter that
 /// is not a timed encounter of the group's scope counts in <c>unmatchedEvents</c>; encounters whose bin is unknown
 /// (an untimed period) contribute nothing and count in <c>unbinnedEncounters</c>.</para>
-/// <para>Each (group, bin) is one cell resting on the distinct patients of its encounters. A group is learned all or
+/// <para>Each (group, bin) is one cell resting on the distinct patients of its encounters, suppressed too when some of them
+/// but too few have an event. A group is learned all or
 /// nothing: learned counts are the events as observed, so a learned group writes every bin and <c>density: 1</c>, and
 /// merged over any model is drawn as learned. When any bin is suppressed or rests on no patient, the group writes
 /// nothing, so the base model's counts and density stay together (a learned bin beside a base bin would scale that one
@@ -130,7 +131,7 @@ internal sealed class VolumeAnalyzer(StayCensus census) : IModelSectionAnalyzer
             unmatchedEvents += events.Values.Sum(count => (long)count) - matched;
             foreach (string bin in StayCensus.LosBins.Keys)
             {
-                cells.Quantiles(bin, bins[bin].Values, bins[bin].Patients.Count, CountDecimals);
+                cells.Quantiles(bin, bins[bin].Values, bins[bin].Patients.Count, CountDecimals, least: 0);
             }
 
             if (cells.Section.Count == StayCensus.LosBins.Count)

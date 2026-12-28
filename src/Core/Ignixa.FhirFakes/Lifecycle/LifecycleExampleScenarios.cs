@@ -246,7 +246,6 @@ public static class LifecycleExampleScenarios
     ///   <item><description>Ages 45-50: Hypertension likely develops, started on Lisinopril 10mg QD</description></item>
     ///   <item><description>Age 50: If both conditions present, add Atorvastatin 20mg for ASCVD prevention</description></item>
     /// </list>
-    /// </para>
     /// <para><b>Use Cases</b>:</para>
     /// <list type="bullet">
     ///   <item><description>Complex chronic disease management testing</description></item>
@@ -380,7 +379,6 @@ public static class LifecycleExampleScenarios
     ///   <item><description>  - Step 3: Add leukotriene modifier (Montelukast 10mg) if poorly controlled</description></item>
     ///   <item><description><b>Monitoring</b>: Peak expiratory flow rate (PEFR) at each visit, asthma control assessment</description></item>
     /// </list>
-    /// </para>
     /// <para><b>Use Cases</b>:</para>
     /// <list type="bullet">
     ///   <item><description>Pediatric chronic disease management testing</description></item>
@@ -494,7 +492,6 @@ public static class LifecycleExampleScenarios
     ///   <item><description><b>Functional Assessment</b>: ADL/IADL screening, fall risk, cognitive assessment</description></item>
     ///   <item><description><b>Polypharmacy Review</b>: Beers Criteria, medication reconciliation</description></item>
     /// </list>
-    /// </para>
     /// <para><b>Use Cases</b>:</para>
     /// <list type="bullet">
     ///   <item><description>Geriatric care pathway validation</description></item>

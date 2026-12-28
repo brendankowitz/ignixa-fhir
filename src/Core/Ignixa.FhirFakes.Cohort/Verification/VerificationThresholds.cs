@@ -21,9 +21,9 @@ namespace Ignixa.FhirFakes.Cohort.Verification;
 /// floor for a large one. A check whose allowance leaves it unable to fail is skipped as not identifiable.</para>
 /// <para>The floors carry the learner's known errors: on clean default-model samples at the correlated tier (200 patients
 /// at lab density 0.5, 1,000 to 1,500 at lab density 0.1) the baseline analyzer's worst share error per sample was 0.06
-/// to 0.17 and its worst lag-1 error 0.05 to 0.11, sampling included; distinct-pick catalog weights carry about 0.03 of
-/// estimator bias; and learned quantile tables are windowed means of sketch buckets rather than exact order statistics.
-/// Cells the learner suppressed are skipped, never failed.</para>
+/// to 0.17 and its worst lag-1 error 0.05 to 0.11, sampling included; the picks distinct-pick catalog weights rest on are
+/// not independent within a parent; and learned quantile tables are windowed means of sketch buckets rather than exact order
+/// statistics. Cells too thin for the learner to write are skipped, never failed.</para>
 /// </remarks>
 internal sealed record VerificationThresholds
 {
@@ -102,7 +102,7 @@ internal sealed record VerificationThresholds
     /// <summary>Weight floor, which is the whole threshold for catalogs without a known pick count.</summary>
     public double Weights { get; init; } = 0.05;
 
-    /// <summary>Weight floor including the distinct-pick estimator's bias of about 0.03.</summary>
+    /// <summary>Weight floor of catalogs whose codes never repeat within a parent, so whose picks are not independent.</summary>
     public double DistinctPickWeights { get; init; } = 0.06;
 
     /// <summary>Correlation floor.</summary>

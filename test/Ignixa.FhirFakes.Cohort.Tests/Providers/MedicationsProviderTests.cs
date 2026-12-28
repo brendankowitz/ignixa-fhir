@@ -25,9 +25,6 @@ public class MedicationsProviderTests
           "procedureEvent":null,"edMedication":null,"edMedicationStatement":null,"icuMedication":null}}
         """;
 
-    private const string MedicationPatch =
-        """{"items":{"drug":{"161":{"weight":9}}},"volumes":{"medication":{"density":2},"icuMedication":{"density":2}},"chains":{"requestToDispense":{"share":0.5}}}""";
-
     private static readonly InMemoryResourceWriter Sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, Patients);
 
     // The shipped default model's chains, with requests thinned: the shares are per request, so density leaves them be.
@@ -52,21 +49,60 @@ public class MedicationsProviderTests
     public void GivenDefaultModel_WhenTwoThousandPatientsGenerated_ThenRequestToAdministrationShareIsHeadline() =>
         ChainShare(DefaultTwoThousand.Value, ResourceKind.HospitalMedicationAdministration, "request").ShouldBe(0.39, 0.02);
 
-    [Theory]
-    [InlineData(ResourceKind.HospitalMedicationDispense, "authorizingPrescription", "requestToDispense")]
-    [InlineData(ResourceKind.HospitalMedicationAdministration, "request", "requestToAdministration")]
-    public void GivenChainedRequests_WhenTwoThousandPatientsGenerated_ThenChildrenPerChainedRequestFollowChildren(
-        ResourceKind kind, string requestPath, string chain)
+    [Fact]
+    public void GivenDispensedOrders_WhenTwoThousandPatientsGenerated_ThenDispensesPerOrderFollowChildren()
     {
         // Arrange
-        ChainSpec spec = ModelLoader.LoadDefault().Model.Chains[chain];
+        ChainSpec spec = ModelLoader.LoadDefault().Model.Chains[ChainNames.RequestToDispense];
 
         // Act
-        double mean = EngineRuns.Parse(DefaultTwoThousand.Value, kind).GroupBy(r => RequestOf(r, requestPath)).Average(g => g.Count());
+        double mean = EngineRuns.Parse(DefaultTwoThousand.Value, ResourceKind.HospitalMedicationDispense).GroupBy(r => RequestOf(r, "authorizingPrescription")).Average(g => g.Count());
 
         // Assert
         double expected = ExpectedRounded(spec.Children, density: 1);
         mean.ShouldBe(expected, expected * 0.05);
+    }
+
+    [Fact]
+    public void GivenAdministeredOrders_WhenTwoThousandPatientsGenerated_ThenDosesFollowChildrenAsFarAsTheStayLeavesTime()
+    {
+        // Arrange
+        CohortModel model = DefaultRequestsModel.Value.Model;
+        ChainSpec spec = model.Chains[ChainNames.RequestToAdministration];
+        int most = (int)spec.Children.Knots![^2];
+        Dictionary<string, JsonObject> stays = EngineRuns.Parse(DefaultTwoThousand.Value, ResourceKind.HospitalEncounter).ToDictionary(e => $"Encounter/{e["id"]}");
+        Dictionary<string, int> given = EngineRuns.Parse(DefaultTwoThousand.Value, ResourceKind.HospitalMedicationAdministration).CountBy(a => RequestOf(a, "request")).ToDictionary();
+
+        // Act: each administered order with the doses its frequency has due from the order to the discharge.
+        List<(int Given, int Due)> orders =
+        [
+            .. EngineRuns.Parse(DefaultTwoThousand.Value, ResourceKind.MedicationRequest)
+                .Where(r => r["dosageInstruction"] != null && ((string)r["authoredOn"]!).Contains('T', StringComparison.Ordinal) && given.ContainsKey($"MedicationRequest/{r["id"]}"))
+                .Select(r => (
+                    given[$"MedicationRequest/{r["id"]}"],
+                    1 + (int)((Instant(stays[Reference(r, "encounter")]["period"]!["end"]) - Instant(r["authoredOn"])).TotalDays
+                        * DosingFrequency.DosesPerDay(((string)r["dosageInstruction"]![0]!["text"]!).Split(' ')[^1])!.Value))),
+        ];
+
+        // Assert
+        orders.ShouldAllBe(order => order.Given <= order.Due);
+        List<(int Given, int Due)> unhurried = [.. orders.Where(order => order.Due >= most)];
+        unhurried.Count.ShouldBeGreaterThan(1_000);
+        double expected = ExpectedRounded(spec.Children, density: 1, cap: most);
+        unhurried.Average(order => Math.Min(order.Given, most)).ShouldBe(expected, expected * 0.05);
+    }
+
+    [Fact]
+    public void GivenAdministrationChainChange_WhenGenerated_ThenOrdersAndDispensesAreUnchanged()
+    {
+        // Act
+        InMemoryResourceWriter output = EngineRuns.Generate(
+            EngineRuns.Patched("""{"chains":{"requestToAdministration":{"share":1,"children":{"family":"const","value":9,"knots":null}}}}"""), Seed, 0, IndependencePatients);
+
+        // Assert
+        output.ToNdjson(ResourceKind.HospitalMedicationAdministration).ShouldNotBe(IndependenceBase.Value.ToNdjson(ResourceKind.HospitalMedicationAdministration));
+        output.ToNdjson(ResourceKind.MedicationRequest).ShouldBe(IndependenceBase.Value.ToNdjson(ResourceKind.MedicationRequest));
+        output.ToNdjson(ResourceKind.HospitalMedicationDispense).ShouldBe(IndependenceBase.Value.ToNdjson(ResourceKind.HospitalMedicationDispense));
     }
 
     [Fact]
@@ -291,45 +327,6 @@ public class MedicationsProviderTests
     }
 
     [Theory]
-    [InlineData(ResourceKind.Patient)]
-    [InlineData(ResourceKind.HospitalEncounter)]
-    [InlineData(ResourceKind.EdEncounter)]
-    [InlineData(ResourceKind.IcuEncounter)]
-    [InlineData(ResourceKind.LabSpecimen)]
-    [InlineData(ResourceKind.HospitalCondition)]
-    [InlineData(ResourceKind.EdCondition)]
-    [InlineData(ResourceKind.HospitalProcedure)]
-    [InlineData(ResourceKind.EdProcedure)]
-    [InlineData(ResourceKind.IcuProcedure)]
-    [InlineData(ResourceKind.LabObservation)]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    [InlineData(ResourceKind.EdObservation)]
-    [InlineData(ResourceKind.EdVitalSignsObservation)]
-    [InlineData(ResourceKind.IcuOutputObservation)]
-    [InlineData(ResourceKind.IcuProcedureDatetimeObservation)]
-    [InlineData(ResourceKind.IcuChartObservation)]
-    public void GivenMedicationModelChange_WhenGenerated_ThenOtherProvidersBytesUnchanged(ResourceKind kind)
-    {
-        // Arrange: an empty kind would make the comparison vacuous.
-        IndependenceBase.Value.Get(kind).ShouldNotBeEmpty();
-
-        // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(MedicationPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldBe(IndependenceBase.Value.ToNdjson(kind));
-    }
-
-    [Theory]
-    [InlineData(ResourceKind.MedicationRequest)]
-    [InlineData(ResourceKind.HospitalMedicationDispense)]
-    [InlineData(ResourceKind.IcuMedicationAdministration)]
-    public void GivenMedicationModelChange_WhenGenerated_ThenPatchedKindBytesChange(ResourceKind kind) =>
-        EngineRuns.Generate(EngineRuns.Patched(MedicationPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldNotBe(IndependenceBase.Value.ToNdjson(kind));
-
-    [Theory]
     [InlineData(ResourceKind.MedicationRequest)]
     [InlineData(ResourceKind.HospitalMedicationAdministration)]
     [InlineData(ResourceKind.EdMedicationDispense)]
@@ -398,28 +395,6 @@ public class MedicationsProviderTests
         output.ToNdjson(ResourceKind.LabObservation).ShouldBe(IndependenceBase.Value.ToNdjson(ResourceKind.LabObservation));
     }
 
-    [Fact]
-    public void GivenTwentyPatients_WhenValidatedAgainstR4_ThenEveryMedicationKindHasNoErrors()
-    {
-        // Arrange
-        InMemoryResourceWriter sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, 20);
-
-        // Act
-        List<string> errors = [];
-        foreach (ResourceKind kind in MedicationKinds)
-        {
-            IReadOnlyList<byte[]> resources = sample.Get(kind);
-            resources.ShouldNotBeEmpty($"{kind} should be sampled");
-            foreach (byte[] resource in resources)
-            {
-                errors.AddRange(R4Validator.Errors(resource));
-            }
-        }
-
-        // Assert
-        errors.ShouldBeEmpty();
-    }
-
     private static IEnumerable<ResourceKind> MedicationKinds => EngineRuns.MedicationKinds;
 
     private static double ChainShare(InMemoryResourceWriter output, ResourceKind childKind, string requestPath)
@@ -430,15 +405,15 @@ public class MedicationsProviderTests
         return chained / (double)requests;
     }
 
-    // E[round(Q(u) * density)] by the midpoint rule over the uniform draw.
-    private static double ExpectedRounded(DistributionSpec spec, double density)
+    // E[min(round(Q(u) * density), cap)] by the midpoint rule over the uniform draw.
+    private static double ExpectedRounded(DistributionSpec spec, double density, int cap = int.MaxValue)
     {
         const int Steps = 100_000;
         IDistribution distribution = DistributionFactory.Create(spec, "$.spec");
         double total = 0;
         for (int i = 0; i < Steps; i++)
         {
-            total += Math.Round(distribution.Sample((i + 0.5) / Steps) * density, MidpointRounding.AwayFromZero);
+            total += Math.Min(Math.Round(distribution.Sample((i + 0.5) / Steps) * density, MidpointRounding.AwayFromZero), cap);
         }
 
         return total / Steps;

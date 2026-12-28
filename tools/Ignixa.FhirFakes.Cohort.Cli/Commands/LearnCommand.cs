@@ -6,6 +6,7 @@
 using System.CommandLine;
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Cli.Corpus;
 using Ignixa.FhirFakes.Cohort.Learning;
@@ -25,15 +26,16 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Commands;
 /// learning has completed and the layer loads over the shipped default model and can drive the engine. A corpus with no
 /// records, or none whose kind resolves, is a failure rather than an empty model; cancellation is a failure too. Messages
 /// name files relative to <c>--input</c>, never by their local path.</para>
-/// <para><c>fidelity</c> is not learned: the layer keeps the default (<c>independent</c>) tiers, under which learned
-/// panels and baselines are not read. They take effect when a run selects them, as with
-/// <c>--fidelity labs=correlated --fidelity charting=correlated</c>.</para>
+/// <para><c>fidelity</c> is not learned: the layer keeps the default (<c>correlated</c>) tiers, under which learned panels
+/// and baselines are read. A run at another tier, as with <c>--fidelity labs=independent</c>, does not read them.</para>
+/// <para>Standard output names the counts of records left out of learning. The layer does not hold them: they can be a
+/// single patient's (<see cref="PublishedSupport"/>).</para>
 /// </remarks>
 internal static class LearnCommand
 {
     private const string Description =
-        "Learn a cohort model layer from an NDJSON corpus. Fidelity is not learned: learned panels and baselines take effect " +
-        "when a run selects them with --fidelity labs=correlated (and --fidelity charting=correlated for charted baselines)";
+        "Learn a cohort model layer from an NDJSON corpus. Fidelity is not learned: runs of the layer use its panels and baselines " +
+        "at the default correlated tiers, unless --fidelity selects another";
 
     public static Command Create()
     {
@@ -137,23 +139,24 @@ internal static class LearnCommand
             throw Failed($"There are no records to learn from in --input ({read}).");
         }
 
-        JsonObject learned;
+        JsonObject exact;
         try
         {
-            learned = learner.Complete();
+            exact = learner.CompleteExact();
         }
         catch (InvalidOperationException exception)
         {
             throw Failed($"Could not learn the model: {exception.Message}");
         }
 
-        long unresolved = (long)learned[SectionSupport.SupportProperty]!["unresolvedRecords"]!;
+        JsonObject counts = exact[SectionSupport.SupportProperty]!.AsObject();
+        long unresolved = (long)counts["unresolvedRecords"]!;
         if (unresolved == reader.Records)
         {
             throw Failed($"There are no records resolved to a kind: none of the {reader.Records} records matches --kinds by profile or file name.");
         }
 
-        (JsonObject layer, IReadOnlyList<string> reconciled) = LearnedLayer.RelativeTo(defaultModel.Merged, learned);
+        (JsonObject layer, IReadOnlyList<string> reconciled) = LearnedLayer.RelativeTo(defaultModel.Merged, PublishedSupport.Of(exact));
         byte[] bytes = Encoding.UTF8.GetBytes(ModelCommand.Indented(JsonNode.Parse(ModelHasher.Canonicalize(layer))!));
         EffectiveModel merged = LoadOverDefault(bytes);
 
@@ -162,11 +165,15 @@ internal static class LearnCommand
         await AtomicFile.WriteAsync(outFile, bytes, "learned model", cancellationToken);
 
         await output.WriteLineAsync($"Read {Count(reader.Records, "record")} ({read}).");
-        await output.WriteLineAsync($"{Count(reader.Records - unresolved, "record")} resolved to a kind; {unresolved} did not (support.unresolvedRecordsByResourceType).");
+        await output.WriteLineAsync($"{Count(reader.Records - unresolved, "record")} resolved to a kind; {unresolved} did not{ByResourceType(counts)}.");
+        if (OddCounts(counts) is { Length: > 0 } odd)
+        {
+            await output.WriteLineAsync($"Counts of the corpus the layer leaves out, as they can be one patient's: {string.Join(", ", odd)}.");
+        }
+
         if (ChangesOnlySupport(merged, defaultModel))
         {
-            long suppressed = learned[SectionSupport.SupportProperty]!.AsObject()
-                .Sum(entry => entry.Value is JsonObject section && section[SectionSupport.SuppressedCellsProperty] is { } cells ? (long)cells : 0);
+            long suppressed = counts.Sum(entry => entry.Value is JsonObject section && section[SectionSupport.SuppressedCellsProperty] is { } cells ? (long)cells : 0);
             await error.WriteLineAsync(
                 $"Warning: no cell met --min-patients-per-cell {options.MinPatientsPerCell} ({Count(suppressed, "cell")} suppressed); the layer changes nothing but support.");
         }
@@ -203,6 +210,22 @@ internal static class LearnCommand
         original.Remove(SectionSupport.SupportProperty);
         return JsonNode.DeepEquals(learned, original);
     }
+
+    // The records of no kind by resource type, as a kind map lacking an entry shows.
+    private static string ByResourceType(JsonObject counts)
+    {
+        string[] types = [.. counts["unresolvedRecordsByResourceType"]!.AsObject().Select(type => string.Create(CultureInfo.InvariantCulture, $"{type.Key} {(long)type.Value!}"))];
+        return types.Length == 0 ? string.Empty : $" ({string.Join(", ", types)})";
+    }
+
+    // Every section's own nonzero counts, such as items.recordsWithoutValue.
+    private static string[] OddCounts(JsonObject counts) =>
+    [
+        .. counts.Where(section => section.Value is JsonObject sectionCounts && sectionCounts.ContainsKey(SectionSupport.SuppressedCellsProperty))
+            .SelectMany(section => section.Value!.AsObject()
+                .Where(count => count.Value?.GetValueKind() == JsonValueKind.Number && PublishedSupport.IsWithheld(count.Key) && count.Key != SectionSupport.RecordsProperty && (long)count.Value != 0)
+                .Select(count => string.Create(CultureInfo.InvariantCulture, $"{section.Key}.{count.Key} {(long)count.Value!}"))),
+    ];
 
     private static string Count(long count, string noun) =>
         string.Create(CultureInfo.InvariantCulture, $"{count} {noun}{(count == 1 ? string.Empty : "s")}");

@@ -65,12 +65,21 @@ public sealed class EdgeCasePipeline
 
         var records = new List<MutationRecord>();
 
-        if (eligible.Count > 0)
+        // Targets come from the cached element tree, and every write replaces a node under it, so the tree is rebuilt
+        // before the walk (the caller may have changed the JSON since it was built, and a stale tree's targets are
+        // detached nodes whose changes the resource never receives) and after, even when a strategy throws midway.
+        try
         {
-            ApplyToTargets(resource, eligible, records);
+            if (eligible.Count > 0)
+            {
+                ApplyToTargets(resource, eligible, records);
+            }
+        }
+        finally
+        {
+            resource.InvalidateCaches();
         }
 
-        resource.InvalidateCaches();
         return new MutationManifest(resource.Id, _seed, records);
     }
 

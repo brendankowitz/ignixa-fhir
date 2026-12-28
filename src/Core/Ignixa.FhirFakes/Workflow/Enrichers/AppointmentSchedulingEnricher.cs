@@ -47,9 +47,9 @@ public sealed class AppointmentSchedulingEnricher(
             var start = scheduleDate.AddMinutes(i * SlotMinutes);
             var end = start.AddMinutes(SlotMinutes);
 
+            // The id comes from the context's faker: reproducible when it is seeded, unique when it is not
             var appointment = context.Faker.Generate("Appointment");
             var node = appointment.MutableNode;
-            node["id"] = Guid.NewGuid().ToString();
             node["status"] = status;
             node["start"] = start.UtcDateTime.ToString("o");
             node["end"] = end.UtcDateTime.ToString("o");

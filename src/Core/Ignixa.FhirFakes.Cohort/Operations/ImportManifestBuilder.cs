@@ -21,6 +21,9 @@ public static class ImportManifestBuilder
     /// <summary>The import mode requested.</summary>
     public const string Mode = "IncrementalLoad";
 
+    /// <summary>The type of the resource built.</summary>
+    internal const string ResourceType = "Parameters";
+
     /// <summary>
     /// Returns a <c>Parameters</c> resource with <c>inputFormat</c>, <c>mode</c>, then one <c>input</c>
     /// (<c>type</c> = the part's FHIR resource type, <c>url</c> = <paramref name="urlPrefix"/> + <c>/</c> + the part's
@@ -37,17 +40,27 @@ public static class ImportManifestBuilder
     {
         ArgumentNullException.ThrowIfNull(manifests);
         ArgumentNullException.ThrowIfNull(urlPrefix);
+        return new JsonObject
+        {
+            ["resourceType"] = ResourceType,
+            ["parameter"] = new JsonArray([.. Parameters(manifests, urlPrefix)]),
+        };
+    }
+
+    /// <summary>
+    /// The entries of <see cref="Build"/>'s <c>parameter</c> array, made one at a time, so a manifest too large to hold can be
+    /// written as it is enumerated. Arguments are checked, as <see cref="Build"/> documents, while enumerating.
+    /// </summary>
+    internal static IEnumerable<JsonObject> Parameters(IEnumerable<ShardManifest> manifests, string urlPrefix)
+    {
         string prefix = urlPrefix.TrimEnd('/');
         if (prefix.Length == 0)
         {
             throw new ArgumentException("The URL prefix must not be empty.", nameof(urlPrefix));
         }
 
-        JsonArray parameters =
-        [
-            Parameter("inputFormat", "valueCode", InputFormat),
-            Parameter("mode", "valueCode", Mode),
-        ];
+        yield return Parameter("inputFormat", "valueCode", InputFormat);
+        yield return Parameter("mode", "valueCode", Mode);
         int? previousShard = null;
         foreach (ShardManifest manifest in manifests.OrderBy(manifest => manifest.ShardIndex))
         {
@@ -65,21 +78,15 @@ public static class ImportManifestBuilder
 
             foreach (PartRecord part in manifest.Parts)
             {
-                parameters.Add(new JsonObject
+                yield return new JsonObject
                 {
                     ["name"] = "input",
                     ["part"] = new JsonArray(
                         Parameter("type", "valueCode", ResourceTypeOf(part.Kind)),
                         Parameter("url", "valueUri", $"{prefix}/{part.Path}")),
-                });
+                };
             }
         }
-
-        return new JsonObject
-        {
-            ["resourceType"] = "Parameters",
-            ["parameter"] = parameters,
-        };
     }
 
     private static JsonObject Parameter(string name, string valueProperty, string value) => new()

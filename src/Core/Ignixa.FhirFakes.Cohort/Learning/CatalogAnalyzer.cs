@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -46,7 +46,10 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <para>The formulary is learned all or nothing: the model keys compounds by an authored name a corpus does not
 /// carry, so a pick resolving to an uncoded (compound) Medication leaves <c>drug</c> unlearned, with
 /// <c>support.items.formulary.compoundPicks</c> counting such picks; a reference to a Medication the corpus lacks counts in
-/// <c>unresolvedPicks</c>.</para>
+/// <c>unresolvedPicks</c>. Given a model's compounds, as for a verifier, a pick coding one inline (by its own code or,
+/// without one, its text) counts as a compound's too, and <c>formulary.patients</c> gives, whether or not the formulary was
+/// learned, the patients with a pick of each <c>drug</c> code and each <c>compound</c> by name, capped at
+/// <see cref="LearnOptions.MinPatientsPerCell"/>.</para>
 /// <para>Merged over a model, a learned catalog replaces the weights of its own codes only: a code the corpus lacks (or
 /// that is suppressed) keeps the model's entry and weight, on the model's scale.</para>
 /// <para>Memory: per catalog, and per test and antibiotic outcome tally, a set of distinct patients (for
@@ -56,6 +59,15 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// </remarks>
 internal sealed class CatalogAnalyzer
 {
+    /// <summary>The <c>support.items</c> property counting each catalog's codes seen but not written.</summary>
+    public const string WithheldCodesProperty = "withheldCodes";
+
+    /// <summary>The <c>support.items</c> property on the formulary picks.</summary>
+    public const string FormularyProperty = "formulary";
+
+    /// <summary>The formulary property counting the picks of compounds, which keep the formulary from being learned.</summary>
+    public const string CompoundPicksProperty = "compoundPicks";
+
     private const ulong LinkSeed = 0x6361_7461_6C6F_6773; // "catalogs"
     private const string EncounterType = "Encounter";
     private const string ObservationType = "Observation";
@@ -101,15 +113,28 @@ internal sealed class CatalogAnalyzer
     private readonly Dictionary<string, OutcomeTally> _interpretations = new(StringComparer.Ordinal);
     private readonly Dictionary<ulong, (string? Code, string? Display, string System)> _medications = [];
     private readonly Dictionary<ulong, (long Picks, PatientCounter Patients)> _medicationPicks = [];
+
+    // The compounds a verifier looks for, or null; and for them, each uncoded Medication's ingredients and the patients with
+    // a pick by the text of a compound without a code.
+    private readonly IReadOnlyDictionary<string, CompoundSpec>? _compounds;
+    private readonly Dictionary<ulong, ulong[]> _ingredients = [];
+    private readonly Dictionary<string, (long Picks, PatientCounter Patients)> _textPicks = new(StringComparer.Ordinal);
     private long _unlinkedRecords;
     private long _uninterpretedSusceptibilities;
 
     /// <param name="options">The learner's hygiene policy.</param>
     /// <param name="localCodeSystem">The base model's local code system, where its engine writes code-system fallbacks:
     /// never a code's own system, so its codings are not tallied.</param>
-    public CatalogAnalyzer(LearnOptions options, string? localCodeSystem = null)
+    /// <param name="compounds">The compounds of the model a sample is verified against, by name; null to learn a corpus.</param>
+    public CatalogAnalyzer(LearnOptions options, string? localCodeSystem = null, IReadOnlyDictionary<string, CompoundSpec>? compounds = null)
     {
         _minPatients = options.MinPatientsPerCell;
+        _compounds = compounds;
+        foreach (CompoundSpec compound in compounds?.Values.Where(compound => compound.Code is null) ?? [])
+        {
+            _textPicks[compound.Display] = (0, new PatientCounter(_minPatients));
+        }
+
         _localCodeSystem = localCodeSystem;
         _diagnosis = new CodedTally(_minPatients, distinct: true);
         _procedure = new CodedTally(_minPatients, distinct: false);
@@ -181,9 +206,12 @@ internal sealed class CatalogAnalyzer
             case ResourceKind.MedicationCatalogEntry or ResourceKind.CompoundMedication:
                 if (Link(FhirReference.StringProperty(resource, "id")) is { } medication)
                 {
-                    _medications[medication] = FhirCoding.TryFirst(resource, "code", out string drug, out string? drugDisplay, out string drugSystem)
-                        ? (drug, drugDisplay, drugSystem)
-                        : (null, null, string.Empty);
+                    bool coded = FhirCoding.TryFirst(resource, "code", out string drug, out string? drugDisplay, out string drugSystem);
+                    _medications[medication] = coded ? (drug, drugDisplay, drugSystem) : (null, null, string.Empty);
+                    if (!coded && _compounds is not null)
+                    {
+                        _ingredients[medication] = IngredientsOf(resource);
+                    }
                 }
 
                 return true;
@@ -223,26 +251,32 @@ internal sealed class CatalogAnalyzer
     /// </summary>
     public void Complete(JsonObject items, SectionCells cells, CellSupport cellSupport, JsonObject support)
     {
-        Write(items, "diagnosis", _diagnosis, cells, cellSupport);
-        Write(items, "procedure", _procedure, cells, cellSupport);
-        Write(items, "edProcedure", _edProcedure, cells, cellSupport);
-        Write(items, "icuProcedure", _icuProcedure, cells, cellSupport);
-        Write(items, "datetimeEvent", _datetimeEvent, cells, cellSupport);
-        Write(items, "homeMedication", _homeMedication, cells, cellSupport);
-        Write(items, "organism", _organism, cells, cellSupport);
-        WriteMicroTests(items, cells, cellSupport);
-        Write(items, "antibiotic", _antibiotic, cells, cellSupport, (code, entry) => Resistance(cells, cellSupport, code, entry));
+        var withheldCodes = new JsonObject();
+        Write(items, withheldCodes, "diagnosis", _diagnosis, cells, cellSupport);
+        Write(items, withheldCodes, "procedure", _procedure, cells, cellSupport);
+        Write(items, withheldCodes, "edProcedure", _edProcedure, cells, cellSupport);
+        Write(items, withheldCodes, "icuProcedure", _icuProcedure, cells, cellSupport);
+        Write(items, withheldCodes, "datetimeEvent", _datetimeEvent, cells, cellSupport);
+        Write(items, withheldCodes, "homeMedication", _homeMedication, cells, cellSupport);
+        Write(items, withheldCodes, "organism", _organism, cells, cellSupport);
+        WriteMicroTests(items, withheldCodes, cells, cellSupport);
+        Write(items, withheldCodes, "antibiotic", _antibiotic, cells, cellSupport, (code, entry) => Resistance(cells, cellSupport, code, entry));
         (long compoundPicks, long unresolvedPicks) = ResolveFormulary();
-        bool formularyLearned = compoundPicks == 0 && Write(items, "drug", _drug, cells, cellSupport);
+        bool formularyLearned = compoundPicks == 0 && Write(items, withheldCodes, "drug", _drug, cells, cellSupport);
 
+        support[WithheldCodesProperty] = withheldCodes;
         support["unlinkedRecords"] = _unlinkedRecords + _diagnosis.Unlinked + _homeMedication.Unlinked + _organism.Unlinked + _antibiotic.Unlinked;
         support["uninterpretedSusceptibilities"] = _uninterpretedSusceptibilities;
-        support["formulary"] = new JsonObject
+        support[FormularyProperty] = new JsonObject
         {
             ["learned"] = formularyLearned,
-            ["compoundPicks"] = compoundPicks,
+            [CompoundPicksProperty] = compoundPicks,
             ["unresolvedPicks"] = unresolvedPicks,
         };
+        if (_compounds is not null)
+        {
+            support[FormularyProperty]![SectionSupport.PatientsProperty] = FormularyPatients(_compounds);
+        }
     }
 
     private static bool[] Read(ResourceKind[] kinds)
@@ -258,9 +292,9 @@ internal sealed class CatalogAnalyzer
 
     private static ulong? Link(string? id) => id is { Length: > 0 } ? StableHash.Hash64(id, LinkSeed) : null;
 
-    // Writes items[name] with the entries that pass, recording the catalog's patients and the picks of its entries;
-    // returns whether any did.
-    private static bool Write(JsonObject items, string name, CodedTally tally, SectionCells cells, CellSupport cellSupport, Func<string, JsonObject, bool>? complete = null)
+    // Writes items[name] with the entries that pass, recording the catalog's patients, the picks of its entries and the
+    // codes left out; returns whether any passed.
+    private static bool Write(JsonObject items, JsonObject withheldCodes, string name, CodedTally tally, SectionCells cells, CellSupport cellSupport, Func<string, JsonObject, bool>? complete = null)
     {
         (string[] codes, double[] shares) = tally.Shares();
         var entries = new List<(string Code, double Share, JsonObject Entry)>();
@@ -272,7 +306,8 @@ internal sealed class CatalogAnalyzer
                 continue;
             }
 
-            if (!code.Displays.TryBest(out string? display) || !TryLearnedSystem(code.Systems, CatalogSystems.StandardOf(name), out string? system))
+            // A code, display or system the model would refuse is left out as any other that cannot be named.
+            if (!ModelValidator.IsCode(codes[i]) || !code.Displays.TryBest(out string? display, ModelValidator.IsText) || !TryLearnedSystem(code.Systems, CatalogSystems.StandardOf(name), out string? system))
             {
                 cells.Suppress();
                 continue;
@@ -297,6 +332,7 @@ internal sealed class CatalogAnalyzer
             total += share;
         }
 
+        withheldCodes[name] = codes.Length - entries.Count;
         if (!(total > 0))
         {
             return false;
@@ -388,6 +424,16 @@ internal sealed class CatalogAnalyzer
         if (Link(FhirReference.IdOf(resource, "medicationReference", "Medication")) is not { } medication)
         {
             UncodedRecords++;
+            if (_textPicks.Count > 0 && resource.TryGetProperty("medicationCodeableConcept", out JsonElement concept) && concept.ValueKind == JsonValueKind.Object
+                && FhirReference.StringProperty(concept, "text") is { } text && _textPicks.TryGetValue(text, out (long Picks, PatientCounter Patients) named))
+            {
+                _textPicks[text] = (named.Picks + 1, named.Patients);
+                if (patient is { } holder)
+                {
+                    named.Patients.Add(holder);
+                }
+            }
+
             return;
         }
 
@@ -403,10 +449,63 @@ internal sealed class CatalogAnalyzer
         _medicationPicks[medication] = (picks + 1, patients);
     }
 
+    private static ulong[] IngredientsOf(JsonElement medication) =>
+        medication.TryGetProperty("ingredient", out JsonElement ingredients) && ingredients.ValueKind == JsonValueKind.Array
+            ? [.. ingredients.EnumerateArray().Where(ingredient => ingredient.ValueKind == JsonValueKind.Object)
+                .Select(ingredient => Link(FhirReference.IdOf(ingredient, "itemReference", "Medication"))).OfType<ulong>()]
+            : [];
+
+    // The capped patients with a pick of each drug code and of each of the compounds, after ResolveFormulary.
+    private JsonObject FormularyPatients(IReadOnlyDictionary<string, CompoundSpec> compounds)
+    {
+        // By ingredient codes, as the model tells its compounds apart: the patients with a pick of such a Medication.
+        var byIngredients = new Dictionary<string, PatientCounter>(StringComparer.Ordinal);
+        foreach ((ulong medication, ulong[] ingredients) in _ingredients)
+        {
+            if (_medicationPicks.TryGetValue(medication, out (long Picks, PatientCounter Patients) entry))
+            {
+                string key = CompoundSpec.SetKey(ingredients.Select(ingredient => _medications.GetValueOrDefault(ingredient).Code ?? string.Empty));
+                Counter(byIngredients, key).UnionWith(entry.Patients);
+            }
+        }
+
+        var drugPatients = new JsonObject(_drug.Codes.Select(code => KeyValuePair.Create(code, (JsonNode?)_drug[code].Patients.Count)));
+        var compoundPatients = new JsonObject();
+        foreach ((string name, CompoundSpec compound) in compounds)
+        {
+            var patients = new PatientCounter(_minPatients);
+            patients.UnionWith(Counter(byIngredients, compound.IngredientSetKey));
+            if (compound.Code is null)
+            {
+                patients.UnionWith(_textPicks[compound.Display].Patients);
+            }
+            else if (_drug.Codes.Contains(compound.Code))
+            {
+                patients.UnionWith(_drug[compound.Code].Patients);
+            }
+
+            compoundPatients[name] = patients.Count;
+        }
+
+        return new JsonObject { ["drug"] = drugPatients, ["compound"] = compoundPatients };
+
+        PatientCounter Counter(Dictionary<string, PatientCounter> counters, string key)
+        {
+            if (!counters.TryGetValue(key, out PatientCounter? counter))
+            {
+                counter = new PatientCounter(_minPatients);
+                counters.Add(key, counter);
+            }
+
+            return counter;
+        }
+    }
+
     // Folds the picks of coded Medications into the drug tally; returns the picks of compounds and of unknown Medications.
     private (long CompoundPicks, long UnresolvedPicks) ResolveFormulary()
     {
-        long compounds = 0;
+        long compounds = _textPicks.Values.Sum(text => text.Picks)
+            + (_compounds?.Values.Where(compound => compound.Code is not null && _drug.Codes.Contains(compound.Code)).Sum(compound => _drug[compound.Code!].Observations) ?? 0);
         long unresolved = 0;
         foreach ((ulong medication, (long picks, PatientCounter patients)) in _medicationPicks)
         {
@@ -427,7 +526,7 @@ internal sealed class CatalogAnalyzer
         return (compounds, unresolved);
     }
 
-    private void WriteMicroTests(JsonObject items, SectionCells cells, CellSupport cellSupport)
+    private void WriteMicroTests(JsonObject items, JsonObject withheldCodes, SectionCells cells, CellSupport cellSupport)
     {
         // Per test code: its cultures' specimen types, and its positivity counts.
         Dictionary<string, (TextTally<(string Code, string Display)> Specimens, OutcomeTally Positivity)> tests = new(StringComparer.Ordinal);
@@ -447,10 +546,10 @@ internal sealed class CatalogAnalyzer
             test.Positivity.Observe(_culturesWithOrganisms.Contains(id) ? Positive : Negative, culture.Patient);
         }
 
-        Write(items, "microTest", _microTest, cells, cellSupport, (code, entry) =>
+        Write(items, withheldCodes, "microTest", _microTest, cells, cellSupport, (code, entry) =>
         {
             if (!tests.TryGetValue(code, out (TextTally<(string Code, string Display)> Specimens, OutcomeTally Positivity) test)
-                || !test.Specimens.TryBest(out (string Code, string Display) specimen))
+                || !test.Specimens.TryBest(out (string Code, string Display) specimen, type => ModelValidator.IsCode(type.Code) && ModelValidator.IsText(type.Display)))
             {
                 cells.Suppress();
                 return false;
@@ -568,6 +667,8 @@ internal sealed class CatalogAnalyzer
 
         // The catalog's distinct patients, every code's together.
         public HashSet<ulong> Patients { get; } = [];
+
+        public IReadOnlyCollection<string> Codes => _index.Keys;
 
         public CodeTally this[string code] => _tallies[_index[code]];
 

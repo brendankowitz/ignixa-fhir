@@ -94,17 +94,9 @@ public sealed class ConditionEndState : ScenarioState
         else
         {
             // R4+: CodeableConcept
-            condition.MutableNode["clinicalStatus"] = new JsonObject
-            {
-                ["coding"] = new JsonArray
-                {
-                    new JsonObject
-                    {
-                        ["system"] = "http://terminology.hl7.org/CodeSystem/condition-clinical",
-                        ["code"] = ClinicalStatus
-                    }
-                }
-            };
+            condition.MutableNode["clinicalStatus"] = FhirJson.CodeableConcept(
+                "http://terminology.hl7.org/CodeSystem/condition-clinical",
+                ClinicalStatus);
         }
 
         // Set abatement date using version-appropriate field name (R4+ normative is "abatementDateTime")
@@ -112,7 +104,7 @@ public sealed class ConditionEndState : ScenarioState
             faker.SchemaProvider.Version,
             "Condition",
             "abatementDateTime");
-        condition.MutableNode[abatementField] = context.CurrentTime.ToString("o");
+        condition.MutableNode[abatementField] = FhirDates.Instant(context.CurrentTime);
 
         // Get condition display name for logging
         var displayName = AttributeName ?? ConditionCode?.Display ?? "Unknown";

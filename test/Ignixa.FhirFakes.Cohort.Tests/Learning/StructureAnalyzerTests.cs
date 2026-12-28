@@ -9,8 +9,8 @@ using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
@@ -465,7 +465,7 @@ public class StructureAnalyzerTests
             engine.GeneratePatient(i, writer);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private static string LearnRecords(EffectiveModel model, IEnumerable<CorpusRecord> records)
@@ -476,7 +476,7 @@ public class StructureAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete().ToJsonString();
+        return learner.CompleteExact().ToJsonString();
     }
 
     private static JsonObject LearnLines(string[] lines, LearnOptions options)
@@ -487,7 +487,7 @@ public class StructureAnalyzerTests
             learner.Observe(new CorpusRecord("corpus.ndjson", i + 1, Encoding.UTF8.GetBytes(lines[i])));
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private static string FileOf(ResourceKind kind) => $"{ResourceKinds.Get(kind).PathSegment}.ndjson";

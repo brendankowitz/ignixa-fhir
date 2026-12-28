@@ -10,6 +10,7 @@ using Ignixa.FhirFakes.Cohort.Cli.Sinks;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Operations;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Running;
 
@@ -32,7 +33,8 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Running;
 /// that is, when it holds the facility's first patient. That patient's writer carries the facility's Organization,
 /// Locations and medication catalog ahead of the patient's own resources, so the facility counts towards the shard's
 /// bytes, caps and manifest totals like any patient, and concatenating shards per type in shard order still equals the
-/// single run.
+/// single run. A <see cref="RunOptions.SelfContained"/> range also carries, with its first patient, the facility that patient
+/// belongs to when the facility began before the range.
 /// </para>
 /// <para>
 /// Faults: each worker records the faults of every patient it generates (only those of resources actually written, so
@@ -46,8 +48,14 @@ namespace Ignixa.FhirFakes.Cohort.Cli.Running;
 /// Outcomes: a shard above <see cref="RunOptions.MaxPatients"/> is refused before anything is touched. A patient that
 /// would take the shard past <see cref="RunOptions.MaxBytes"/> stops it: open parts and the open ledger are discarded, no
 /// manifest is written, and parts already rolled stay behind until a rerun overwrites them. Cancellation and failures likewise
-/// discard open parts, write no manifest and propagate. A rerun regenerates an incomplete shard from scratch and then
-/// deletes that shard's leftover parts that it did not rewrite.
+/// discard open parts, write no manifest and propagate; a killed process also leaves the temp files of its open parts. A
+/// rerun regenerates an incomplete shard from scratch: it first deletes that shard's temp files, and at the end that shard's
+/// leftover parts that it did not rewrite. Other shards' files are never touched, since they may be running.
+/// </para>
+/// <para>
+/// Skipping: a complete shard is skipped only when it is the shard asked for, every part its manifest lists exists (and, when
+/// uncompressed, has the recorded length; contents are not hashed), and its ledger holds what <see cref="RunOptions.LedgerCap"/>
+/// allows. The part size is not recorded, so it is not compared.
 /// </para>
 /// </remarks>
 /// <param name="sink">Where the shard is written.</param>
@@ -78,7 +86,8 @@ internal sealed class ShardRunner(IRunSink sink, CohortEngine engine, RunOptions
     /// <summary>
     /// Makes every decision that can refuse or skip the shard, without writing or deleting anything: refuses a shard
     /// above <see cref="RunOptions.MaxPatients"/>, then, when a shard manifest exists and the run is not forced, skips the
-    /// same shard (or refuses it when a ledger is asked for and it has none) or refuses a different one. Every outcome but
+    /// same shard (or refuses it when a ledger is asked for that it lacks or cut short) or refuses a different or damaged one.
+    /// Every outcome but
     /// <see cref="ShardPreflight.Generate"/> writes its line.
     /// </summary>
     public async Task<ShardPreflight> PreflightAsync(CancellationToken cancellationToken)
@@ -115,6 +124,7 @@ internal sealed class ShardRunner(IRunSink sink, CohortEngine engine, RunOptions
         // describes the old output and must not outlive it (this run may write none, or a different one).
         await sink.DeleteAsync(manifestPath, cancellationToken);
         await sink.DeleteAsync(RunLayout.LedgerPath(shard), cancellationToken);
+        await DeleteOwnTempFilesAsync(cancellationToken);
 
         if (await GenerateAsync(cancellationToken) is not { } generated)
         {
@@ -154,34 +164,78 @@ internal sealed class ShardRunner(IRunSink sink, CohortEngine engine, RunOptions
 
     private async Task<ShardPreflight> CheckCompleteShardAsync(string manifestPath, CancellationToken cancellationToken)
     {
+        ShardManifest? existing;
         string? difference;
         try
         {
-            ShardManifest existing = ShardManifestJson.Parse(await sink.ReadSmallFileAsync(manifestPath, cancellationToken));
+            existing = ShardManifestJson.Parse(await sink.ReadSmallFileAsync(manifestPath, cancellationToken));
             difference = Describe(existing);
         }
         catch (FormatException exception)
         {
+            existing = null;
             difference = $"is unreadable ({exception.Message})";
         }
 
-        if (difference is null)
+        if (existing is not null && difference is null)
         {
-            // A skipped shard would leave --ledger silently unhonoured, so the user must regenerate it to get one.
-            if (options.LedgerCap is not null && !await sink.ExistsAsync(RunLayout.LedgerPath(options.ShardIndex), cancellationToken))
+            if (await DamagedPart.FindAsync(sink, existing, cancellationToken) is { } damaged)
             {
-                await error.WriteLineAsync(
-                    $"Refusing shard {options.ShardIndex}: it is already complete ({manifestPath}) but was written without a fault ledger, so --ledger " +
-                    "cannot be honoured. Rerun with --force (or delete the shard's manifest) to regenerate it with a ledger, or drop --ledger. Nothing was written.");
+                difference = $"lists {damaged.Describe()}";
+            }
+            else if (options.LedgerCap is { } cap && await DescribeLedgerShortfallAsync(existing, cap, cancellationToken) is { } shortfall)
+            {
+                // A skipped shard would leave --ledger silently unhonoured, so the user must regenerate it to get one.
+                await error.WriteLineAsync($"Refusing shard {options.ShardIndex}: it is already complete ({manifestPath}) but {shortfall}. Nothing was written.");
                 return ShardPreflight.Refused;
             }
-
-            await output.WriteLineAsync($"Shard {options.ShardIndex} is already complete ({manifestPath}); skipping. Use --force to regenerate it.");
-            return ShardPreflight.AlreadyComplete;
+            else
+            {
+                await output.WriteLineAsync(
+                    $"Shard {options.ShardIndex} is already complete ({manifestPath}); skipping. Its --part-size is not compared. Use --force to regenerate it.");
+                return ShardPreflight.AlreadyComplete;
+            }
         }
 
         await error.WriteLineAsync($"Shard {options.ShardIndex}'s existing manifest {manifestPath} {difference}; refusing to overwrite it. Use --force to regenerate the shard.");
         return ShardPreflight.Mismatch;
+    }
+
+    /// <summary>
+    /// Says how the ledger of the complete shard <paramref name="existing"/> falls short of a run with <paramref name="cap"/>, and
+    /// what to do about it: there is none, or it was cut short below what the cap allows. Null when it does not.
+    /// </summary>
+    private async Task<string?> DescribeLedgerShortfallAsync(ShardManifest existing, long cap, CancellationToken cancellationToken)
+    {
+        string path = RunLayout.LedgerPath(options.ShardIndex);
+        if (!await sink.ExistsAsync(path, cancellationToken))
+        {
+            return "was written without a fault ledger, so --ledger cannot be honoured. " +
+                "Rerun with --force (or delete the shard's manifest) to regenerate it with a ledger, or drop --ledger";
+        }
+
+        long faults = existing.FaultCounts.Values.Sum();
+        long wanted = Math.Min(faults, cap);
+        long lines = await CountLinesAsync(path, wanted, cancellationToken);
+        return lines >= wanted
+            ? null
+            : $"its fault ledger {path} was cut short at {lines} of {faults} faults, so --ledger-cap {cap} cannot be honoured. " +
+                $"Rerun with --force to regenerate it, or lower --ledger-cap to {lines}";
+    }
+
+    /// <summary>Counts the lines of the file at <paramref name="path"/>, stopping once there are at least <paramref name="enough"/>.</summary>
+    private async Task<long> CountLinesAsync(string path, long enough, CancellationToken cancellationToken)
+    {
+        await using Stream file = await sink.OpenReadAsync(path, cancellationToken);
+        byte[] buffer = new byte[64 * 1024];
+        long lines = 0;
+        int read;
+        while (lines < enough && (read = await file.ReadAsync(buffer, cancellationToken)) > 0)
+        {
+            lines += buffer.AsSpan(0, read).Count((byte)'\n');
+        }
+
+        return lines;
     }
 
     /// <summary>Describes how <paramref name="existing"/> differs from the requested shard, or null when it is the same shard.</summary>
@@ -345,7 +399,8 @@ internal sealed class ShardRunner(IRunSink sink, CohortEngine engine, RunOptions
                 // The shard holding a facility's first patient owns the facility: its reference resources travel with
                 // that patient, so every facility is emitted exactly once across any split, ahead of its patients.
                 long facility = workerEngine.FacilityOf(patientIndex);
-                if (workerEngine.FacilityCount(patientIndex) == facility)
+                bool ownsFacility = workerEngine.FacilityCount(patientIndex) == facility;
+                if (ownsFacility || (options.SelfContained && i == 0))
                 {
                     workerEngine.GenerateReference(facility, patient);
                 }
@@ -362,6 +417,17 @@ internal sealed class ShardRunner(IRunSink sink, CohortEngine engine, RunOptions
         finally
         {
             output.TryComplete(failure);
+        }
+    }
+
+    /// <summary>Deletes the temp files a killed run of this shard left: those of its parts, ledger and manifest.</summary>
+    private async Task DeleteOwnTempFilesAsync(CancellationToken cancellationToken)
+    {
+        IEnumerable<string> prefixes = ResourceKinds.All.Select(info => RunLayout.PartPrefix(info.Kind, options.ShardIndex))
+            .Concat([RunLayout.LedgerPath(options.ShardIndex), RunLayout.ManifestPath(options.ShardIndex)]);
+        foreach (string prefix in prefixes)
+        {
+            await sink.DeleteUncommittedAsync(prefix, cancellationToken);
         }
     }
 

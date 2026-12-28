@@ -118,6 +118,10 @@ public class CalibrationRunTests
     public void GivenZeroPatients_WhenMeasured_ThenArgumentOutOfRange() =>
         Should.Throw<ArgumentOutOfRangeException>(() => CalibrationRun.Measure(Engine(), 0));
 
+    [Fact]
+    public void GivenACancelledToken_WhenMeasured_ThenOperationCanceled() =>
+        Should.Throw<OperationCanceledException>(() => CalibrationRun.Measure(Engine(), int.MaxValue / 1024, new CancellationToken(canceled: true)));
+
     private static CohortEngine Engine() => CohortEngine.Create(Model.Value, new EngineOptions(Seed));
 
 }

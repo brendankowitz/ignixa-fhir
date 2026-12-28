@@ -81,9 +81,9 @@ public class CellSupportTests
     [Fact]
     public void GivenGoldenCorpus_WhenLearned_ThenAVolumeGroupsBinsCountEveryHospitalStay()
     {
-        // Act
+        // Act: a group enough patients have events of in every bin, so it is learned.
         JsonNode cells = Cells("volumes");
-        long stays = StayCensus.LosBins.Keys.Sum(bin => Records(cells, $"$.volumes.lab.counts.{bin}"));
+        long stays = StayCensus.LosBins.Keys.Sum(bin => Records(cells, $"$.volumes.diagnosis.counts.{bin}"));
 
         // Assert
         stays.ShouldBe(Golden.Value.Writer.Get(ResourceKind.HospitalEncounter).Count);
@@ -140,6 +140,6 @@ public class CellSupportTests
             }
         }
 
-        return (writer, learner.Complete());
+        return (writer, learner.CompleteExact());
     }
 }

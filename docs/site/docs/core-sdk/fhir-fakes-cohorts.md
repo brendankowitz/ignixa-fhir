@@ -28,6 +28,11 @@ writes 30 resource kinds across 13 FHIR resource types.
 | Library | `Ignixa.FhirFakes.Cohort` | Pure generation engine: no file, network or blob I/O, no DI. |
 | CLI | `Ignixa.FhirFakes.Cohort.Cli` (command `ignixa-cohort`) | Runs, plans, shards, manifests, `learn` and `verify`. |
 
+The library builds on [`Ignixa.FhirFakes`](./fhir-fakes.md): it uses Fakes' deterministic primitives
+(`Ignixa.FhirFakes.Determinism`), its US Core terminology (`Ignixa.FhirFakes.Terminology`) and its data-quality fault
+vocabulary (`Ignixa.FhirFakes.DataQuality`), and adds a byte-level engine that writes NDJSON without building object
+graphs, which is what makes petabyte-scale runs practical.
+
 What it is for:
 
 - **Load and scale testing** of FHIR servers and pipelines, from a laptop-sized run to a petabyte.
@@ -70,8 +75,10 @@ dotnet run --project tools/Ignixa.FhirFakes.Cohort.Cli -- run --seed 42 --patien
 ignixa-cohort run --seed 42 --patients 100 --out ./out
 ```
 
-This writes about 0.9 GB of raw NDJSON and an `import-manifest.json` you can post to `$import`. The shipped default model
-averages roughly 9,100 resources and 8.4 MB per patient, 72% of them charted ICU observations; this run's first 100
+This writes about 0.9 GB of raw NDJSON and an `import-manifest.json`, a `$import` request that lists every part. By default
+its URLs are `file://` ones on this machine, which an Ignixa server cannot import from: pass `--url-prefix` for the
+server's storage first (see [Load with $import](#load-with-import)). The shipped default model
+averages roughly 9,100 resources and 8.5 MB per patient, 72% of them charted ICU observations; this run's first 100
 patients run heavier than that average:
 
 ```text
@@ -94,8 +101,8 @@ codes:
 |---|---|
 | `0` | Done (including skipping a shard that is already complete). |
 | `1` | Error: invalid arguments or model, a failed `verify` check (or a sample too small for any statistical check, without `--allow-unmeasured`), an I/O failure, cancellation. A defect in the learner itself is reported as `internal error: <Type>` with its stack trace. |
-| `2` | Refused by a safety cap (`--max-patients`, `--max-bytes`), a `--ledger` rerun of a shard written without one, or `manifest merge` of an incomplete run. |
-| `3` | Mismatch: existing output or a plan disagrees with the request (seed, range, model hash, engine version). |
+| `2` | Refused by a safety cap (`--max-patients`, `--max-bytes`), a `--ledger` rerun of a shard written without one or with one cut short below `--ledger-cap`, or `manifest merge` of an incomplete run (a missing shard or part). |
+| `3` | Mismatch: existing output or a plan disagrees with the request (seed, range, model hash, engine version), or a part is not as its shard manifest records it. |
 
 Ctrl+C (or SIGTERM) cancels a command, which then reports what it left incomplete and exits 1; the process waits up to
 30 seconds for that before exiting 130 (143 for SIGTERM) without it. A failure while cleaning up after an error or a
@@ -113,14 +120,14 @@ cancellation never replaces the original message: it is reported on standard err
   computed by an owned daylight-saving rule.
 - **Canonicals are neutral**: profiles and code systems live under `http://ignixa.dev/fhir/cohort/...` and are model
   data (`canonicals.*`), so you can patch them.
-- **Standard element shapes.** Patients carry a de-identified official name (`Patient_` and the record number), the
+- **Standard element shapes.** Patients carry a synthetic official name (`Synthetic-` and the record number), the
   US Core race, ethnicity and birth-sex extensions, a marital status and a preferred language; encounters carry a usual
   identifier assigned by the facility, the class display and a SNOMED CT type, hospital stays an HL7 priority and
   hospital service, and ED visits the patient's arrival source. Observations carry category displays and an `issued`
   instant; a share of ICU chart rounds carries reference ranges and a text heart rhythm, every triage records a text
-  chief complaint, and a few ED vital signs and rejected lab draws carry a `dataAbsentReason` instead of a value (a
-  rejected lab result also a note). A culture lists its organisms and an organism its susceptibilities as `hasMember`
-  (each keeps its `derivedFrom`), and most susceptibilities report a MIC with a comparator. ICU procedures carry a
+  chief complaint, and a few ED vital signs and rejected lab draws are `cancelled` with a `dataAbsentReason` instead of a
+  value (a rejected lab result also a note). A culture lists its organisms and an organism its susceptibilities as
+  `hasMember` (each keeps its `derivedFrom`); each is effective at collection and `issued` when its stage is reported. Most susceptibilities report a MIC with a comparator. ICU procedures carry a
   SNOMED CT category and, where it has one, a body site. Codes and shares are authored from public standards,
   statistics and practice rationale, listed in
   [`default-model.sources.md`](https://github.com/brendankowitz/ignixa-fhir/blob/main/src/Core/Ignixa.FhirFakes.Cohort/Resources/default-model.sources.md).
@@ -137,17 +144,18 @@ print it with `ignixa-cohort model show`.
 | `timeline` | Time zone rule, gaps between admissions, ED-to-admission hours. |
 | `topology` | Stays per patient, length of stay (LOS) and its bins, ED and ICU shares, ICU LOS, units, patients per facility, admit source (removing it also removes the ED visit's arrival source) and discharge disposition. |
 | `volumes` | Per-stay event counts for each volume group, by LOS bin, with a `density` multiplier each. |
-| `chains` | Shares and counts of linked resources: request to dispense to administration, test to organism to susceptibility. |
-| `items` | Catalogs keyed by code: `lab`, `chart`, `diagnosis`, `procedure`, `drug`, `compound` and more, with displays, units, value distributions and reference ranges. An entry may name its code's `system` (an absolute URI); without one, its code is written in the catalog's standard terminology (LOINC, SNOMED CT, ICD-10-CM, ICD-10-PCS or RxNorm). A `drug` or `compound` may carry `dosing` (dose and unit, SNOMED CT route and method, a timing-abbreviation frequency, an optional infusion duration and rate), written as the dosage of its orders, hospital dispenses and administrations; a `compound` may carry its own `code`, written where a resource codes its medication inline. |
+| `chains` | Shares and counts of linked resources: request to dispense to administration, test to organism to susceptibility. A request's administrations are the doses *planned*: they are given on its drug's frequency and stop at the discharge. |
+| `items` | Catalogs keyed by code: `lab`, `chart`, `diagnosis`, `procedure`, `drug`, `compound` and more, with displays, units, value distributions and reference ranges. An entry may name its code's `system` (an absolute URI); without one, its code is written in the catalog's standard terminology (LOINC, SNOMED CT, ICD-10-CM, ICD-10-PCS or RxNorm). A `drug` or `compound` may carry `dosing` (dose and unit, SNOMED CT route and method, a timing-abbreviation frequency, an optional infusion duration and rate), written as the dosage of its orders, hospital dispenses and administrations; the frequency spaces its ward administrations, and an ICU infusion lasts the dose over the rate, which must be per hour or minute in the dose's kind of unit; a `compound` may carry its own `code`, written where a resource codes its medication inline. |
 | `panels` | Lab panels: the items reported together from one specimen, a weight, and an optional correlation matrix. |
 | `baselines` | Per-item, per-patient variance share and lag-1 autocorrelation. |
 | `messiness` | `scale` and the per-fault, per-kind rates (`messiness.faults.<Fault>.<Kind>`). |
 | `fidelity` | Tier per provider (`labs`, `charting`): `independent`, `baseline` or `correlated`. |
 | `quirks` | The flavor's systematic temporal quirks (see [Systematic quirks](#systematic-quirks)). |
-| `support` | How much data each section rests on, and the `verify` thresholds (`support.verification`). |
+| `support` | What each section rests on, and the `verify` thresholds (`support.verification`). |
 
-Distributions are closed families sampled in O(1) from one uniform number: `const`, `categorical` (`weights`),
-`quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`). Anything a user may tweak is a keyed
+Distributions are closed families sampled by inverse transform from one uniform number: `const`, `categorical`
+(`weights`), `quantiles` (`knots`, linearly interpolated) and `mixture` (weighted `components`); categorical and mixture
+selection use a binary search over cumulative weights. Anything a user may tweak is a keyed
 object rather than an array, so it can be addressed by a merge patch or a `--set` path.
 
 ### Layers and precedence
@@ -222,13 +230,14 @@ codes. A density of `0` removes the group.
 
 | Tier | What values get |
 |---|---|
-| `independent` (default) | Each value is drawn from the item's marginal distribution on its own. |
+| `independent` | Each value is drawn from the item's marginal distribution on its own. |
 | `baseline` | Adds each patient's random effect from `baselines.<item>.betweenPatientShare`. |
-| `correlated` | Also correlates a lab panel's items through `panels.<panel>.correlation`, and chains successive values within a stay by `baselines.<item>.lag1` (AR(1)). |
+| `correlated` (default) | Also correlates a lab panel's items through `panels.<panel>.correlation`, and chains successive values within a stay by `baselines.<item>.lag1` (AR(1)). |
 
-Every tier keeps each item's marginal distribution. **Learned panels and baselines only take effect when a run selects
-them** with `--fidelity labs=correlated` (and `--fidelity charting=correlated` for charted baselines): `learn` does not
-learn fidelity, and the default tiers are `independent`.
+Every tier keeps each item's marginal distribution, and keeps a round's blood pressures coherent: diastolic, mean and
+systolic are correlated and always in that order. `learn` does not learn fidelity: a learned layer runs at the default
+`correlated` tiers, which use its panels and baselines, unless `--fidelity` selects another. `independent` generates labs and
+charting fastest and suits load tests that never read values.
 
 ### Overlays
 
@@ -317,7 +326,7 @@ ignixa-cohort run --density lab=10 --patients 1000 --out ./lab-heavy
 ```
 
 **A new lab item correlated with an existing panel.** Add the item, put it in a panel (a merge patch replaces arrays
-whole, so give the full `items` list and correlation matrix), give it a baseline, and select the `correlated` tier. Save as
+whole, so give the full `items` list and correlation matrix), and give it a baseline; the default `correlated` tier reads both. Save as
 `ionized-calcium.json`:
 
 ```json
@@ -351,8 +360,8 @@ whole, so give the full `items` list and correlation matrix), give it a baseline
 ```
 
 ```bash
-ignixa-cohort model validate --model ./ionized-calcium.json --fidelity labs=correlated
-ignixa-cohort run --model ./ionized-calcium.json --fidelity labs=correlated --patients 1000 --out ./ionized-calcium
+ignixa-cohort model validate --model ./ionized-calcium.json
+ignixa-cohort run --model ./ionized-calcium.json --patients 1000 --out ./ionized-calcium
 ```
 
 The correlation matrix must be symmetric with a unit diagonal and positive definite, and an item may be in only one
@@ -434,8 +443,8 @@ head -n 3 ./out-ledger/_ledger/shard-000000.ledger.jsonl
 
 The ledger holds one line per injected fault in emission order, at most `--ledger-cap` lines per shard (default 100,000;
 the manifest still counts every fault). Its `.ledger.jsonl` extension keeps `learn` and `verify` from reading it as
-resources. A shard that is already complete without a ledger is refused with exit 2 when rerun with `--ledger`; add
-`--force` to regenerate it.
+resources. A shard that is already complete without a ledger, or with one cut short below the `--ledger-cap` now asked for,
+is refused with exit 2 when rerun with `--ledger`; add `--force` to regenerate it.
 
 To ask "why is this resource like this?", `explain` recomputes every fault of one resource from the run's model and seed,
 with or without a ledger:
@@ -497,30 +506,47 @@ it which kind each record is with a **kind map**.
 | `MedicationAdministration` | `HospitalMedicationAdministration`, `IcuMedicationAdministration` |
 | `Organization`, `Location` | `Organization`, `Location` |
 
-Records whose kind does not resolve are counted in the learned model's `support.unresolvedRecordsByResourceType`.
+Records whose kind does not resolve are ignored; `learn` prints how many there were of each resource type.
 
 ```bash
 # Learn a model layer (a --model file) from a directory, a .zip, or a .ndjson / .ndjson.gz file
 ignixa-cohort learn --input ./my-corpus --kinds ./my-corpus.kinds.json --out ./my.cohort.json
 
-# Generate from it, selecting the learned panels and baselines
-ignixa-cohort run --model ./my.cohort.json --fidelity labs=correlated --fidelity charting=correlated \
-  --seed 42 --patients 100 --out ./out-learned
+# Generate from it; the default correlated tiers use the learned panels and baselines
+ignixa-cohort run --model ./my.cohort.json --seed 42 --patients 100 --out ./out-learned
 
 # Check the generated sample against the model
-ignixa-cohort verify --model ./my.cohort.json --fidelity labs=correlated --fidelity charting=correlated \
-  --sample ./out-learned
+ignixa-cohort verify --model ./my.cohort.json --sample ./out-learned
 
 # Or check the corpus itself against the learned model, with your kind map
 ignixa-cohort verify --model ./my.cohort.json --sample ./my-corpus --kinds ./my-corpus.kinds.json --report ./my-corpus-verify
 ```
 
 **Hygiene.** `learn` suppresses every learned cell (category, catalog entry, quantile table, correlation) resting on fewer
-than `--min-patients-per-cell` patients (default 10), keeps no row-level values, and records each section's `support`.
-Rates are learned only for catalogued faults. It fails with `file:line` and a nonzero exit, and writes nothing, on a bad
-line, a truncated archive or a corpus with no resolvable records. When no cell meets `--min-patients-per-cell`, it still
-writes the layer (which then changes nothing but `support`) and warns on standard error. A model learned from a corpus carries that corpus's
-terms of use: keep it where those terms allow, and do not commit it to a public repository.
+than `--min-patients-per-cell` patients (default 10) and keeps no row-level values. What a few patients alone show is
+withheld too, however many patients the cell counts: a share when the patients with a hit, or those without, are some but
+too few; events per encounter, stays per patient and children per order when too few patients have any, or more than one;
+an item's baseline and correlation when its values differ in too few; a reference range or a number of decimals that only a
+few patients' results have. Each knot of a table is a mean of values of at least that many patients. So that no suppressed
+group can be worked out by subtraction, a section's `support` counts only patients, rounded down to a multiple of that
+minimum, and suppressed cells; `learn` prints the exact counts of odd records on standard output instead.
+
+This is suppression of small groups, not a formal privacy guarantee. A patient with far more values than the others a knot
+rests on can dominate its mean, and two layers learned from corpora differing in a few patients can be compared. A model
+learned from a corpus carries that corpus's terms of use: keep it where those terms allow, and do not commit it to a public
+repository.
+
+Rates are learned only for catalogued faults. A learned formulary (`items.drug`) replaces the shipped one, its compounds
+included. `learn` fails with `file:line` and a nonzero exit, and writes nothing, on a bad line, a truncated archive or a
+corpus with no resolvable records. When no cell meets `--min-patients-per-cell`, it still writes the layer (which then
+changes nothing but `support`) and warns on standard error.
+
+**Values the discharge cuts.** The engine ends an ICU stay and an order's doses at the discharge, so `learn` estimates
+`topology.icuLosDays` and `chains.requestToAdministration.children` as they were before that cut (a product-limit
+estimate). For doses it needs an order's `authoredOn`, its hospital stay's end, and its frequency: a timing abbreviation in
+`dosageInstruction.timing.code`, or `timing.repeat` with a `frequency` per `period` of hours or days.
+`support.chains.administrations` says `planned` when it had them, and `given` when the table is the doses as recorded, which
+a run then cuts again.
 
 **Code systems.** Each learned catalog entry names the system most of its code's records use when that is not the
 catalog's standard terminology, so a run labels the corpus's local codes as the corpus does. A record counts as a
@@ -539,22 +565,33 @@ derives panels: it weighs the sample over the model's own panels, however thin s
 
 **`verify`** re-learns the sample with the same analyzers and diffs every section against the model (distribution
 distances, count percentiles, chain rates against binomial intervals, correlation distance, fault rates), validates a
-deterministic sample of resources as R4, censuses references and checks that every fault is catalogued. Thresholds are the
-model's `support.verification`. It writes `verify.json` and `verify.md`, both or neither: to `_verify` under a sample
-directory, to `<file>.verify` beside a sample file, or to `--report`. It exits 0 only when no check fails (warnings and
-skips do not fail) and at least one statistical check is measured (or `--allow-unmeasured` is given), and the reports'
-`passed` and the summary line say the same. Without `--kinds` it recognizes the
-profiles the engine writes under the model.
+deterministic sample of resources against the R4 core definitions, their invariants included, censuses references and
+checks that every fault is catalogued. Thresholds are the model's `support.verification`. It writes `verify.json` and
+`verify.md`, both or neither: to `_verify` under a sample directory, to `<file>.verify` beside a sample file, or to
+`--report`. It exits 0 only when no check fails (warnings and skips do not fail) and at least one statistical check is
+measured (or `--allow-unmeasured` is given), and the reports' `passed` and the summary line say the same. Without `--kinds`
+it recognizes the profiles the engine writes under the model.
 
 A sample too small to measure is not a pass. Statistical checks (quantiles, counts, shares, weights, correlations,
 baselines, fault rates) are skipped for cells resting on fewer than 10 patients, learn's default
-`--min-patients-per-cell`. When none of them can be measured, `verify` still writes its reports (with `passed: false`)
-but exits 1 with
+`--min-patients-per-cell`, when the model puts few enough patients there. A code, item or group that the model shows in
+clearly more of the sample's patients fails instead: a run without its most common diagnosis is not a small sample. Drug
+weights are not compared when the sample orders compounds, as every run of the default model does (`$.items.drug` is then
+skipped), but a drug or compound missing from such a sample still fails by name. When none of the checks can be measured,
+`verify` still writes its reports (with `passed: false`) but exits 1 with
 `no statistical check could be measured: the sample is too small for --min-patients-per-cell 10`, unless
 `--allow-unmeasured` accepts that (it then warns and exits as the checks say). When fewer than half are measured,
 standard error says `measured K of M statistical checks`. A volume group the model draws but the sample holds none of
 (cultures in a three-patient run, say) fails only when the sample's encounters make that absence unlikely, beyond `z`
-standard errors of the events the model expects there; otherwise its check is skipped as too few.
+standard errors of the events the model expects there; otherwise its check is skipped as too few. Where
+`volumes.maxResourcesPerPatient` cuts a kind for some patients, its counts, chains and baselines are skipped with that
+reason, and so is whatever the model says cannot occur, such as charting in a model without ICU stays. At a messiness above
+about five times the default, baselines are skipped too: re-drawn copies hide them. An overlay's run cannot be verified, as
+`verify` takes no `--overlay`.
+
+What `verify` can see depends on the sample's size, as each check allows for sampling error. Doubled lab volumes fail with
+150 patients. Doubled planned doses per order need about 3,000: the discharge hides most of the extra ones, and at 1,000
+patients the difference is still within the allowance. Verify as many patients as the change you want to catch needs.
 
 ## Determinism and Engine Versions
 
@@ -573,8 +610,10 @@ run order. The guarantees, each covered by tests:
 
 How it is achieved: counter-based randomness keyed by `(seed, patient, provider, scope, slot)` instead of a random stream;
 seed-derived ids; no wall clock, `Random`, `Guid.NewGuid`, `GetHashCode` or dictionary-order dependence; arithmetic-only
-value paths with owned `Exp`/`Log` kernels and integer-scaled decimal formatting; an owned US daylight-saving rule instead
-of the OS time zone database.
+value paths with frozen `Exp`/`Log` kernels and integer-scaled decimal formatting (float-noise faults, and dosing numbers
+taken from the model, use invariant round-trip double formatting); an owned US daylight-saving rule instead
+of the OS time zone database. The hash, keyed random draws, ids and math kernels are the public, frozen
+`Ignixa.FhirFakes.Determinism` primitives that Fakes' own reproducible generation also uses.
 
 **What is reproducible across machines:** uncompressed part bytes, their SHA-256 checksums, and every count and total in
 the manifests. **What is not:** the SHA-256 of `--compress` parts is reproducible only on the same OS and runtime build,
@@ -609,21 +648,22 @@ ignixa-cohort plan --target-size 1PB --size-basis raw --shard-size 64GB --cores 
 ```
 
 ```text
-Calibrated on 2,000 patients: 18,228,801 resources, 16,921,179,989 bytes (8,460,589 bytes per patient).
+Calibrated on 2,000 patients: 18,284,611 resources, 16,997,705,328 bytes (8,498,852 bytes per patient).
 ...
-Patients:   118,195,034
-Resources:  1,077,277,467,989
-Bytes:      999,999,997,276,869 raw NDJSON (1 PB); about 62.5 TB gzip at ratio 16
+Patients:   117,662,908
+Resources:  1,075,710,839,281
+Bytes:      999,999,993,080,974 raw NDJSON (1 PB); about 62.5 TB gzip at ratio 16
 ...
 Shards:     15,625 of up to 64 GB raw
 Core-hours: 13,888.9 at 20 MB/s per core
 Wall clock on 512 cores: 27.1 hours
-Objects:    4,281,250 (parts plus one manifest per shard)
-Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --out <run> --max-patients 7565 --max-bytes 80.01GB
+Objects:    4,296,875 (parts plus one manifest per shard)
+Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --out <run> --max-patients 7531 --max-bytes 80.01GB
 ```
 
 - Size by `--patients N` or `--target-size` (`--size-basis raw`, the default, counts uncompressed NDJSON;
   `compressed` converts with `--compression-ratio`, default 16).
+- A `--target-size` smaller than one patient is an error (exit 1); no plan is written.
 - `--cores N` estimates wall clock; `--deadline <hours>` estimates the cores needed instead.
 - `plan.json` holds the patients, shard count, seed, engine version, flavor and the full effective model with its
   overlays and hash. Every `run --plan` refuses a plan whose model no longer matches its hash (exit 3).
@@ -632,7 +672,7 @@ Plan written to ./plan.json; run each shard with: run --plan <plan> --shard i --
   and writes no manifest, so rerun it with a higher `--max-bytes`.
 
 **Sizing compute.** Core-hours assume `--mbps-per-core` (default 20 MB/s). Generation itself is much faster, about
-1,000 MB/s per core into a null sink, and `plan` prints this machine's measured rate. Real runs are usually **bound by
+900 MB/s per core into a null sink, and `plan` prints this machine's measured rate. Real runs are usually **bound by
 storage, not CPU**: a 100 GB local run on 16 logical cores wrote about 241 MB/s in total (about 15 MB/s per core). Measure
 your own sink with a trial shard and pass its per-core rate as `--mbps-per-core`.
 
@@ -640,7 +680,7 @@ your own sink with a trial shard and pass its per-core rate as `--mbps-per-core`
 
 ```bash
 # A shard of a plan (0-based); falls back to COHORT_SHARD_INDEX
-ignixa-cohort run --plan ./plan.json --shard 0 --out ./run --max-patients 7565 --max-bytes 80.01GB
+ignixa-cohort run --plan ./plan.json --shard 0 --out ./run --max-patients 7531 --max-bytes 80.01GB
 
 # Without a plan: shard i of N of a run defined by flags; falls back to COHORT_SHARD_INDEX and COHORT_SHARD_COUNT
 ignixa-cohort run --seed 42 --patients 10000 --shard 3/8 --out ./run2
@@ -652,24 +692,33 @@ ignixa-cohort run --seed 42 --range 3000:4000 --out ./range-3000
 - **Caps.** `run` refuses a shard above `--max-patients` (default 10,000) and stops before `--max-bytes` (default `10GB`)
   of uncompressed output, with exit 2, so a typo cannot write a petabyte.
 - **Atomic.** Parts are committed only when complete and the shard manifest is written last: a shard is complete if and
-  only if its manifest exists. A stopped or killed shard never leaves a partial line or a manifest.
+  only if its manifest exists. A stopped or killed shard leaves no manifest and no part with a partial line. A hard kill
+  can leave `*.tmp` files, which no command reads; the shard's next run deletes its own, never another shard's.
 - **Idempotent.** Rerunning a complete shard with the same inputs skips it (exit 0); `--force` regenerates it, with
-  identical checksums. A complete shard with a different seed or range is refused (exit 3) unless `--force` is given.
+  identical checksums. A complete shard with a different seed or range is refused (exit 3) unless `--force` is given, and so
+  is one with a part that is missing or, uncompressed, not of its recorded length. Part contents are not hashed, and
+  `--part-size` is not compared.
 - **One model per run root.** `plan.json` and `effective-model.json` in the run root are left alone when identical and
   refused with exit 3 when different, **even with `--force`**: use another `--out` for another model or plan. They are
   created only if absent, the model file first, so of two shards started at once on an empty run root with different
   models, one runs and the other is refused with exit 3 before writing anything; of two plans of the same model, the
   one that loses `plan.json` is refused leaving only the model file both record.
+- **Reference data.** A facility's Organization, Location and Medication resources are written once per run, by the shard that
+  holds the facility's first patient (every 5,000th by default, `topology.patientsPerFacility`), so concatenated shards
+  equal one run. A shard whose first patients belong to a facility that began earlier therefore references resources in
+  another shard: to `verify` a sample of shards, include the shard that owns each facility, or verify a `--range` instead.
 - **Import manifest.** Generating any shard (a missing one, or with `--force`) first removes the run's
-  `import-manifest.json`, so a shard regenerated after a merge invalidates it; a whole run writes it again, and a sharded
-  run gets it again from `manifest merge`. A shard that is skipped or refused up front leaves it alone. `manifest merge`
+  `import-manifest.json` (every numbered file, when it is split), so a shard regenerated after a merge invalidates it; a
+  whole run writes it again, and a sharded run gets it again from `manifest merge`. A shard that is skipped or refused up front leaves it alone. `manifest merge`
   requires a quiescent run: run it only when no shard is generating, since a shard regenerated while the merge reads the
   manifests can leave an import manifest that lists parts the shard has since replaced. If a whole run's
   shard completes but its import manifest cannot be written, `run` says so and exits 1; rerun it to write the manifest.
 - **`--out`.** A local path, or a URI with `scheme://`. A value with a scheme but no `//` (such as `https:/x/y`) is
   refused (exit 1) rather than taken for a local path; write `./https:/x/y` for such a directory.
-- **Ranges.** A `--range` run refuses (exit 3, even with `--force`) an `--out` whose shard 0 manifest covers another
-  range or cannot be read.
+- **Ranges.** A `--range` run also writes the reference data of every facility its patients belong to, byte for byte as the
+  full run does, so all its references resolve and `verify` accepts it on its own. Ranges of one facility therefore repeat
+  that facility: they are samples, not shards to concatenate. A `--range` run refuses (exit 3, even with `--force`) an
+  `--out` whose shard 0 manifest covers another range or cannot be read.
 
 ### Run layout
 
@@ -681,7 +730,8 @@ ignixa-cohort run --seed 42 --range 3000:4000 --out ./range-3000
 ├── _verify/verify.json, verify.md                  written by verify --sample <run>
 ├── plan.json                                       with --plan
 ├── effective-model.json                            every run
-└── import-manifest.json                            whole uncompressed runs, or manifest merge
+└── import-manifest.json                            whole uncompressed runs, or manifest merge; above 50,000 parts,
+                                                    import-manifest-0001.json, -0002.json, ... instead
 ```
 
 A **shard manifest** records `shardIndex`, `firstPatient`, `endPatient`, `engineVersion`, `modelHash`, `seed`,
@@ -691,7 +741,8 @@ A **shard manifest** records `shardIndex`, `firstPatient`, `endPatient`, `engine
 ### Merge manifests
 
 A whole run (no `--shard`, `--range`, `--plan` or shard environment variables, and not `--compress`) writes
-`import-manifest.json` itself. A run made shard by shard gets it from `manifest merge`, which also prints the run's totals:
+`import-manifest.json` itself, unless it has no patients. A run made shard by shard gets it from `manifest merge`, which
+also prints the run's totals:
 
 ```bash
 ignixa-cohort manifest merge --run ./run --url-prefix https://storage.example.org/cohorts/run1
@@ -699,10 +750,10 @@ ignixa-cohort manifest merge --run ./run --url-prefix https://storage.example.or
 
 | Exit code | When |
 |---|---|
-| `0` | Merged. A compressed run prints its totals but gets no import manifest. |
+| `0` | Merged. A compressed run, or one without patients, prints its totals but gets no import manifest. |
 | `1` | No shard manifest, or one cannot be read. |
-| `2` | Refused, the run is incomplete: a shard below the highest present, or any shard of the run's `plan.json`, has no manifest. |
-| `3` | Refused, the shards are not one run's: they differ in seed, model hash or engine version, ranges do not follow on, or they disagree with `plan.json`. |
+| `2` | Refused, the run is incomplete: a shard below the highest present, or any shard of the run's `plan.json`, has no manifest, or a part that a manifest lists is missing. |
+| `3` | Refused, the shards are not one run's: they differ in seed, model hash or engine version, ranges do not follow on, or they disagree with `plan.json`; or an uncompressed part is not of its recorded length. |
 
 Every check runs before anything is written. Without a `plan.json`, missing shards **after** the highest complete one
 cannot be detected; `merge` says so on standard error and names the patients covered.
@@ -711,15 +762,37 @@ cannot be detected; `merge` says so on standard error and names the patients cov
 
 `import-manifest.json` is a FHIR `Parameters` resource with `inputFormat` `application/fhir+ndjson`, mode
 `IncrementalLoad` and one `input` (`type`, `url`) per part, in shard order and, within a shard, in dependency order
-(reference data, patients, encounters, then the resources that reference them). URLs point at the
-run directory as a `file://` URI unless you pass `--url-prefix` (to `run` or `manifest merge`): the absolute URI the server
-will read the run root from, for example a storage container URL after you copy the run there.
+(reference data, patients, encounters, then the resources that reference them).
+
+The server reads each `url` through its configured [blob storage](/docs/server/configuration#blob-storage), so give `run` or
+`manifest merge` the `--url-prefix` that matches it, and copy the run there:
+
+| Server storage | Copy the run to | `--url-prefix` |
+|---|---|---|
+| `BlobStorage:Provider` `Local` | `<RootDirectory>/import/run1`, where `BlobStorage:RootDirectory` is an absolute path | `import/run1` (relative to that root) |
+| `BlobStorage:Provider` `Azure` | `import/run1` in a container of the configured storage account | `https://<account>.blob.core.windows.net/<container>/import/run1` |
+
+```bash
+# Local storage rooted at /var/fhir/blobs: generate straight into it
+ignixa-cohort run --seed 42 --patients 100 --out /var/fhir/blobs/import/run1 --url-prefix import/run1
+```
+
+A relative prefix has `/` separators and no leading `/`, drive, whitespace, or empty, `.` or `..` segment. A prefix with a
+query or fragment is refused, so no storage signature ends up in the manifest: the server uses its own credentials.
+
+Without `--url-prefix` the URLs are `file://` ones for the run directory. They locate the parts on the machine that wrote
+them, for local scripts or another server that reads `file://`; an import into an Ignixa server fails on them with either
+provider. Rerun the same command with `--url-prefix` to rewrite the manifest: the complete shard is skipped.
 
 ```bash
 curl -X POST "https://fhir.example.org/tenant/1/\$import" \
   -H "Content-Type: application/fhir+json" \
   --data-binary @./run/import-manifest.json
 ```
+
+**Each manifest file is one `$import` request.** A run of more than 50,000 parts gets numbered files, `import-manifest-0001.json`
+and up, of at most 50,000 inputs (about 15 MB) each, since the server refuses a request body above
+`Kestrel:Limits:MaxRequestBodySize` (30 MB by default). Post every file; the order does not matter.
 
 The import runs as a background job: the server answers `202 Accepted` with a `Content-Location` status URL
 (`/tenant/{tenantId}/_import/{jobId}`) to poll until it returns `200 OK`.
@@ -781,7 +854,7 @@ spec:
             - --out
             - /data/cohort-1pb
             - --max-patients
-            - "7565"
+            - "7531"
             - --max-bytes
             - 80.01GB
             - --parallelism
@@ -831,10 +904,10 @@ density unless the rung says otherwise.
 | Rung | Patients | Raw size | Use |
 |---|---|---|---|
 | dev | 100 | ~0.9 GB | Local development; quick smoke run. |
-| CI | ~1,000 at `--density chart=0.1` | ~3.2 GB | Merge gates: `verify`, `plan` accuracy, learn/generate round trip. |
+| CI | ~1,000 at `--density chart=0.1` | ~3.3 GB | Merge gates: `verify`, `plan` accuracy, learn/generate round trip. |
 | local perf | ~12,000 | ~100 GB | Throughput and `plan` accuracy on a real disk. |
 | perf | 100,000–1,000,000 | 0.8–8 TB | Throughput and fidelity at scale. |
-| 10 TB | ~1,200,000 | ~10 TB | End to end, verified on sampled shards. |
+| 10 TB | ~1,200,000 | ~10 TB | End to end, verified on sampled patient ranges (`--range`, each in its own `--out`). |
 | max | ~120,000,000 | ~1 PB | The largest scenario. |
 
 ## Library Usage
@@ -883,7 +956,7 @@ Implement `IResourceWriter` to stream resources somewhere else, and pass an `IFa
 | `learn` | Learn a model layer from an NDJSON corpus: a directory, a `.zip`, or a `.ndjson` / `.ndjson.gz` file. | `--input`, `--kinds`, `--out`, `--min-patients-per-cell`, `--max-duplicate-index` |
 | `verify` | Check a sample against a model. | `--sample`, `--kinds`, `--report`, `--allow-unmeasured`, model flags |
 | `explain` | Recompute one resource's faults. | `--run`, `--id`, `--plan`, model flags, `--overlay` |
-| `manifest merge` | Write a sharded run's `import-manifest.json` and print its totals. | `--run`, `--url-prefix` |
+| `manifest merge` | Check a sharded run's parts, write its `import-manifest.json` (split above 50,000 parts) and print its totals. | `--run`, `--url-prefix` |
 
 Model flags are `--model`, `--set`, `--density`, `--fidelity` and `--messiness`. Run any command with `--help` for full
 details.

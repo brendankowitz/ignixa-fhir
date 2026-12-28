@@ -25,8 +25,9 @@ namespace Ignixa.FhirFakes.Lifecycle;
 /// </list>
 /// </para>
 /// <para>
-/// Once a condition has occurred, this event will not trigger again (one-time occurrence).
-/// The probability is checked each year within the onset age range using a random number generator.
+/// Once a condition has occurred, this event will not trigger again within the same simulation.
+/// The probability is checked each year within the onset age range with a draw from the event's keyed stream, so a
+/// simulation is reproducible from its seed.
 /// </para>
 /// <para>
 /// Example usage:
@@ -83,7 +84,7 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
         ArgumentNullException.ThrowIfNull(conditionName);
         ArgumentNullException.ThrowIfNull(scenarioFactory);
 
-        if (probability < 0.0 || probability > 1.0)
+        if (!(probability >= 0.0 && probability <= 1.0))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(probability),
@@ -102,7 +103,7 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
 
     /// <summary>
     /// Gets whether this condition has already occurred.
-    /// Once a condition onsets, it will not trigger again.
+    /// Once a condition onsets, it will not trigger again within the same simulation.
     /// </summary>
     public bool HasOccurred => _hasOccurred;
 
@@ -155,8 +156,8 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(schemaProvider);
 
-        // Probability check
-        var roll = Random.Shared.NextDouble();
+        // Probability check, drawn from this event's keyed stream so it is reproducible
+        var roll = context.CreateRandomizer("onset").Double();
         if (roll > _probability)
         {
             // Condition did not occur this year
@@ -172,18 +173,12 @@ public sealed class ProbabilisticConditionOnset : ILifecycleEvent
 
         // Build and execute the condition scenario
         var scenarioBuilder = _scenarioFactory(schemaProvider);
-        var states = scenarioBuilder.GetStates();
-        var faker = new SchemaBasedFhirResourceFaker(schemaProvider);
-
-        foreach (var state in states)
-        {
-            state.Execute(context, faker);
-        }
+        ScenarioStateRunner.Run(scenarioBuilder.GetStates(), context, schemaProvider);
     }
 
     /// <summary>
     /// Resets the occurrence state, allowing the condition to potentially occur again.
-    /// This is primarily useful for testing scenarios.
+    /// <see cref="PatientLifecycleGenerator"/> calls this at the start of every simulation so repeated runs are identical.
     /// </summary>
     public void Reset()
     {

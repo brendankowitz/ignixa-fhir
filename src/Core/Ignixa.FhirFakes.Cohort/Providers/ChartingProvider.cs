@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -20,9 +21,10 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// (<c>volumes.edTriage</c>, every <c>items.edTriage</c> entry, category <c>survey</c>) and vital-sign rounds
 /// (<c>volumes.edVitalSigns</c>, every <c>items.edVitalSigns</c> entry, category <c>vital-signs</c>), referencing the ED
 /// encounter. An absent volume group or an empty catalog emits nothing of its kind. Quantity values follow
-/// <c>fidelity.charting</c> (<see cref="ValueProcess"/>): each round is its catalog's item group, with no cross-item
-/// correlation (the model has no correlation section for charting; <c>panels</c> are lab panels), so the <c>correlated</c>
-/// tier adds only AR(1) chains over a segment's rounds, in time order (effective instant, then round index).
+/// <c>fidelity.charting</c> (<see cref="ValueProcess"/>): each round is its catalog's item group. Its blood
+/// pressures are correlated and ordered in every tier (<see cref="BloodPressureGroup"/>); no other items are correlated (the
+/// model has no correlation section for charting; <c>panels</c> are lab panels), so the <c>correlated</c> tier adds only AR(1)
+/// chains over a segment's rounds, in time order (effective instant, then round index).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -47,7 +49,7 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// <c>referenceRange</c>, in the value's unit. A share (<see cref="HeartRhythmShare"/>) of ICU chart rounds also charts the
 /// heart rhythm (LOINC 8884-9, category <c>exam</c>) as <c>valueString</c>, and every triage assessment the chief
 /// complaint (LOINC 8661-1), unless the catalog itself has that code. A share (<see cref="EdVitalSignsNotPerformedShare"/>) of ED vital-sign results
-/// is not performed: written with <c>dataAbsentReason</c> <c>not-performed</c> instead of a value. A text result carries
+/// is not performed: <c>cancelled</c>, with <c>dataAbsentReason</c> <c>not-performed</c> instead of a value. A text result carries
 /// the status and duplicate faults its kind can carry, a duplicate identifier with a re-picked text; a result not performed
 /// carries no value fault, and its duplicate identifier is a performed measurement.
 /// </para>
@@ -158,7 +160,7 @@ internal sealed class ChartingProvider : ICohortProvider
             qualifyScopes: false,
             values,
             new RoundShapes(
-                new TextItem("8884-9", "Heart rate rhythm", HeartRhythmShare, ChartRhythmScope, "heart rhythms", HeartRhythmTexts, Category: "exam"),
+                new TextItem("8884-9", "Heart rate rhythm", HeartRhythmShare, ChartRhythmScope, HeartRhythmTexts, Category: "exam"),
                 ReferenceRangeShare,
                 ChartRangeScope,
                 AbsentShare: 0));
@@ -185,7 +187,7 @@ internal sealed class ChartingProvider : ICohortProvider
             values,
             RoundShapes.None with
             {
-                Text = new TextItem("8661-1", "Chief complaint - Reported", 1, EdTriageComplaintScope, "chief complaints", ChiefComplaintTexts),
+                Text = new TextItem("8661-1", "Chief complaint - Reported", 1, EdTriageComplaintScope, ChiefComplaintTexts),
             });
         _edVitalSigns = Rounds.Create(
             ResourceKind.EdVitalSignsObservation,
@@ -283,8 +285,8 @@ internal sealed class ChartingProvider : ICohortProvider
     private sealed record TextItem(string Code, string Display, double Share, ulong Scope, WeightedCodes Values, IReadOnlyList<string> Texts, string? Category)
     {
         public TextItem(
-            string code, string display, double share, ulong scope, string vocabulary, (string Code, string Display, double Weight)[] texts, string? Category = null)
-            : this(code, display, share, scope, new WeightedCodes(vocabulary, texts), [.. texts.Select(entry => entry.Display)], Category)
+            string code, string display, double share, ulong scope, (string Code, string Display, double Weight)[] texts, string? Category = null)
+            : this(code, display, share, scope, new WeightedCodes($"text item {code}", texts), [.. texts.Select(entry => entry.Display)], Category)
         {
         }
 
@@ -315,7 +317,7 @@ internal sealed class ChartingProvider : ICohortProvider
     }
 
     // One quantity-valued kind charted in rounds: each round happens at one instant and charts every item of its catalog.
-    // The round is the items' group: under the correlated tier they chain by AR(1) but are not correlated with each other.
+    // The round is the items' group: under the correlated tier they chain by AR(1).
     private sealed class Rounds
     {
         private readonly ResourceKind _kind;
@@ -478,7 +480,7 @@ internal sealed class ChartingProvider : ICohortProvider
                 Value: value,
                 Unit: unit,
                 UnitCode: unitCode,
-                Corrected: _corrected && faults.Inject(FaultKind.CorrectedStatus),
+                Status: value is null ? ObservationStatus.Cancelled : Status(in faults),
                 System: item.System,
                 IssuedEpoch: result.Issued,
                 DataAbsentReason: value.HasValue ? null : NotPerformed,
@@ -488,6 +490,10 @@ internal sealed class ChartingProvider : ICohortProvider
             patient.Commit(_kind, writer);
             return value;
         }
+
+        // The status of a performed result.
+        private ObservationStatus Status(in ResourceFaults faults) =>
+            _corrected && faults.Inject(FaultKind.CorrectedStatus) ? ObservationStatus.Corrected : ObservationStatus.Final;
 
         // Writes the round's text result, and the duplicates its kind can carry: an exact copy, and a duplicate identifier
         // whose text is re-picked by the fault's own draw (the next text of the vocabulary when it would repeat).
@@ -522,7 +528,7 @@ internal sealed class ChartingProvider : ICohortProvider
                     EffectiveEpoch: effective,
                     Value: null,
                     Unit: null,
-                    Corrected: _corrected && faults.Inject(FaultKind.CorrectedStatus),
+                    Status: Status(in faults),
                     IssuedEpoch: issued,
                     ValueString: written);
                 _textEmitter.Write(in values, patient.Output);

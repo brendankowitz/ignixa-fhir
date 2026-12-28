@@ -142,6 +142,21 @@ public class OrganizationStateTests
         }
     }
 
+    [Theory]
+    [InlineData("1234567893", true)]
+    [InlineData("2345678900", true)]
+    [InlineData("3000000000", false)]
+    [InlineData("9123456789", false)]
+    [InlineData("1234567890", false)]
+    public void GivenCompatibilityVector_WhenValidated_ThenRequiresLeadingOneOrTwoAndValidCheckDigit(string npi, bool expected)
+    {
+        // Act
+        var isValid = OrganizationState.ValidateNpi(npi);
+
+        // Assert
+        isValid.ShouldBe(expected);
+    }
+
     [Fact]
     public void GivenMultipleGeneratedNpis_WhenValidated_ThenAllAreUnique()
     {

@@ -11,6 +11,7 @@ using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirFakes.Scenarios;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
+using Ignixa.Api.E2ETests._TestData.Scenarios;
 
 namespace Ignixa.Api.E2ETests._Infrastructure.Base;
 
@@ -102,12 +103,13 @@ public abstract class CapabilityDrivenTestBase
     }
 
     /// <summary>
-    /// Creates a new ScenarioBuilder for building test scenarios.
+    /// Creates a new ScenarioBuilder for building test scenarios, with its own seed so its resource ids never collide
+    /// with another test's scenario.
     /// </summary>
     /// <returns>A new ScenarioBuilder instance configured with the test's SchemaProvider.</returns>
     protected ScenarioBuilder CreateScenario()
     {
-        return new ScenarioBuilder(SchemaProvider);
+        return new ScenarioBuilder(SchemaProvider, ScenarioSeeds.Next());
     }
 
     /// <summary>

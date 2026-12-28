@@ -25,7 +25,7 @@ public sealed record DosingSpec
 
     /// <summary>
     /// How often a dose is given, as an HL7 v3 GTSAbbreviation code of the FHIR R4 timing abbreviations with a whole
-    /// number of doses per day (<c>QD</c>, <c>BID</c>, <c>TID</c>, <c>QID</c>, <c>AM</c>, <c>PM</c>, <c>BED</c> or
+    /// number of doses per day, which spaces the doses given on the ward (<c>QD</c>, <c>BID</c>, <c>TID</c>, <c>QID</c>, <c>AM</c>, <c>PM</c>, <c>BED</c> or
     /// <c>Q1H</c> to <c>Q8H</c>).
     /// </summary>
     public string Frequency { get; init; } = null!;
@@ -38,10 +38,14 @@ public sealed record DosingSpec
 
     /// <summary>
     /// The rate the entry is infused at in <see cref="RateUnit"/>, or null for an entry given as single doses. An ICU
-    /// administration of an entry with a rate is an infusion over a period; without one it is a single dose at an instant.
+    /// administration of an entry with a rate is an infusion lasting <see cref="Dose"/> over the rate; without one it is a
+    /// single dose at an instant.
     /// </summary>
     public double? Rate { get; init; }
 
-    /// <summary>The UCUM code of <see cref="Rate"/>'s unit, one the engine knows (such as <c>mL/h</c>); set exactly when the rate is.</summary>
+    /// <summary>
+    /// The UCUM code of <see cref="Rate"/>'s unit, one the engine knows: a mass, a volume or <see cref="Unit"/> itself, as the
+    /// dose is, per hour or minute (such as <c>mL/h</c>); set exactly when the rate is.
+    /// </summary>
     public string? RateUnit { get; init; }
 }

@@ -124,6 +124,26 @@ public class LearnedLayerTests
     }
 
     [Fact]
+    public void GivenLearnedFormulary_WhenMadeRelativeToTheDefault_ThenNoCompoundKeepsItsWeightBesideTheLearnedShares()
+    {
+        // Arrange: a formulary is learned only from a corpus without compound picks, as shares of its picks that sum to 1.
+        JsonObject drugs = Default.Value.Merged["items"]!["drug"]!.DeepClone().AsObject();
+        foreach ((_, JsonNode? drug) in drugs)
+        {
+            drug!["weight"] = 1.0 / drugs.Count;
+        }
+
+        JsonObject learned = new() { ["items"] = new JsonObject { ["drug"] = drugs } };
+
+        // Act
+        (JsonObject layer, IReadOnlyList<string> removed) = LearnedLayer.RelativeTo(Default.Value.Merged, learned);
+
+        // Assert
+        Merge(layer).Items.Compound.ShouldBeEmpty();
+        removed.ShouldBe(Default.Value.Model.Items.Compound.Keys.Select(name => ModelPath.Property("$.items.compound", name)), ignoreOrder: true);
+    }
+
+    [Fact]
     public void GivenLearnedFormularyWithACompoundsOwnCode_WhenMadeRelativeToTheDefault_ThenTheCompoundIsRemovedAndTheModelLoads()
     {
         // Arrange: a corpus coding a combination inline gives the learned formulary a drug with the compound's own code.

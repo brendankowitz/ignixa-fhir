@@ -24,6 +24,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Ignixa.FhirFakes.Cohort.Cli.Tests" />
+    <!-- The import smoke test runs the command that writes the import manifest it posts. -->
+    <InternalsVisibleTo Include="Ignixa.Api.E2ETests" />
   </ItemGroup>
 
   <ItemGroup>

@@ -9,7 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -49,7 +49,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// panel of two or more items none of which is taken has each pair of items correlated over its draws measuring both:
 /// Spearman's rank correlation ρ, mapped to the normal-score correlation the model holds by <c>2·sin(π·ρ/6)</c> (exact for
 /// jointly normal scores, which the engine draws) and rounded to <see cref="SectionCells.ShareDecimals"/>; a learned matrix
-/// takes its items. The matrix is written whole or not at all: a pair resting on too few patients is a suppressed cell, a
+/// takes its items. The matrix is written whole or not at all: a pair resting on too few patients is a suppressed cell, as
+/// is an item whose values differ from their most common one in too few (<see cref="SectionCells.VariesInTooFew"/>), a
 /// pair whose values do not vary counts in <c>undefinedCorrelations</c>, and either keeps the base matrix (none for a
 /// derived panel). Pairwise estimates need not form a positive-definite matrix, so a matrix that is not is shrunk toward
 /// the identity, <c>(1 − λ)·R + λ·I</c> for λ = 0.05, 0.10, … until it is (λ = 1 at worst); λ is recorded in
@@ -63,6 +64,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// </remarks>
 internal sealed class PanelAnalyzer : IModelSectionAnalyzer
 {
+    /// <summary>The <c>support.panels</c> property counting the draws sampled.</summary>
+    public const string SampledDrawsProperty = "sampledDraws";
+
     /// <summary>The draws sampled by default: enough for weights within ±0.01 and correlations within about ±0.02.</summary>
     public const int DefaultSampleCapacity = 1 << 15;
 
@@ -273,7 +277,7 @@ internal sealed class PanelAnalyzer : IModelSectionAnalyzer
         JsonObject support = modelOut[SectionSupport.SupportProperty]![Section]!.AsObject();
         support["definitions"] = isDerived ? CorpusDefinitions : BaseDefinitions;
         support["sampleCapacity"] = _capacity;
-        support["sampledDraws"] = draws.Length;
+        support[SampledDrawsProperty] = draws.Length;
         support["drawsOnBasePanels"] = drawsOnBasePanels;
         support["unassignedDraws"] = weighing.Unassigned;
         if (isDerived)
@@ -524,6 +528,7 @@ internal sealed class PanelAnalyzer : IModelSectionAnalyzer
         double[] row = new double[size];
         List<double>[] xs = [.. Enumerable.Range(0, size * size).Select(_ => new List<double>())];
         HashSet<ulong>[] patients = [.. Enumerable.Range(0, size * size).Select(_ => new HashSet<ulong>())];
+        List<(double Value, ulong? Patient)>[] measured = [.. Enumerable.Range(0, size).Select(_ => new List<(double, ulong?)>())];
         foreach (Draw draw in draws)
         {
             row.AsSpan().Fill(double.NaN);
@@ -532,6 +537,7 @@ internal sealed class PanelAnalyzer : IModelSectionAnalyzer
                 if (positions[code] >= 0 && !(Math.Abs(value) > bounds[code]))
                 {
                     row[positions[code]] = value;
+                    measured[positions[code]].Add((value, draw.Patient));
                 }
             }
 
@@ -550,6 +556,15 @@ internal sealed class PanelAnalyzer : IModelSectionAnalyzer
                         }
                     }
                 }
+            }
+        }
+
+        foreach (List<(double Value, ulong? Patient)> values in measured)
+        {
+            if (values.Count > 0 && cells.VariesInTooFew(values))
+            {
+                cells.Suppress();
+                complete = false;
             }
         }
 

@@ -5,8 +5,8 @@
 
 using System.Text;
 using Ignixa.FhirFakes.Cohort.Engine;
-using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
+using Ignixa.FhirFakes.DataQuality;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Engine;
@@ -149,6 +149,8 @@ public class EngineGoldenTests
         "golden-seed42-p2-microbiology-organism-observation.ndjson",
         "golden-seed42-p2-microbiology-susceptibility-observation.ndjson",
         "golden-faults-seed42-p2.txt",
+        "golden-seed42-tiers.txt",
+        "golden-seed42-overlay-selection.txt",
     ];
 
     public static TheoryData<int, ResourceKind> Goldens()

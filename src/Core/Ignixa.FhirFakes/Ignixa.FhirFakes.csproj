@@ -13,8 +13,8 @@
     <PackageId>Ignixa.FhirFakes</PackageId>
     <Description>A comprehensive FHIR test data generation library for modeling patient populations and medical histories.</Description>
     <PackageTags>$(PackageTags);test-data;test-generation;fake-data;bogus;demographics</PackageTags>
-    <!-- TODO: Enable after fixing XML documentation errors (CS1570) -->
-    <!-- <GenerateDocumentationFile>true</GenerateDocumentationFile> -->
+    <!-- Ship the XML documentation file so package consumers get IntelliSense. -->
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
   </PropertyGroup>
 
   <ItemGroup>
@@ -23,6 +23,13 @@
 
   <ItemGroup>
     <PackageReference Include="Bogus" />
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <!-- The stable public API (ADR 2606): RS0016 and RS0017 fail the build when it changes without updating these files. -->
+  <ItemGroup>
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
   </ItemGroup>
 
   <ItemGroup>

@@ -43,7 +43,7 @@ internal static class ProviderCatalog
             new EncountersProvider(new EncounterEmitter(shapes.Encounter), shapes, cohort),
             new DiagnosesProvider(shapes, cohort, episodes),
             new MedicationsProvider(shapes, cohort),
-            new LabsProvider(new LabSpecimenEmitter(shapes.Lab), new LabObservationEmitter(shapes.Lab, shapes.LocalCodeSystem), cohort, episodes),
+            new LabsProvider(shapes, cohort, episodes),
             new MicrobiologyProvider(shapes, cohort),
             new ChartingProvider(shapes, cohort),
         ];

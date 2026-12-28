@@ -2,8 +2,8 @@
 // Copyright (c) Ignixa Contributors. All rights reserved.
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
-using System.Collections.ObjectModel;
 using System.Globalization;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Model;
 
@@ -13,46 +13,16 @@ namespace Ignixa.FhirFakes.Cohort.Model;
 /// </summary>
 internal sealed class CategoricalDistribution : ICategoricalDistribution
 {
+    private readonly WeightedChoice<string> _choice;
 
-    private readonly string[] _keys;
-
-    // Cumulative normalized weights per key. From the last positively weighted key onward the bound is
-    // exactly 1, so rounding can never hand a draw to a trailing zero-weight key.
-    private readonly double[] _upper;
-
-    // Index of the last positively weighted key: every draw, including u = 1, resolves at or before it.
-    private readonly int _lastPositive;
-
-    private CategoricalDistribution(string[] keys, double[] upper, int lastPositive)
+    private CategoricalDistribution(WeightedChoice<string> choice)
     {
-        _keys = keys;
-        _upper = upper;
-        _lastPositive = lastPositive;
-        Keys = new ReadOnlyCollection<string>(keys);
+        _choice = choice;
     }
 
-    public IReadOnlyList<string> Keys { get; }
+    public IReadOnlyList<string> Keys => _choice.Values;
 
-    public string Pick(double u)
-    {
-        // First index whose upper bound exceeds u; zero-weight keys share their predecessor's bound and are skipped.
-        int low = 0;
-        int high = _lastPositive;
-        while (low < high)
-        {
-            int middle = (low + high) >>> 1;
-            if (u < _upper[middle])
-            {
-                high = middle;
-            }
-            else
-            {
-                low = middle + 1;
-            }
-        }
-
-        return _keys[low];
-    }
+    public string Pick(double u) => _choice.Pick(u);
 
     /// <summary>
     /// Validates <c>categorical</c> weights at <paramref name="path"/>, adding every error found to <paramref name="errors"/>.
@@ -94,16 +64,6 @@ internal sealed class CategoricalDistribution : ICategoricalDistribution
             return null;
         }
 
-        int lastPositive = Array.FindLastIndex(values, value => value > 0);
-        var upper = new double[keys.Length];
-        double cumulative = 0;
-        for (int i = 0; i < keys.Length; i++)
-        {
-            cumulative += values[i];
-            upper[i] = i >= lastPositive ? 1.0 : cumulative / total;
-        }
-
-        return new CategoricalDistribution(keys, upper, lastPositive);
+        return new CategoricalDistribution(new WeightedChoice<string>([.. keys.Select((key, i) => (key, values[i]))]));
     }
-
 }

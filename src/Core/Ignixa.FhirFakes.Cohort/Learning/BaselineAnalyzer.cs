@@ -6,7 +6,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -40,8 +40,9 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// and φ in [−0.99, 0.99]; both are rounded to <see cref="SectionCells.ShareDecimals"/>.</para>
 /// <para>Hygiene: an item is one cell resting on its sampled patients that inform its lag-1 estimate: three or more
 /// measurements with two in one stay (a patient of two has a demeaned pair that says nothing about φ, so counting it would
-/// let a cell pass the threshold on patients its estimate does not rest on). Items whose values
-/// do not vary count in <c>constantItems</c>. The model keys baselines by code alone, so a code measured in several
+/// let a cell pass the threshold on patients its estimate does not rest on). An item whose values differ from their most
+/// common one in some patients but too few is suppressed too (<see cref="SectionCells.VariesInTooFew"/>), and items whose
+/// values do not vary count in <c>constantItems</c>. The model keys baselines by code alone, so a code measured in several
 /// catalogs is learned from the first, in catalog order, that writes it (<c>sharedCodes</c> counts the others).</para>
 /// <para>Memory: per item, the measurements of the patients with the smallest keys (<see cref="PatientKeys"/> hashes)
 /// whose measurements fit <see cref="DefaultValueBudget"/> (or the given budget), about 24 bytes each. A patient is
@@ -52,6 +53,18 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
 {
     /// <summary>The measurements sampled per item by default.</summary>
     public const int DefaultValueBudget = 1 << 15;
+
+    /// <summary>
+    /// The <c>support.baselines</c> property holding, per written item whose lag-1 its pairs identify, the standard error of
+    /// <c>lag1</c> and what that error moves <c>betweenPatientShare</c> by, under those names.
+    /// </summary>
+    public const string ErrorsProperty = "errors";
+
+    /// <summary>The share's name in a baseline and its errors.</summary>
+    public const string ShareProperty = "betweenPatientShare";
+
+    /// <summary>The lag-1 coefficient's name in a baseline and its errors.</summary>
+    public const string Lag1Property = "lag1";
 
     private const string EncounterType = "Encounter";
     private const double MaxShare = 0.99;
@@ -132,6 +145,7 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
         var cells = new SectionCells(options);
         var cellSupport = new CellSupport();
         var section = new JsonObject();
+        var errors = new JsonObject();
         long constantItems = 0;
         long sharedCodes = 0;
         for (int catalog = 0; catalog < _items.Length; catalog++)
@@ -149,12 +163,20 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
                 {
                     section[code] = new JsonObject
                     {
-                        ["betweenPatientShare"] = SectionCells.Round(baseline.Share, SectionCells.ShareDecimals),
-                        ["lag1"] = SectionCells.Round(baseline.Lag1, SectionCells.ShareDecimals),
+                        [ShareProperty] = SectionCells.Round(baseline.Share, SectionCells.ShareDecimals),
+                        [Lag1Property] = SectionCells.Round(baseline.Lag1, SectionCells.ShareDecimals),
                     };
 
                     // The estimate rests on the item's sample: its patients with lags and their measurements.
                     cellSupport.Add(CellSupport.PathOf(Section, code), baseline.Patients, baseline.Measurements);
+                    if (baseline.Errors is { } error)
+                    {
+                        errors[code] = new JsonObject
+                        {
+                            [ShareProperty] = SectionCells.Round(error.Share, SectionCells.ShareDecimals),
+                            [Lag1Property] = SectionCells.Round(error.Lag1, SectionCells.ShareDecimals),
+                        };
+                    }
                 }
             }
         }
@@ -167,6 +189,7 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
         _support.Write(modelOut, Section, cells.SuppressedCells);
         cellSupport.Write(modelOut, Section);
         JsonObject support = modelOut[SectionSupport.SupportProperty]![Section]!.AsObject();
+        support[ErrorsProperty] = errors;
         support["valueBudget"] = _budget;
         support["uncodedRecords"] = _uncodedRecords;
         support["recordsWithoutValue"] = _recordsWithoutValue;
@@ -193,9 +216,10 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
             ? value.EpochSeconds
             : null;
 
-    // The item's (s, φ) with the sampled patients and measurements it rests on, or null when it rests on too few patients
-    // (a suppressed cell) or does not vary.
-    private static (double Share, double Lag1, int Patients, int Measurements)? Estimate(SectionCells cells, ItemSample sample, double? plausibleBound, ref long constantItems)
+    // The item's (s, φ) with the standard error of φ and the change of s it makes (null when φ is not identified) and the
+    // sampled patients and measurements it rests on, or null when it rests on too few patients (a suppressed cell) or does
+    // not vary.
+    private static (double Share, double Lag1, (double Share, double Lag1)? Errors, int Patients, int Measurements)? Estimate(SectionCells cells, ItemSample sample, double? plausibleBound, ref long constantItems)
     {
         // Every plausible measurement in stay order: patients by key, then stays by key, then time and value. Implausible
         // readings are a fault the census counts, not values of the item.
@@ -210,6 +234,12 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
         if (NormalScores(measurements) is not { } scores)
         {
             constantItems++;
+            return null;
+        }
+
+        if (cells.VariesInTooFew([.. patients.SelectMany(patient => patient.Value.Select(m => (m.Value, (ulong?)patient.Key)))]))
+        {
+            cells.Suppress();
             return null;
         }
 
@@ -318,8 +348,17 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
             .. Enumerable.Range(2, MaxLagFitted - 1).Where(k => contrastStays[k] > 0).Select(k => (k, contrasts[k] / contrastStays[k], (double)contrastStays[k])),
         ];
         double lag1 = demeaned.Lag1();
-        double share = ShareAt(lag1, (level / levelStays, levelStays), observedContrasts, acrossPatients > 0 ? (across / acrossPatients, acrossPatients) : (0, 0));
-        return (share, lag1, patientsWithLags, measurements.Length);
+        double share = Share(lag1);
+        double error = demeaned.StandardError(lag1);
+
+        // s is read off moments given φ, so φ's error is s's too: near φ = 1 the lag-1 level s + (1 − s)·φ hardly tells them apart.
+        (double, double)? errors = double.IsFinite(error)
+            ? (Math.Abs(Share(Math.Max(lag1 - error, -MaxLag)) - Share(Math.Min(lag1 + error, MaxLag))) / 2, error)
+            : null;
+        return (share, lag1, errors, patientsWithLags, measurements.Length);
+
+        double Share(double phi) =>
+            ShareAt(phi, (level / levelStays, levelStays), observedContrasts, acrossPatients > 0 ? (across / acrossPatients, acrossPatients) : (0, 0));
     }
 
     // The s that best fits, by weighted least squares, three kinds of moment that are linear in s once φ is known: the
@@ -352,7 +391,7 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
     }
 
     // x^n by squaring, for n ≥ 0.
-    private static double Power(double x, int n)
+    internal static double Power(double x, int n)
     {
         double result = 1;
         for (double square = x; n > 0; n >>= 1, square *= square)
@@ -384,7 +423,7 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
 
             // The mid-rank (first + 1 + end) / 2 as a probability (rank − 1/2) / count.
             double probability = Math.Clamp((first + end) / (2.0 * count), MinProbability, 1 - MinProbability);
-            double score = CohortMath.NormalQuantile(probability);
+            double score = DeterministicMath.NormalQuantile(probability);
             for (int i = first; i < end; i++)
             {
                 scores[order[i]] = score;
@@ -433,6 +472,10 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
     // the smallest root is taken.
     private sealed class DemeanedLag
     {
+        // The clustered error is too small on few patients: over simulated sparse runs of the default model (150 to 300
+        // patients, 0.02 to 0.1 of the lab density) the estimates' root mean square error was 1.1 to 1.3 times it.
+        private const double ErrorInflation = 1.25;
+
         // Per stay length n, the coefficients of S(n) and m(n) in Σ E[A], and of S(n) in Σ E[B]; sorted, so sums are
         // taken in one order on every machine.
         private readonly SortedDictionary<int, (double S, double M, double B)> _coefficients = [];
@@ -442,9 +485,15 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
         private double _products;
         private double _squares;
         private double _pairs;
+
         private double _measurements;
         private double _stayProducts;
         private double _staySquares;
+
+        // Per patient, for the standard error: Σ products², Σ products·squares and Σ squares².
+        private double _productsSquared;
+        private double _productsBySquares;
+        private double _squaresSquared;
 
         // Adds one patient: its normal scores in stay order and its stays' lengths in that order.
         public void Add(ReadOnlySpan<double> scores, List<int> stayLengths)
@@ -464,19 +513,45 @@ internal sealed class BaselineAnalyzer : IModelSectionAnalyzer
             }
 
             double mean = Mean(scores);
+            double patientProducts = 0;
+            double patientSquares = 0;
             first = 0;
             foreach (int length in stayLengths)
             {
                 (double products, double squares) = Lagged(scores.Slice(first, length), mean);
-                _products += products;
-                _squares += squares;
+                patientProducts += products;
+                patientSquares += squares;
                 (double s, double m, double b) = _coefficients.GetValueOrDefault(length);
                 _coefficients[length] = (s - (2.0 / count) + ((double)pairs / count / count), m + (2.0 / count), b + (1.0 / count));
                 first += length;
             }
 
+            _products += patientProducts;
+            _squares += patientSquares;
+            _productsSquared += patientProducts * patientProducts;
+            _productsBySquares += patientProducts * patientSquares;
+            _squaresSquared += patientSquares * patientSquares;
             _pairs += pairs;
+
             _measurements += count;
+        }
+
+        // The standard error of the estimate lag1: that of the ratio ρ = A/B, the patient-clustered sqrt(Σ (A_i − ρ·B_i)²) / B,
+        // over its slope in φ. The pairs of short stays move the ratio little, so φ is then barely identified and its error
+        // large; infinite where the expected ratio does not rise with φ.
+        public double StandardError(double lag1)
+        {
+            if (!(_squares > 0))
+            {
+                return double.PositiveInfinity;
+            }
+
+            double ratio = _products / _squares;
+            double low = Math.Max(lag1 - LagStep, -MaxLag);
+            double high = Math.Min(lag1 + LagStep, MaxLag);
+            double slope = (PatientExcess(high, ratio) - PatientExcess(low, ratio)) / (high - low);
+            double residual = _productsSquared - (2 * ratio * _productsBySquares) + (ratio * ratio * _squaresSquared);
+            return slope > 0 ? ErrorInflation * Math.Sqrt(Math.Max(residual, 0)) / _squares / slope : double.PositiveInfinity;
         }
 
         // The root of the patient-level match nearest the per-stay demeaned estimate (see the class comment); an observed

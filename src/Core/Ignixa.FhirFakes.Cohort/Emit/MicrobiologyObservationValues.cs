@@ -7,7 +7,8 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 
 /// <summary>
 /// The per-row values of one microbiology observation (a culture, a grown organism or a susceptibility). <see cref="Code"/>
-/// is LOINC; <see cref="EffectiveEpoch"/> is Unix seconds, written as a US-Eastern local dateTime. Exactly one of
+/// is LOINC; <see cref="EffectiveEpoch"/> (when the specimen was collected) and <see cref="IssuedEpoch"/> (when the result was
+/// reported) are Unix seconds, written as US-Eastern local times. Exactly one of
 /// <see cref="Value"/> (a SNOMED CT coding, written as <c>valueCodeableConcept</c>) and <see cref="Interpretation"/> (an
 /// HL7 observation interpretation coding) is set. <see cref="DerivedFromId"/> is the Observation this one derives
 /// from, or <see langword="null"/> for a culture; <see cref="MemberIds"/> the Observations grouped under this one as
@@ -24,6 +25,7 @@ internal readonly record struct MicrobiologyObservationValues(
     string PatientId,
     string EncounterId,
     long EffectiveEpoch,
+    long IssuedEpoch,
     CodedValue? Value,
     CodedValue? Interpretation,
     string SpecimenId,

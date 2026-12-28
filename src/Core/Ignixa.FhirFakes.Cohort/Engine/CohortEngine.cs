@@ -101,7 +101,7 @@ public sealed class CohortEngine
     public static string PatientId(ulong seed, long patientIndex)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(patientIndex);
-        return DeterministicIds.Derive(seed, ResourceKind.Patient, patientIndex, PatientLocalKey);
+        return ResourceIds.Derive(seed, ResourceKind.Patient, patientIndex, PatientLocalKey);
     }
 
     /// <summary>

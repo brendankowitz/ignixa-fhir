@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Globalization;
 using Ignixa.FhirFakes.Scenarios;
 
 namespace Ignixa.FhirFakes.Scenarios.States;
@@ -200,7 +201,7 @@ public sealed class GuardState : ScenarioState
         AttributeName = attributeName,
         Operator = ComparisonOperator.EqualTo,
         TargetValue = value,
-        Name = $"AttributeEquals({attributeName}={value})"
+        Name = string.Create(CultureInfo.InvariantCulture, $"AttributeEquals({attributeName}={value})")
     };
 
     /// <summary>
@@ -212,7 +213,7 @@ public sealed class GuardState : ScenarioState
         AttributeName = attributeName,
         Operator = ComparisonOperator.NotEqualTo,
         TargetValue = value,
-        Name = $"AttributeNotEquals({attributeName}!={value})"
+        Name = string.Create(CultureInfo.InvariantCulture, $"AttributeNotEquals({attributeName}!={value})")
     };
 
     /// <summary>

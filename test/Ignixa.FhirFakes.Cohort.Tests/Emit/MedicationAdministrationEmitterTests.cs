@@ -7,6 +7,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using Ignixa.FhirFakes.Cohort.Emit;
+using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
 using Shouldly;
 
@@ -183,6 +184,7 @@ public class MedicationAdministrationEmitterTests
             .. Rows,
             new(worst, worst, coded, worst, worst, 1_700_000_000, EffectiveEnd: null, worst, Dosage: worstDosage),
             new(worst, worst, coded, worst, worst, 1_700_000_000, 1_800_000_000, worst, Dosage: worstDosage),
+            new(worst, worst, coded, worst, worst, 1_700_000_000, 1_800_000_000, worst, Dosage: worstDosage, DoseGiven: new ScaledDecimal(long.MinValue, 18)),
             new(worst, worst, uncoded, worst, worst, 1_700_000_000, EffectiveEnd: null, RequestId: null),
             new(worst, worst, uncoded, worst, worst, 1_700_000_000, 1_800_000_000, RequestId: null),
         ];

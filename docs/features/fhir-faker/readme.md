@@ -63,6 +63,7 @@ The FHIR Faker library generates synthetic FHIR resources for testing and develo
 ## Related ADRs
 
 - [ADR 2611: Deterministic acute-care cohort generation](adr-2611-deterministic-cohort-generation.md) (Proposed)
+- [ADR 2612: A deterministic foundation in Ignixa Fakes](adr-2612-fakes-deterministic-foundation.md) (Proposed)
 - ADR-faker-layered-architecture.md (original)
 - ADR-faker-scenario-generation.md (original)
 

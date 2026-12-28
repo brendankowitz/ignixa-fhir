@@ -29,7 +29,7 @@ public class PatientEncounterEmitterTests
     private const string IcuUnitId = "0193a000-0000-8000-8000-000000000402";
     private const string EdUnitId = "0193a000-0000-8000-8000-000000000403";
 
-    private static readonly string OrganizationId = DeterministicIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
+    private static readonly string OrganizationId = ResourceIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
 
     private static readonly PatientShape PatientShape = new(
         "http://example.org/fhir/StructureDefinition/patient",
@@ -49,7 +49,7 @@ public class PatientEncounterEmitterTests
         new(
             PatientId,
             "pat-1",
-            "Patient_100000001",
+            "Synthetic-100000001",
             "female",
             321_926_400,
             null,
@@ -66,7 +66,7 @@ public class PatientEncounterEmitterTests
         new(
             "0193a000-0000-8000-8000-0000000000ab",
             "pat-2",
-            "Patient_100000002",
+            "Synthetic-100000002",
             "male",
             -315_619_200,
             1_720_000_000,
@@ -210,7 +210,7 @@ public class PatientEncounterEmitterTests
         JsonElement name = root.GetProperty("name").EnumerateArray().Single();
         KeysOf(name).ShouldBe(["use", "family"]);
         name.GetProperty("use").GetString().ShouldBe("official");
-        name.GetProperty("family").GetString().ShouldBe("Patient_100000001");
+        name.GetProperty("family").GetString().ShouldBe("Synthetic-100000001");
     }
 
     [Fact]
@@ -256,7 +256,7 @@ public class PatientEncounterEmitterTests
             "{\"url\":\"text\",\"valueString\":\"Not Hispanic or Latino\"}]}," +
             "{\"url\":\"http://hl7.org/fhir/us/core/StructureDefinition/us-core-birthsex\",\"valueCode\":\"F\"}]," +
             "\"identifier\":[{\"system\":\"http://example.org/fhir/identifier/patient\",\"value\":\"pat-1\"}]," +
-            "\"name\":[{\"use\":\"official\",\"family\":\"Patient_100000001\"}]," +
+            "\"name\":[{\"use\":\"official\",\"family\":\"Synthetic-100000001\"}]," +
             "\"gender\":\"female\",\"birthDate\":\"1980-03-14\"," +
             "\"maritalStatus\":{\"coding\":[{\"system\":\"http://terminology.hl7.org/CodeSystem/v3-MaritalStatus\",\"code\":\"M\",\"display\":\"Married\"}]}," +
             "\"communication\":[{\"language\":{\"coding\":[{\"system\":\"urn:ietf:bcp:47\",\"code\":\"en\",\"display\":\"English\"}]}}]," +
@@ -299,7 +299,7 @@ public class PatientEncounterEmitterTests
     public void GivenSliceOne_WhenPatientEmitted_ThenManagingOrganizationUsesReferenceIdThatDanglesUntilOrganizationIsEmitted()
     {
         // Arrange
-        string organizationId = DeterministicIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
+        string organizationId = ResourceIds.DeriveReference(Seed, ResourceKind.Organization, 0, "org");
         PatientValues row = PatientRows[1] with { ManagingOrganizationId = organizationId };
 
         // Act

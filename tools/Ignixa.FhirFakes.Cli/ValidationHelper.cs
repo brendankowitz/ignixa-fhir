@@ -12,6 +12,22 @@ namespace Ignixa.FhirFakes.Cli;
 /// </summary>
 internal static class ValidationHelper
 {
+    /// <summary>Issue code reported when no validation schema exists for the resource type.</summary>
+    internal const string SchemaNotFoundCode = "schema-not-found";
+
+    /// <summary>Issue code reported when the validator itself throws.</summary>
+    internal const string ValidatorInternalErrorCode = "validator-internal-error";
+
+    /// <summary>Issue code reported when the terminology service throws; the validator reports it as a warning by default.</summary>
+    internal const string TerminologyErrorCode = "terminology-error";
+
+    /// <summary>
+    /// Whether <paramref name="result"/> reports that validation could not run, rather than that the resource is invalid.
+    /// Such a result never counts as deliberately invalid output.
+    /// </summary>
+    public static bool IsInfrastructureFailure(ValidationResult result) =>
+        result.Issues.Any(issue => issue.Code is SchemaNotFoundCode or ValidatorInternalErrorCode or TerminologyErrorCode);
+
     /// <summary>
     /// Validates a FHIR resource against its schema.
     /// </summary>
@@ -47,7 +63,7 @@ internal static class ValidationHelper
             {
                 return ValidationResult.Failure(
                     new ValidationIssue(
-                        code: "schema-not-found",
+                        code: SchemaNotFoundCode,
                         path: "$",
                         message: $"Validation schema not found for resource type '{resourceType}'",
                         severity: IssueSeverity.Error));
@@ -64,7 +80,7 @@ internal static class ValidationHelper
         {
             return ValidationResult.Failure(
                 new ValidationIssue(
-                    code: "validator-internal-error",
+                    code: ValidatorInternalErrorCode,
                     path: "$",
                     message: $"Validator crashed — this is not a data validity issue. Exception: {ex.GetType().Name}: {ex.Message}",
                     severity: IssueSeverity.Fatal));
@@ -81,7 +97,8 @@ internal static class ValidationHelper
         Console.WriteLine($"  FHIR Validation Results ({fhirVersion.ToUpperInvariant()})");
         Console.WriteLine("═══════════════════════════════════════════════════════════════");
         Console.WriteLine($"  Resource Type: {resourceType}");
-        Console.WriteLine($"  Status: {(result.IsValid ? "✓ VALID" : "✗ INVALID")}");
+        string status = IsInfrastructureFailure(result) ? "✗ VALIDATION INCOMPLETE" : result.IsValid ? "✓ VALID" : "✗ INVALID";
+        Console.WriteLine($"  Status: {status}");
         Console.WriteLine("═══════════════════════════════════════════════════════════════");
         Console.WriteLine();
 

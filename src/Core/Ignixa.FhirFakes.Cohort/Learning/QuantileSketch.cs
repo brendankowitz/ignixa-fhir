@@ -107,11 +107,53 @@ internal sealed class QuantileSketch
         }
     }
 
+    /// <summary>
+    /// The distinct patients with a value above <paramref name="least"/>, capped at <see cref="PatientsPerWindow"/>: exact
+    /// below it while every bucket at <paramref name="least"/> is a single value, as counts are.
+    /// </summary>
+    public int DistinctPatientsAbove(double least)
+    {
+        var patients = new PatientCounter(PatientsPerWindow);
+        foreach (Bucket bucket in _buckets.Values.Where(bucket => bucket.Max > least))
+        {
+            bucket.CountPatientsInto(patients);
+        }
+
+        return patients.Count;
+    }
+
     /// <summary>Adds a finite value that belongs to no known patient.</summary>
-    public void Add(double value) => Add(value, patient: null);
+    public void Add(double value) => Add(value, patient: null, count: 1);
 
     /// <summary>Adds a finite value of <paramref name="patient"/> (a <see cref="PatientKeys"/> key).</summary>
-    public void Add(double value, ulong patient) => Add(value, (ulong?)patient);
+    public void Add(double value, ulong patient) => Add(value, patient, count: 1);
+
+    /// <summary>Adds <paramref name="count"/> (at least 1) copies of a finite value of <paramref name="patient"/>, when known.</summary>
+    public void Add(double value, ulong? patient, long count)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(count, 1);
+        if (!double.IsFinite(value))
+        {
+            throw new ArgumentOutOfRangeException(nameof(value), "Quantile values must be finite.");
+        }
+
+        // Adding +0.0 turns -0.0 into +0.0, so the two zeros share a bucket.
+        value += 0.0;
+        ulong key = OrderedKey(value) >> _shift;
+        if (!_buckets.TryGetValue(key, out Bucket? bucket))
+        {
+            bucket = new Bucket(value, PatientsPerWindow);
+            _buckets.Add(key, bucket);
+        }
+
+        bucket.Add(value, patient, count);
+        Count += count;
+        _sorted = null;
+        while (_buckets.Count > _capacity)
+        {
+            Coarsen();
+        }
+    }
 
     /// <summary>
     /// Returns <paramref name="count"/> knots at the equally spaced probabilities 0 to 1: knot i is the value at the
@@ -156,7 +198,9 @@ internal sealed class QuantileSketch
     /// whole buckets resting on at least <see cref="PatientsPerWindow"/> distinct patients, so no knot is one patient's
     /// values. Knot i's window starts at the bucket holding rank <c>i / (count - 1) * (Count - 1)</c> (rounded half away
     /// from zero) and grows one bucket at a time toward whichever side's next rank is nearer that rank (the lower side on
-    /// a tie) until it rests on enough patients, or holds every value. A bucket contributes its count times its midpoint,
+    /// a tie) until it rests on enough patients, or holds every value. When the bucket that completes a window rests on
+    /// enough patients by itself, the window is that bucket alone: the patients of the others are too few, and a mean of
+    /// theirs with one value many patients share would give theirs away. A bucket contributes its count times its midpoint,
     /// which is exact for a bucket of one value. Knots are made non-decreasing by carrying the largest knot so far
     /// forward, so a knot is always the mean of some window that rests on enough patients.
     /// </summary>
@@ -187,13 +231,11 @@ internal sealed class QuantileSketch
             {
                 double below = low > 0 ? rank - (firstRanks[low] - 1) : double.PositiveInfinity;
                 double above = high < buckets.Length - 1 ? firstRanks[high + 1] - rank : double.PositiveInfinity;
-                if (below <= above)
+                int next = below <= above ? --low : ++high;
+                buckets[next].CountPatientsInto(patients);
+                if (buckets[next].PatientCount == PatientsPerWindow)
                 {
-                    buckets[--low].CountPatientsInto(patients);
-                }
-                else
-                {
-                    buckets[++high].CountPatientsInto(patients);
+                    low = high = next;
                 }
             }
 
@@ -225,31 +267,6 @@ internal sealed class QuantileSketch
     {
         ulong bits = (ulong)BitConverter.DoubleToInt64Bits(value);
         return (bits & SignBit) == 0 ? bits | SignBit : ~bits;
-    }
-
-    private void Add(double value, ulong? patient)
-    {
-        if (!double.IsFinite(value))
-        {
-            throw new ArgumentOutOfRangeException(nameof(value), "Quantile values must be finite.");
-        }
-
-        // Adding +0.0 turns -0.0 into +0.0, so the two zeros share a bucket.
-        value += 0.0;
-        ulong key = OrderedKey(value) >> _shift;
-        if (!_buckets.TryGetValue(key, out Bucket? bucket))
-        {
-            bucket = new Bucket(value, PatientsPerWindow);
-            _buckets.Add(key, bucket);
-        }
-
-        bucket.Add(value, patient);
-        Count++;
-        _sorted = null;
-        while (_buckets.Count > _capacity)
-        {
-            Coarsen();
-        }
     }
 
     // Merges each pair of neighbouring keys. Buckets are visited in key order so the merge never depends on dictionary
@@ -340,9 +357,9 @@ internal sealed class QuantileSketch
 
         public int PatientCount => _patients?.Count ?? 0;
 
-        public void Add(double value, ulong? patient)
+        public void Add(double value, ulong? patient, long count)
         {
-            Count++;
+            Count += count;
             Min = Math.Min(Min, value);
             Max = Math.Max(Max, value);
             if (patient is { } key && patientCap > 0)

@@ -16,6 +16,9 @@ public sealed record ChainSpec
     [JsonRequired]
     public double Share { get; init; }
 
-    /// <summary>Children of a parent that has any (numeric, at least 1; rounded to the nearest count).</summary>
+    /// <summary>
+    /// Children of a parent that has any (numeric, at least 1; rounded to the nearest count). For
+    /// <c>requestToAdministration</c> they are the doses planned; those due after the discharge are not given.
+    /// </summary>
     public DistributionSpec Children { get; init; } = null!;
 }

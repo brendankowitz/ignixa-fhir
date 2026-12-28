@@ -9,10 +9,11 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Tests.Support;
 using Ignixa.FhirFakes.Cohort.Tests.Verification;
 using Ignixa.FhirFakes.Cohort.Verification;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.Determinism;
 using Shouldly;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
@@ -357,6 +358,28 @@ public class MessinessAnalyzerTests
     }
 
     [Fact]
+    public void GivenCancelledResults_WhenLearned_ThenTheyAreNoTrialsOfACorrection()
+    {
+        // Arrange: every fifth lab result of a run was never performed.
+        EffectiveModel model = EngineRuns.GoldenModel;
+        InMemoryResourceWriter writer = EngineRuns.GenerateRun(model, Seed, 0, 60);
+        int performed = 0;
+        List<CorpusRecord> records = [.. Records(writer, ResourceKind.LabObservation, (line, resource) =>
+        {
+            resource["status"] = line % 5 == 0 ? "cancelled" : "final";
+            performed += line % 5 == 0 ? 0 : 1;
+        })];
+
+        // Act
+        JsonObject learned = Learn(model, records);
+
+        // Assert
+        Trials(learned, "CorrectedStatus", "LabObservation").ShouldBe(performed);
+        Trials(learned, "BoilerplateNarrative", "LabObservation").ShouldBeGreaterThan(performed);
+        Unclassified(learned).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void GivenANarrativeOnEveryRecordOfAKind_WhenLearned_ThenItIsTheKindsShapeWhileARareOneElsewhereIsUnclassified()
     {
         // Arrange: compound Medications carry a narrative by shape; one ED vital sign carrying one is an oddity.
@@ -415,6 +438,6 @@ public class MessinessAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 }

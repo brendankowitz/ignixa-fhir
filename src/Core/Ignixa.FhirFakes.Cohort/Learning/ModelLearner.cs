@@ -22,11 +22,11 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// model unless given; <c>ModelLoader.Load([base, learned])</c>): sections the learner does not learn keep their base
 /// values. Panels are re-weighted over the base model's panel definitions when those explain the corpus's lab draws, else
 /// derived from the corpus's co-drawn codes and set to replace the base panels.</para>
-/// <para>The corpus <c>support</c> record is <c>{basis: "learned", minPatientsPerCell, patients, records, references,
-/// unresolvedRecords, unresolvedRecordsByResourceType}</c>; records whose kind does not resolve are counted there and
-/// otherwise ignored. <c>references</c> counts <c>{"&lt;path&gt;": {total, resolved}}</c> over every record, resolved
-/// or not: a diagnostic for verification, not part of any model section. The output depends only on the multiset of
-/// records, never their order, and every object's keys are ordinal-sorted.</para>
+/// <para>The corpus <c>support</c> record is <c>{basis: "learned", minPatientsPerCell, patients}</c> beside every section's.
+/// Every number in the layer rests on at least <see cref="LearnOptions.MinPatientsPerCell"/> patients, and no count in it
+/// lets a suppressed group be derived: patients are rounded down to a multiple of that minimum and every other count of
+/// records or patients is left out. Records whose kind does not resolve are ignored. The output depends only on the multiset
+/// of records, never their order, and every object's keys are ordinal-sorted.</para>
 /// <para>Catalogued faults are counted, never learned as data: an exact copy of an earlier record (but for its id) is
 /// counted and otherwise ignored; sentinel and implausible values are dropped and float noise is snapped back before values are learned; a unit
 /// is learned by its UCUM code when it has a known one. The <c>messiness</c> section holds the fault rates and the
@@ -108,12 +108,12 @@ public sealed class ModelLearner
     }
 
     private ModelLearner(KindMap kinds, LearnOptions options, CohortModel baseModel, bool forVerification)
-        : this(kinds, options, new StayCensus(), FaultsFor(options, baseModel, forVerification), baseModel, derivePanels: !forVerification)
+        : this(kinds, options, new StayCensus(), FaultsFor(options, baseModel, forVerification), baseModel, forVerification)
     {
     }
 
-    private ModelLearner(KindMap kinds, LearnOptions options, StayCensus census, FaultCensus faults, CohortModel baseModel, bool derivePanels)
-        : this(kinds, options, BuiltInAnalyzers(census, faults, options, baseModel, derivePanels), census, faults)
+    private ModelLearner(KindMap kinds, LearnOptions options, StayCensus census, FaultCensus faults, CohortModel baseModel, bool forVerification)
+        : this(kinds, options, BuiltInAnalyzers(census, faults, options, baseModel, forVerification), census, faults)
     {
     }
 
@@ -250,7 +250,7 @@ public sealed class ModelLearner
 
     /// <summary>
     /// Completes every analyzer in registration order and returns the learned model layer, with every object's keys
-    /// ordinal-sorted. Call once.
+    /// ordinal-sorted and only publishable support. Call once.
     /// </summary>
     /// <exception cref="InvalidDataException">An analyzer failed while completing with a data error (<see cref="InvalidDataException"/>,
     /// <see cref="JsonException"/> or <see cref="FormatException"/>). The message names the analyzer and carries the
@@ -261,7 +261,15 @@ public sealed class ModelLearner
     /// <exception cref="InvalidOperationException">The learner has already completed or faulted; or an analyzer broke its
     /// output contract (did not record its section's support, wrote outside its section or wrote a non-finite number), also
     /// a defect of the learner, after which the learner faults.</exception>
-    public JsonObject Complete()
+    public JsonObject Complete() => PublishedSupport.Of(CompleteExact());
+
+    /// <summary>
+    /// As <see cref="Complete"/>, with the exact counts in <c>support</c> a verifier needs: each cell's patients and records,
+    /// the records of every oddity, and <c>{records, references, unresolvedRecords, unresolvedRecordsByResourceType}</c> of the
+    /// corpus, where <c>references</c> counts <c>{"&lt;path&gt;": {total, resolved}}</c> over every record, resolved or not.
+    /// They disclose groups the layer suppresses, so this layer is never written out.
+    /// </summary>
+    internal JsonObject CompleteExact()
     {
         ThrowUnlessOpen();
         try
@@ -316,24 +324,26 @@ public sealed class ModelLearner
     /// Creates a learner for a sample verified against <paramref name="expected"/> (<see cref="Verification.ModelVerifier"/>):
     /// as the public constructor, except that panels are only ever weighed over the expected model's panels, never
     /// derived, so a sample whose draws fall mostly on thin panels still yields panels named and composed as the model's,
-    /// and that a code too thin for the fault census to know its own system is held to the one the model declares for it.
+    /// that a code too thin for the fault census to know its own system is held to the one the model declares for it, that
+    /// ICU stays and doses are taken as recorded, cut by the discharge as the engine cuts them, not as drawn, and that the
+    /// exact support counts the patients with each drug and each of the model's compounds.
     /// </summary>
     internal static ModelLearner ForVerification(KindMap kinds, LearnOptions options, CohortModel expected) =>
         new(kinds, options, expected ?? throw new ArgumentNullException(nameof(expected)), forVerification: true);
 
     // The section analyzers, in the order they observe and complete; the order is part of the learned output's contract.
-    private static IReadOnlyList<IModelSectionAnalyzer> BuiltInAnalyzers(StayCensus census, FaultCensus faults, LearnOptions options, CohortModel baseModel, bool derivePanels)
+    private static IReadOnlyList<IModelSectionAnalyzer> BuiltInAnalyzers(StayCensus census, FaultCensus faults, LearnOptions options, CohortModel baseModel, bool forVerification)
     {
-        var items = new ItemAnalyzer(options, faults);
+        var items = new ItemAnalyzer(options, faults, forVerification ? baseModel.Items.Compound : null);
         return
         [
             new PopulationAnalyzer(census),
             new TimelineAnalyzer(census),
-            new TopologyAnalyzer(census),
+            new TopologyAnalyzer(census, asObserved: forVerification),
             new VolumeAnalyzer(census),
-            new ChainAnalyzer(),
             items,
-            new PanelAnalyzer(baseModel.Panels, faults, items, derivePanels: derivePanels),
+            new ChainAnalyzer(forVerification ? null : new DoseCuts(census, items, baseModel.Items.Drug)),
+            new PanelAnalyzer(baseModel.Panels, faults, items, derivePanels: !forVerification),
             new BaselineAnalyzer(faults),
             new MessinessAnalyzer(faults),
         ];

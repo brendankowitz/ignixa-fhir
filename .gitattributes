@@ -7,3 +7,4 @@ src/Sparky.Specification/Generated/*.g.cs linguist-generated=true
 
 # Cohort goldens are compared byte-for-byte; never convert their line endings
 test/Ignixa.FhirFakes.Cohort.Tests/Goldens/** -text
+test/Ignixa.FhirFakes.Tests/Determinism/Goldens/** -text

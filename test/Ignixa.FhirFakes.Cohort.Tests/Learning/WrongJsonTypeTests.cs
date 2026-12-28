@@ -66,7 +66,7 @@ public class WrongJsonTypeTests
                 }
 
                 learner.Observe(new CorpusRecord(source, 2, Encoding.UTF8.GetBytes(mutated.ToJsonString())));
-                learner.Complete();
+                learner.CompleteExact();
             });
 
             if (failure is InvalidDataException data)

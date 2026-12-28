@@ -10,7 +10,10 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json.Nodes;
+using Ignixa.FhirFakes.Cohort.Engine;
+using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.Cohort.Tests.Support;
 using Ignixa.FhirFakes.Cohort.Tests.Verification;
 using Ignixa.FhirFakes.Cohort.Verification;
 using Shouldly;
@@ -22,15 +25,16 @@ namespace Ignixa.FhirFakes.Cohort.Tests.Learning;
 /// The central correctness test of learning: <c>learn(generate(M)) ≈ M</c>. The shipped default model generates 10,000
 /// patients at a fixed seed and at the model's own messiness (the default fault rates), streamed straight into the learner
 /// with no files, and every section of the learned layer, fault rates included, is verified against the model with the
-/// model's own thresholds. Once under the default fidelity, and once with labs and charting at the correlated tier so that
-/// panel correlations and baselines carry real values: the learner keeps sentinel, implausible and noisy values and
-/// duplicate copies out of them, so the faults do not bias them.
+/// model's own thresholds. Under the default correlated tiers every volume group is generated, and panel correlations and
+/// baselines carry real values: the learner keeps sentinel, implausible and noisy values and duplicate copies out of them,
+/// so the faults do not bias them. Under the independent tier, where those must be learned as zero, only the lab and charting
+/// groups are: a tier changes no other kind's bytes (<see cref="Engine.FidelityTierTests"/>).
 /// </summary>
 /// <remarks>
 /// <para>Chart density is 0.05. The other high-volume groups (labs, medication orders and their administrations, ICU
 /// medications, ICU outputs) are thinned to a tenth so a tier's run takes a few minutes; both tiers are
-/// generated and learned in parallel on first use. Every other group keeps its full density.</para>
-/// <para>Skipped checks are listed in the test output. Only two reasons are expected: cells the learner suppressed below
+/// generated and learned in parallel on first use. Every other group of a tier's run keeps its full density.</para>
+/// <para>Skipped checks are listed in the test output. Under the correlated tiers only two reasons are expected: cells the learner suppressed below
 /// <c>minPatientsPerCell</c> (rare cultures and their antibiotics, and the corrected status of microbiology results,
 /// which too few patients show at a rate of one in a thousand), and the drug formulary, which is not learned from a
 /// sample with compound picks. They are asserted exactly, so the gate cannot pass by skipping. No messiness is left
@@ -55,9 +59,29 @@ public class RoundTripTests(ITestOutputHelper output)
         }
         """;
 
-    private const string Suppressed = "skipped: suppressed";
+    // The volume groups neither the labs nor the charting provider writes.
+    private const string LabsAndChartingPatch = """
+        {
+          "volumes": {
+            "diagnosis": null, "edDiagnosis": null, "procedure": null, "edProcedure": null, "procedureEvent": null, "medication": null,
+            "edMedication": null, "edMedicationStatement": null, "icuMedication": null, "microbiology": null
+          },
+          "chains": null,
+          "items": {
+            "diagnosis": null, "procedure": null, "edProcedure": null, "icuProcedure": null, "drug": null, "compound": null,
+            "homeMedication": null, "microTest": null, "organism": null, "antibiotic": null
+          }
+        }
+        """;
 
-    // Every skip at this seed, the same under both tiers, in report order: the formulary, then cells below 10 patients (two
+    private const string Suppressed = "skipped: suppressed";
+    private const string NotObserved = "skipped: not observed in the sample";
+
+    // The kinds of LabsAndChartingPatch's run a fault can apply to.
+    private static readonly ResourceKind[] LabAndChartingKinds =
+        [ResourceKind.HospitalEncounter, ResourceKind.LabSpecimen, ResourceKind.LabObservation, .. EngineRuns.ChartingKinds];
+
+    // Every skip of the correlated run at this seed, in report order: the formulary, then cells below 10 patients (two
     // culture tests' positivity, eight rarely tested antibiotics' two shares, and the corrected-status rate of the three
     // microbiology result kinds, whose few corrected results rest on too few patients). Exact, so the gate cannot pass by
     // skipping more.
@@ -71,6 +95,17 @@ public class RoundTripTests(ITestOutputHelper output)
         ("$.messiness.faults.CorrectedStatus.MicrobiologyTestObservation", Suppressed),
         ("$.messiness.faults.CorrectedStatus.MicrobiologyOrganismObservation", Suppressed),
         ("$.messiness.faults.CorrectedStatus.MicrobiologySusceptibilityObservation", Suppressed),
+    ];
+
+    // Every skip of the lab and charting run, in report order: the sections and faults of the kinds it does not generate.
+    private static readonly (string Path, string Note)[] LabsAndChartingExpectedSkips =
+    [
+        .. ChainNames.All.Select(chain => ($"$.chains.{chain}.share", NotObserved)),
+        .. ((string[])["diagnosis", "procedure", "edProcedure", "icuProcedure", "homeMedication", "organism", "drug", "microTest", "antibiotic"])
+            .Select(catalog => ($"$.items.{catalog}", NotObserved)),
+        .. FaultCatalogue.All.SelectMany(fault => fault.AppliesTo
+            .Where(kind => !LabAndChartingKinds.Contains(kind))
+            .Select(kind => ($"$.messiness.faults.{fault.Name}.{ResourceKinds.Get(kind).Name}", NotObserved))),
     ];
 
     // Every part the verifier checks: the model sections and the closed catalogue ($.support) by their JSONPaths, and the
@@ -101,8 +136,8 @@ public class RoundTripTests(ITestOutputHelper output)
         }
 
         report.Checks.Where(check => check.Status == CheckStatus.Fail).ShouldBeEmpty(report.ToMarkdown());
-        skipped.Select(check => (check.Path, check.Note!)).ShouldBe(ExpectedSkips);
-        foreach (string section in Sections)
+        skipped.Select(check => (check.Path, check.Note!)).ShouldBe(tier == FidelitySection.Correlated ? ExpectedSkips : LabsAndChartingExpectedSkips);
+        foreach (string section in tier == FidelitySection.Correlated ? Sections : Sections.Where(section => section != "chains"))
         {
             report.Checks.ShouldContain(check => check.Status == CheckStatus.Pass && Section(check) == section, section);
         }
@@ -122,6 +157,11 @@ public class RoundTripTests(ITestOutputHelper output)
         Parallel.For(0, tiers.Length, i =>
         {
             EffectiveModel model = VerifierSamples.Patched(VerifierSamples.Patched(ModelLoader.LoadDefault(), DensityPatch), TierPatch(tiers[i]));
+            if (tiers[i] != FidelitySection.Correlated)
+            {
+                model = VerifierSamples.Patched(model, LabsAndChartingPatch);
+            }
+
             var stopwatch = Stopwatch.StartNew();
             (JsonObject learned, long records) = VerifierSamples.LearnInProcess(model, model, Patients, Seed);
             roundTrips[i] = new RoundTrip(model, learned, records, stopwatch.Elapsed);

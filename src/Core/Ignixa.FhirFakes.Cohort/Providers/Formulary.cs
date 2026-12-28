@@ -37,14 +37,14 @@ internal sealed class Formulary
         var weights = new Dictionary<string, double>(StringComparer.Ordinal);
         foreach ((string code, DrugSpec drug) in items.Drug)
         {
-            entries.Add(DrugKeyPrefix + code, new FormularyEntry(isCompound: false, code, new MedicationConcept(code, drug.Display, drug.System), Dosage(drug.Dosing)));
+            entries.Add(DrugKeyPrefix + code, Entry(isCompound: false, code, new MedicationConcept(code, drug.Display, drug.System), drug.Dosing));
             weights.Add(DrugKeyPrefix + code, drug.Weight);
         }
 
         foreach ((string name, CompoundSpec compound) in items.Compound)
         {
             var concept = new MedicationConcept(compound.Code, compound.Display, compound.System);
-            entries.Add(CompoundKeyPrefix + name, new FormularyEntry(isCompound: true, compound.IngredientSetKey, concept, Dosage(compound.Dosing)));
+            entries.Add(CompoundKeyPrefix + name, Entry(isCompound: true, compound.IngredientSetKey, concept, compound.Dosing));
             weights.Add(CompoundKeyPrefix + name, compound.Weight);
         }
 
@@ -56,17 +56,17 @@ internal sealed class Formulary
     /// <summary>Picks an entry for draw <paramref name="u"/> with probability proportional to its weight.</summary>
     public FormularyEntry Pick(double u) => _entries[_picker.Pick(u)];
 
-    // The validated model guarantees a known frequency.
-    private static DosageTemplate? Dosage(DosingSpec? dosing) => dosing is null
-        ? null
-        : new DosageTemplate(
-            dosing.Dose,
-            dosing.Unit,
-            dosing.Route,
-            dosing.Method,
-            dosing.Frequency,
-            DosingFrequency.DosesPerDay(dosing.Frequency)!.Value,
-            dosing.InfusionMinutes,
-            dosing.Rate,
-            dosing.RateUnit);
+    private static FormularyEntry Entry(bool isCompound, string key, MedicationConcept concept, DosingSpec? dosing)
+    {
+        if (dosing is null)
+        {
+            return new FormularyEntry(isCompound, key, concept, dosage: null, dosesPerDay: null, infusion: null);
+        }
+
+        // The validated model guarantees a known frequency.
+        int dosesPerDay = DosingFrequency.DosesPerDay(dosing.Frequency)!.Value;
+        var dosage = new DosageTemplate(
+            dosing.Dose, dosing.Unit, dosing.Route, dosing.Method, dosing.Frequency, dosesPerDay, dosing.InfusionMinutes, dosing.Rate, dosing.RateUnit);
+        return new FormularyEntry(isCompound, key, concept, dosage, dosesPerDay, Infusion.Of(dosing));
+    }
 }

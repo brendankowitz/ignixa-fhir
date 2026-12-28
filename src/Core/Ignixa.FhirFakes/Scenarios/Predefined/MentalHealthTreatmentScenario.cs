@@ -46,11 +46,12 @@ public static class MentalHealthTreatmentScenario
     }
 
     /// <summary>
-    /// Generates a standard depression screening and treatment scenario with probabilistic outcomes.
+    /// Generates a depression screening and treatment scenario, with probabilistic outcomes, for a patient who screens
+    /// positive.
     ///
     /// Timeline:
-    /// 1. Initial screening with PHQ-9 (probabilistic severity distribution)
-    /// 2. If PHQ-9 >= 10: Major depressive disorder diagnosis
+    /// 1. Initial screening with a positive PHQ-9 (10 or more; probabilistic severity distribution)
+    /// 2. Major depressive disorder diagnosis
     /// 3. Additional assessments: GAD-7 and suicide risk
     /// 4. Week 1: Start SSRI medication + psychotherapy referral
     /// 5. Week 4: Follow-up with repeat PHQ-9
@@ -68,7 +69,7 @@ public static class MentalHealthTreatmentScenario
     {
         ArgumentNullException.ThrowIfNull(schemaProvider);
 
-        var builder = new ScenarioBuilder(schemaProvider)
+        return new ScenarioBuilder(schemaProvider)
             .WithName("Depression Screening and Treatment")
             .WithDescription("Patient screened for depression with PHQ-9, diagnosed with major depressive disorder, treated with SSRI and psychotherapy, monitored with follow-up assessments.")
 
@@ -87,25 +88,13 @@ public static class MentalHealthTreatmentScenario
             // Initial screening visit
             .AddEncounter("Mental health screening - feeling down, loss of interest")
 
-            // PHQ-9 screening with probabilistic severity distribution
+            // Positive PHQ-9 screening: of all patients screened, 20% score moderate, 7% moderately severe and 3% severe,
+            // so these are their shares of the 30% who screen positive
             .AddState(ProbabilisticBranchState.Create(
-                (0.40, CreatePHQ9Observation("minimal", 0, 4)),      // 40% minimal depression
-                (0.30, CreatePHQ9Observation("mild", 5, 9)),         // 30% mild depression
-                (0.20, CreatePHQ9Observation("moderate", 10, 14)),   // 20% moderate depression
-                (0.07, CreatePHQ9Observation("moderately_severe", 15, 19)),  // 7% moderately severe
-                (0.03, CreatePHQ9Observation("severe", 20, 27))      // 3% severe depression
-            ));
-
-        // Only proceed with diagnosis and treatment if PHQ-9 >= 10 (moderate or higher)
-        return builder
-            .AddState(new GuardState
-            {
-                Name = "Check_PHQ9_Threshold",
-                ConditionType = ConditionType.AttributeValue,
-                AttributeName = "phq9_score",
-                Operator = ComparisonOperator.GreaterThanOrEqualTo,
-                TargetValue = 10
-            })
+                (0.20 / 0.30, CreatePHQ9Observation("moderate", 10, 14)),
+                (0.07 / 0.30, CreatePHQ9Observation("moderately_severe", 15, 19)),
+                (0.03 / 0.30, CreatePHQ9Observation("severe", 20, 27))
+            ))
 
             // Diagnosis phase
             .AddConditionOnset(MentalHealthCodes.MajorDepressiveDisorder, severity: 2, assignToAttribute: "depression_condition")

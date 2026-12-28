@@ -303,6 +303,37 @@ public sealed class PlanCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task GivenATargetSizeBelowOnePatient_WhenPlanned_ThenErrorSayingSoAndNoPlanFile()
+    {
+        // Act
+        CliResult result = await Plan("--target-size", "1KB", Calibration, "2", "--out", PlanPath);
+
+        // Assert
+        result.Exit.ShouldBe(ExitCodes.Error);
+        result.Error.ShouldContain("--target-size");
+        result.Error.ShouldContain("smaller than one patient");
+        result.Output.ShouldBeEmpty();
+        File.Exists(PlanPath).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task GivenPlan_WhenInvoked_ThenControlReturnsBeforeItsWorkIsDoneSoCtrlCIsHandled()
+    {
+        // Arrange
+        using var output = new CallerReturnedWriter();
+
+        // Act
+        Task<int> plan = PlanCommand.Create()
+            .Parse(["--patients", "10", Calibration, "1"])
+            .InvokeAsync(new InvocationConfiguration { Output = output, Error = TextWriter.Null });
+        output.CallerReturned();
+
+        // Assert
+        (await plan).ShouldBe(ExitCodes.Ok);
+        output.WroteAfterReturn.ShouldBe(true);
+    }
+
+    [Fact]
     public async Task GivenInvalidModel_WhenPlanned_ThenErrorAndNoPlanFile()
     {
         // Arrange

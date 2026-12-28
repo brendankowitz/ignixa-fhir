@@ -4,7 +4,9 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Text.Json.Nodes;
+using Bogus;
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Generation;
 using Ignixa.Models;
 using Ignixa.Serialization.SourceNodes;
 
@@ -14,6 +16,9 @@ namespace Ignixa.FhirFakes.Scenarios;
 /// Holds the state of a scenario during and after generation.
 /// Contains the patient, all generated resources, timeline, and attributes.
 /// </summary>
+/// <remarks>
+/// Not thread-safe: draws and ids advance per-purpose counters, so a context must be used by one thread at a time.
+/// </remarks>
 public sealed class ScenarioContext
 {
     private readonly List<ResourceJsonNode> _encounters = [];
@@ -35,7 +40,98 @@ public sealed class ScenarioContext
     private readonly List<ScenarioEvent> _timeline = [];
     private readonly Dictionary<string, object> _attributes = [];
     private readonly Dictionary<string, ResourceJsonNode> _stateResources = [];
+    private readonly GenerationEntropy _entropy;
     private ResourceRegistry? _registry;
+
+    /// <summary>
+    /// Creates a context with the options of an enclosing <see cref="ScenarioCatalog"/> invocation, else seed 0 and
+    /// <see cref="FakeClock.Reference"/>.
+    /// </summary>
+    public ScenarioContext()
+        : this(AmbientGenerationOptions.Capture())
+    {
+    }
+
+    /// <summary>
+    /// Creates a context whose ids, random draws and timestamps are determined by <paramref name="options"/> and, during a
+    /// <see cref="ScenarioCatalog"/> invocation, the scenario's id.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The clock's current instant is less than one year after
+    /// <see cref="DateTime.MinValue"/>, so the default <see cref="CurrentTime"/> (one year earlier) cannot be
+    /// represented.</exception>
+    public ScenarioContext(FakeGenerationOptions options)
+        : this(options, AmbientGenerationOptions.CurrentScope)
+    {
+    }
+
+    /// <summary>
+    /// Creates a context keyed under <paramref name="invocationScope"/>, for callers that captured the enclosing
+    /// invocation earlier; <see langword="null"/> keys it by the options alone.
+    /// </summary>
+    internal ScenarioContext(FakeGenerationOptions options, string? invocationScope)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        _entropy = new GenerationEntropy(options, invocationScope);
+        CurrentTime = Now.AddYears(-1);
+    }
+
+    private ScenarioContext(AmbientGenerationOptions.Ambient? ambient)
+        : this(ambient?.Options ?? FakeGenerationOptions.Default, ambient?.ScopeSegment)
+    {
+    }
+
+    /// <summary>
+    /// Gets the run seed.
+    /// </summary>
+    public int Seed => _entropy.Seed;
+
+    /// <summary>
+    /// Gets the clock behind generated timestamps.
+    /// </summary>
+    public TimeProvider Clock => _entropy.Clock;
+
+    /// <summary>
+    /// Gets the current instant of <see cref="Clock"/> in UTC. Unlike <see cref="CurrentTime"/>, it does not advance
+    /// with the simulation.
+    /// </summary>
+    public DateTime Now => Clock.GetUtcNow().UtcDateTime;
+
+    /// <summary>
+    /// Gets the keyed entropy for this run; <see cref="ScenarioStateRunner"/> scopes it to each executing state.
+    /// </summary>
+    internal GenerationEntropy Entropy => _entropy;
+
+    /// <summary>
+    /// Creates a randomizer for <paramref name="purpose"/> within the executing state. Each call returns a new
+    /// stream keyed by (seed, state, purpose, call count), so draws are reproducible and independent of other states.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="purpose"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="purpose"/> is empty.</exception>
+    public Randomizer CreateRandomizer(string purpose) => new(_entropy.NextSeed(purpose));
+
+    /// <summary>
+    /// Creates a Bogus <see cref="Faker"/> for <paramref name="purpose"/> within the executing state, keyed like
+    /// <see cref="CreateRandomizer"/>, whose relative date helpers and <see cref="Faker.Person"/> are anchored to
+    /// <see cref="Clock"/>.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="purpose"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="purpose"/> is empty.</exception>
+    public Faker CreateFaker(string purpose) => GenerationEntropy.CreateFaker(_entropy.NextSeed(purpose), Clock);
+
+    /// <summary>
+    /// Returns a new id for a <paramref name="resourceType"/> resource created by the executing state. Ids are
+    /// UUID version 8 text derived from (seed, state, resource type, call count).
+    /// </summary>
+    /// <remarks>
+    /// Only a <see cref="ScenarioBuilder"/> or another generator marks a state as executing. When
+    /// <see cref="States.ScenarioState.Execute"/> is called directly, ids derive from (seed, resource type, call count), so
+    /// the first resource of a type gets the same id in every context with the same seed. Give each such context its own
+    /// seed when their resources are combined. <see cref="CreateRandomizer"/> and <see cref="CreateFaker"/> repeat likewise.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="resourceType"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="resourceType"/> is empty.</exception>
+    public string NewId(string resourceType) => _entropy.NextId(resourceType);
 
     /// <summary>
     /// Gets or sets the scenario name.
@@ -54,9 +150,9 @@ public sealed class ScenarioContext
 
     /// <summary>
     /// Gets or sets the current simulation time.
-    /// Used for temporal sequencing of resources.
+    /// Used for temporal sequencing of resources. Defaults to one year before <see cref="Now"/>.
     /// </summary>
-    public DateTime CurrentTime { get; set; } = DateTime.UtcNow.AddYears(-1);
+    public DateTime CurrentTime { get; set; }
 
     /// <summary>
     /// Gets or sets the patient's birth date.
@@ -207,18 +303,7 @@ public sealed class ScenarioContext
     /// Gets the current age of the patient in years.
     /// Uses calendar-correct arithmetic (AddYears) instead of fractional days.
     /// </summary>
-    public int CurrentAge
-    {
-        get
-        {
-            var age = CurrentTime.Year - BirthDate.Year;
-            if (CurrentTime < BirthDate.AddYears(age))
-            {
-                age--;
-            }
-            return age;
-        }
-    }
+    public int CurrentAge => AgeHelper.AgeAsOf(BirthDate, CurrentTime);
 
     /// <summary>
     /// Sets the resource registry for automatic resource tracking.

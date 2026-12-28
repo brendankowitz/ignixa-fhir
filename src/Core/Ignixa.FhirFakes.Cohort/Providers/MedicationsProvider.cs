@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -25,16 +26,16 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// <para>
 /// Counts: hospital and ED kinds by the hospital stay's LOS bin (an ED visit is binned by the stay it leads to); ICU
 /// administrations by the ICU segment's LOS bin, like charting. A request has dispenses with probability
-/// <c>requestToDispense.share</c> and then <c>children</c> of them (at least 1), and likewise administrations, each by
-/// its own draws, so the two chains are independent and changing one leaves the other and the orders unchanged.
+/// <c>requestToDispense.share</c> and then <c>children</c> of them (at least 1), and likewise administrations, whose
+/// <c>children</c> are the doses planned: those due after the discharge are not given (<see cref="DoseSchedule"/>). Each
+/// chain has its own draws, so the two are independent and changing one leaves the other and the orders unchanged.
 /// </para>
 /// <para>
-/// Times: an order is authored at a uniform instant in the stay; its dispenses are handed over and its administrations
-/// given at uniform instants between the order and the discharge, with the order's medication and the hospital
-/// encounter as context. ED dispenses fall within the ED visit; a visit's statements share one reconciliation instant
-/// within it and never repeat a code. ICU administrations run over a period that starts at a uniform instant in the
-/// ICU stay and, for an infusion, ends at a uniform instant between its start and the ICU stay's end, so a zero-length ICU
-/// stay gives a zero-length period at its start.
+/// Times: an order is authored at a uniform instant in the stay; its dispenses are handed over at uniform instants between
+/// the order and the discharge and its administrations given on the order's frequency from the order on
+/// (<see cref="DoseSchedule"/>), with the order's medication and the hospital encounter as context. ED dispenses fall within the ED visit; a visit's statements share one reconciliation instant
+/// within it and never repeat a code. An ICU administration is given at a uniform instant in the ICU stay or, for an
+/// infusion, over the time its dose takes at its rate, within the ICU stay (<see cref="Infusion"/>).
 /// </para>
 /// <para>
 /// Shapes: an order references the pick's Medication in the patient's facility catalog, except a share
@@ -82,7 +83,6 @@ internal sealed class MedicationsProvider : ICohortProvider
     private const ulong IcuAdministrationCountScope = 16;
     private const ulong IcuAdministrationMedicationScope = 17;
     private const ulong IcuAdministrationStartScope = 18;
-    private const ulong IcuAdministrationEndScope = 19;
     private const ulong RequestFormScope = 20;
     private const ulong RequestValidityScope = 21;
     private const ulong RequestDoseScope = 22;
@@ -189,6 +189,25 @@ internal sealed class MedicationsProvider : ICohortProvider
         }
     }
 
+    /// <summary>The administrations of each administered order <see cref="Generate"/> writes for <paramref name="patient"/>.</summary>
+    internal IEnumerable<int> AdministrationCounts(PatientContext patient)
+    {
+        foreach (StaySkeleton stay in patient.Skeleton.Stays)
+        {
+            int orders = _requests?.Count(stay, patient.Uniform(ProviderId, RequestCountScope, (ulong)stay.Ordinal)) ?? 0;
+            for (int n = 0; n < orders; n++)
+            {
+                ulong slot = PatientContext.Slot(stay.Ordinal, n);
+                (FormularyEntry entry, long authoredOn) = Order(patient, stay, slot);
+                int count = AdministrationCount(patient, slot, new DoseSchedule(authoredOn, stay.DischargeEpoch, entry.DosesPerDay));
+                if (count > 0)
+                {
+                    yield return count;
+                }
+            }
+        }
+    }
+
     private static string LocalKey(int ordinal, string tag, int n) => string.Create(CultureInfo.InvariantCulture, $"stay:{ordinal}:{tag}:{n}");
 
     private static string ChildLocalKey(int ordinal, int n, string tag, int k) =>
@@ -208,8 +227,7 @@ internal sealed class MedicationsProvider : ICohortProvider
         for (int n = 0; n < count; n++)
         {
             ulong slot = PatientContext.Slot(stay.Ordinal, n);
-            FormularyEntry entry = _formulary!.Pick(patient.Uniform(ProviderId, RequestMedicationScope, slot));
-            long authoredOn = StayVolume.Within(stay.AdmitEpoch, stay.DischargeEpoch, patient.Uniform(ProviderId, RequestAuthoredScope, slot));
+            (FormularyEntry entry, long authoredOn) = Order(patient, stay, slot);
             string key = LocalKey(stay.Ordinal, "rx", n);
             string id = patient.Id(ResourceKind.MedicationRequest, key);
             ResourceFaults faults = patient.Faults(ResourceKind.MedicationRequest, key, id);
@@ -241,12 +259,20 @@ internal sealed class MedicationsProvider : ICohortProvider
                 WriteDispenses(patient, writer, stay, n, in request, entry, dispenses.Count(patient.Uniform(ProviderId, DispenseCountScope, slot)));
             }
 
-            if (_administrations is { } administrations && administrations.HasChildren(patient.Uniform(ProviderId, AdministrationChainScope, slot)))
-            {
-                WriteAdministrations(patient, writer, stay, n, in request, entry, administrations.Count(patient.Uniform(ProviderId, AdministrationCountScope, slot)));
-            }
+            WriteAdministrations(patient, writer, stay, n, in request, entry);
         }
     }
+
+    // What the order of slot is for and when it is authored.
+    private (FormularyEntry Entry, long AuthoredOn) Order(PatientContext patient, StaySkeleton stay, ulong slot) => (
+        _formulary!.Pick(patient.Uniform(ProviderId, RequestMedicationScope, slot)),
+        StayVolume.Within(stay.AdmitEpoch, stay.DischargeEpoch, patient.Uniform(ProviderId, RequestAuthoredScope, slot)));
+
+    // The administrations of the order of slot: 0 for one never administered.
+    private int AdministrationCount(PatientContext patient, ulong slot, in DoseSchedule schedule) =>
+        _administrations is { } administrations && administrations.HasChildren(patient.Uniform(ProviderId, AdministrationChainScope, slot))
+            ? schedule.Count(administrations.Count(patient.Uniform(ProviderId, AdministrationCountScope, slot)))
+            : 0;
 
     // Whether a catalog order of slot carries the element drawn at scope, of share of all orders.
     private bool CatalogOrderCarries(PatientContext patient, ulong scope, ulong slot, double share) =>
@@ -281,9 +307,11 @@ internal sealed class MedicationsProvider : ICohortProvider
         }
     }
 
-    private void WriteAdministrations(PatientContext patient, IResourceWriter writer, StaySkeleton stay, int n, in MedicationRequestValues request, FormularyEntry entry, int count)
+    private void WriteAdministrations(PatientContext patient, IResourceWriter writer, StaySkeleton stay, int n, in MedicationRequestValues request, FormularyEntry entry)
     {
         ulong slot = PatientContext.Slot(stay.Ordinal, n);
+        var schedule = new DoseSchedule(request.AuthoredOn, stay.DischargeEpoch, entry.DosesPerDay);
+        int count = AdministrationCount(patient, slot, in schedule);
         for (int k = 0; k < count; k++)
         {
             string key = ChildLocalKey(stay.Ordinal, n, "admin", k);
@@ -295,7 +323,7 @@ internal sealed class MedicationsProvider : ICohortProvider
                 Medication: entry.Concept,
                 PatientId: patient.PatientId,
                 EncounterId: request.EncounterId,
-                EffectiveStart: StayVolume.Within(request.AuthoredOn, stay.DischargeEpoch, patient.Uniform(ProviderId, ChildScope(AdministrationTimeTag, k), slot)),
+                EffectiveStart: schedule.GivenAt(k, patient.Uniform(ProviderId, ChildScope(AdministrationTimeTag, k), slot)),
                 EffectiveEnd: null,
                 RequestId: request.Id,
                 EffectivePrecision: LeafFaults.Time(in faults),
@@ -350,7 +378,7 @@ internal sealed class MedicationsProvider : ICohortProvider
                 Id: id,
                 IdentifierValue: patient.Identifier(ResourceKind.EdMedicationStatement, [stay.Ordinal, n]),
                 Code: codes.Code(code),
-                Display: faults.Inject(FaultKind.PlaceholderText) ? LeafFaults.Placeholder : LeafFaults.Text(in faults, codes.Display(code)),
+                Display: faults.Inject(FaultKind.PlaceholderText) ? FaultValues.Placeholder : LeafFaults.Text(in faults, codes.Display(code)),
                 PatientId: patient.PatientId,
                 EncounterId: encounterId,
                 DateAsserted: asserted,
@@ -375,7 +403,15 @@ internal sealed class MedicationsProvider : ICohortProvider
         {
             ulong slot = PatientContext.Slot(stay.Ordinal, n);
             FormularyEntry entry = _formulary!.Pick(patient.Uniform(ProviderId, IcuAdministrationMedicationScope, slot));
-            long start = StayVolume.Within(icuStart, icuEnd, patient.Uniform(ProviderId, IcuAdministrationStartScope, slot));
+            double startDraw = patient.Uniform(ProviderId, IcuAdministrationStartScope, slot);
+            long start = StayVolume.Within(icuStart, icuEnd, startDraw);
+            long? end = null;
+            ScaledDecimal? given = null;
+            if (entry.Infusion is { } infusion)
+            {
+                (start, end, given) = infusion.Within(icuStart, icuEnd, startDraw);
+            }
+
             string key = LocalKey(stay.Ordinal, "icu-admin", n);
             string id = patient.Id(ResourceKind.IcuMedicationAdministration, key);
             ResourceFaults faults = patient.Faults(ResourceKind.IcuMedicationAdministration, key, id);
@@ -386,12 +422,11 @@ internal sealed class MedicationsProvider : ICohortProvider
                 PatientId: patient.PatientId,
                 EncounterId: encounterId,
                 EffectiveStart: start,
-                EffectiveEnd: entry.Dosage is { HasRate: true }
-                    ? StayVolume.Within(start, icuEnd, patient.Uniform(ProviderId, IcuAdministrationEndScope, slot))
-                    : null,
+                EffectiveEnd: end,
                 RequestId: null,
                 EffectivePrecision: LeafFaults.Time(in faults),
-                Dosage: entry.Dosage);
+                Dosage: entry.Dosage,
+                DoseGiven: given);
             _icuAdministrationEmitter.Write(in values, patient.Output);
             patient.Commit(ResourceKind.IcuMedicationAdministration, writer);
         }

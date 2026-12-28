@@ -379,7 +379,7 @@ public class PanelAnalyzerTests
                 learner.Observe(record);
             }
 
-            return learner.Complete();
+            return learner.CompleteExact();
         }
 
         public void ForEachPatient(int drawsPerPatient, string[] codes) => ForPatients(Patients, drawsPerPatient, codes);

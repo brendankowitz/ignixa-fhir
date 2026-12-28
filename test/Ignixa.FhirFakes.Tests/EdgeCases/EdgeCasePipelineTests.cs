@@ -130,6 +130,42 @@ public partial class EdgeCasePipelineTests
         manifest.Mutations[2].Category.ShouldBe("unicode.cjk");
     }
 
+    [Fact]
+    public void GivenElementTreeMaterializedThenNameRemoved_WhenUnicodeApplied_ThenNoRecordForTheRemovedName()
+    {
+        // Arrange
+        const string Json = """{"resourceType":"Patient","id":"p-1","name":[{"text":"John Smith"}],"identifier":[{"value":"MRN-001"}]}""";
+        var resource = ResourceJsonNode.Parse(Json);
+        resource.ToElement(EdgeCaseTargetFactory.Schema).Children("name").ShouldHaveSingleItem();
+        resource.MutableNode().Remove("name");
+
+        // Act
+        var manifest = new EdgeCasePipeline(7, EdgeCaseTargetFactory.Schema).Apply(resource, EdgeCaseCatalog.CreateDefault().Resolve(["unicode"]));
+
+        // Assert
+        manifest.Mutations.ShouldNotContain(record => record.Path.StartsWith("Patient.name", StringComparison.Ordinal));
+        manifest.Mutations.ShouldHaveSingleItem().Path.ShouldBe("Patient.identifier[0].value");
+        resource.MutableNode()["identifier"]![0]!["value"]!.GetValue<string>().ShouldBe(manifest.Mutations[0].After);
+    }
+
+    [Fact]
+    public void GivenStrategyThatThrows_WhenApplied_ThenElementTreeReflectsTheWritesMadeBeforeIt()
+    {
+        // Arrange
+        const string Json = """{"resourceType":"Patient","id":"p-1","name":[{"text":"John Smith"}],"identifier":[{"value":"MRN-001"}]}""";
+        var resource = ResourceJsonNode.Parse(Json);
+        var pipeline = new EdgeCasePipeline(7, EdgeCaseTargetFactory.Schema);
+
+        // Act
+        Should.Throw<InvalidOperationException>(() => pipeline.Apply(resource, [new ThrowsAfterFirstStrategy()]));
+
+        // Assert
+        Descendants(resource.ToElement(EdgeCaseTargetFactory.Schema)).ShouldContain(element => "FIRST".Equals(element.Value));
+    }
+
+    private static IEnumerable<Ignixa.Abstractions.IElement> Descendants(Ignixa.Abstractions.IElement element) =>
+        element.Children().SelectMany(child => Descendants(child).Prepend(child));
+
     private sealed class AlwaysFiresMayViolateStrategy : IEdgeCaseStrategy
     {
         public string Category => "test.may-violate";
@@ -142,5 +178,29 @@ public partial class EdgeCasePipelineTests
 
         public MutationResult Apply(MutationTarget target, Bogus.Randomizer rng)
             => new("MUTATED", "should never run in default mode");
+    }
+
+    private sealed class ThrowsAfterFirstStrategy : IEdgeCaseStrategy
+    {
+        private bool _applied;
+
+        public string Category => "test.throws-after-first";
+
+        public EdgeCaseFamily Family => EdgeCaseFamily.Structural;
+
+        public ValidityIntent Intent => ValidityIntent.PreservesValidity;
+
+        public bool CanApply(MutationTarget target) => true;
+
+        public MutationResult Apply(MutationTarget target, Bogus.Randomizer rng)
+        {
+            if (_applied)
+            {
+                throw new InvalidOperationException("Second application fails.");
+            }
+
+            _applied = true;
+            return new("FIRST", "first application");
+        }
     }
 }

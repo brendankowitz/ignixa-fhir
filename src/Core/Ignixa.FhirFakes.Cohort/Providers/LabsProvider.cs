@@ -9,6 +9,7 @@ using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Providers;
 
@@ -32,8 +33,8 @@ namespace Ignixa.FhirFakes.Cohort.Providers;
 /// Standard shapes (FHIR R4 Observation; every share authored, see <c>default-model.sources.md</c>): a draw's results are
 /// <c>issued</c> together, a uniform instant <see cref="TurnaroundMinSeconds"/> to <see cref="TurnaroundMaxSeconds"/> after
 /// collection. A share (<see cref="RejectedSpecimenShare"/>) of draws is rejected by the laboratory: each of its results is
-/// written with <c>dataAbsentReason</c> <c>not-performed</c> and the note <see cref="RejectedSpecimenNote"/> instead of a
-/// value and interpretation, unless a placeholder replaces it (the placeholder fault wins, as it does over a value).
+/// <c>cancelled</c>, never corrected, and written with <c>dataAbsentReason</c> <c>not-performed</c> and the note <see cref="RejectedSpecimenNote"/> instead of a
+/// value and interpretation, unless a placeholder replaces the reason (the placeholder fault wins, as it does over a value).
 /// </para>
 /// <para>
 /// Draws: <see cref="CountScope"/> at slot = stay ordinal; <see cref="TimeScope"/>, <see cref="PanelScope"/>,
@@ -73,7 +74,7 @@ internal sealed class LabsProvider : ICohortProvider
 
     private static readonly CodedValue NotPerformed = new("not-performed", "Not Performed");
 
-    private readonly LabSpecimenEmitter _specimenEmitter;
+    private readonly SpecimenEmitter _specimenEmitter;
     private readonly LabObservationEmitter _observationEmitter;
     private readonly StayVolume? _volume;
     private readonly FidelityTier _tier;
@@ -91,10 +92,11 @@ internal sealed class LabsProvider : ICohortProvider
 
     /// <param name="episodes">Overlay episodes whose lab trajectories modulate this provider's results; their items are in
     /// <c>items.lab</c> (<see cref="Operations.OverlaySelector"/> checks).</param>
-    public LabsProvider(LabSpecimenEmitter specimenEmitter, LabObservationEmitter observationEmitter, CohortModel model, IReadOnlyList<Episode> episodes)
+    public LabsProvider(CohortShapes shapes, CohortModel model, IReadOnlyList<Episode> episodes)
     {
-        _specimenEmitter = specimenEmitter;
-        _observationEmitter = observationEmitter;
+        LabShape shape = shapes.Lab;
+        _specimenEmitter = new SpecimenEmitter(shape.SpecimenProfile, shape.SpecimenIdentifierSystem, shape.SpecimenTypeSystem);
+        _observationEmitter = new LabObservationEmitter(shape, shapes.LocalCodeSystem);
         _tier = ValueProcess.ParseTier(model.Fidelity.Labs);
         _volume = StayVolume.Create(model, VolumeGroupDefinition.Lab);
         if (_volume is null)
@@ -186,7 +188,7 @@ internal sealed class LabsProvider : ICohortProvider
                 string specimenKey = string.Create(CultureInfo.InvariantCulture, $"stay:{stay.Ordinal}:lab:{draw}");
                 string specimenId = patient.Id(ResourceKind.LabSpecimen, specimenKey);
                 ResourceFaults specimenFaults = patient.Faults(ResourceKind.LabSpecimen, specimenKey, specimenId);
-                var specimen = new LabSpecimenValues(
+                var specimen = new SpecimenValues(
                     specimenId,
                     patient.Identifier(ResourceKind.LabSpecimen, [stay.Ordinal, draw]),
                     SpecimenTypeCode,
@@ -270,7 +272,7 @@ internal sealed class LabsProvider : ICohortProvider
             SpecimenId: result.SpecimenId,
             EffectiveEpoch: result.Collected,
             Value: value,
-            ValueString: placeholder ? LeafFaults.Placeholder : null,
+            ValueString: placeholder ? FaultValues.Placeholder : null,
             Unit: unit,
             ReferenceLow: item.ReferenceLow,
             ReferenceHigh: item.ReferenceHigh,
@@ -279,7 +281,7 @@ internal sealed class LabsProvider : ICohortProvider
             EffectivePrecision: LeafFaults.Time(in faults),
             CodeForm: LeafFaults.Code(in faults, freeText: false),
             UnitCode: unitCode,
-            Corrected: faults.Inject(FaultKind.CorrectedStatus),
+            Status: result.Rejected && !redrawn ? ObservationStatus.Cancelled : faults.Inject(FaultKind.CorrectedStatus) ? ObservationStatus.Corrected : ObservationStatus.Final,
             Narrative: faults.Inject(FaultKind.BoilerplateNarrative),
             System: item.System,
             IssuedEpoch: result.Issued,

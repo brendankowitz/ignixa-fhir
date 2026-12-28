@@ -281,7 +281,7 @@ public class PanelBaselineAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private static JsonObject LearnWithSmallSamples(EffectiveModel model, IEnumerable<CorpusRecord> records)
@@ -299,7 +299,7 @@ public class PanelBaselineAnalyzerTests
             learner.Observe(record);
         }
 
-        return learner.Complete();
+        return learner.CompleteExact();
     }
 
     private static IEnumerable<CorpusRecord> Records(InMemoryResourceWriter writer) =>
@@ -316,7 +316,7 @@ public class PanelBaselineAnalyzerTests
                 learner.Observe(record);
             }
 
-            JsonObject layer = learner.Complete();
+            JsonObject layer = learner.CompleteExact();
             CohortModel merged = ModelLoader.Load([new ModelLayer("generating", model.Merged), new ModelLayer("learned", layer)]).Model;
             return new Learned(model, layer, merged);
         }

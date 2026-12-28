@@ -17,8 +17,7 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 /// is omitted from the output when null. <see cref="EffectiveEpoch"/> is Unix seconds, written as a
 /// US-Eastern local dateTime at <see cref="EffectivePrecision"/>; <see cref="CodeForm"/> says how the code is written.
 /// <see cref="UnitCode"/> is the UCUM code of the quantities, written with the UCUM <c>system</c> after <c>unit</c>;
-/// <see cref="Corrected"/> writes status <c>corrected</c> instead of <c>final</c>, and <see cref="Narrative"/> adds the
-/// boilerplate narrative. <see cref="System"/> is the code's catalog entry's code system, null for the kind's standard one.
+/// <see cref="Narrative"/> adds the boilerplate narrative. <see cref="System"/> is the code's catalog entry's code system, null for the kind's standard one.
 /// </summary>
 internal readonly record struct LabObservationValues(
     string Id,
@@ -39,7 +38,7 @@ internal readonly record struct LabObservationValues(
     TimePrecision EffectivePrecision = TimePrecision.Second,
     CodeForm CodeForm = CodeForm.Standard,
     string? UnitCode = null,
-    bool Corrected = false,
+    ObservationStatus Status = ObservationStatus.Final,
     bool Narrative = false,
     string? System = null,
     long? IssuedEpoch = null,

@@ -71,6 +71,28 @@ public class WorkflowScenarioCatalogTests
     }
 
     [Fact]
+    public void GivenPackThatReturnsNull_WhenInvoking_ThenThrowsScenarioInvocationExceptionNamingThePack()
+    {
+        // Arrange
+        var method = typeof(WorkflowScenarioCatalogTests).GetMethod(
+            nameof(NullReturningPack), BindingFlags.NonPublic | BindingFlags.Static)!;
+        var scenario = new DiscoveredScenario
+        {
+            Id = "NullReturningPack",
+            Title = "NullReturningPack",
+            Parameters = [],
+            Method = method,
+        };
+
+        // Act
+        var exception = Should.Throw<ScenarioInvocationException>(
+            () => WorkflowScenarioCatalog.Invoke(scenario, new R4CoreSchemaProvider(), new WorkflowScenarioOptions()));
+
+        // Assert
+        exception.Message.ShouldContain("NullReturningPack");
+    }
+
+    [Fact]
     public void GivenExternalAssemblyRegistered_WhenGettingAll_ThenItsPacksAreDiscovered()
     {
         WorkflowScenarioCatalog.RegisterAssembly(typeof(WorkflowScenarioCatalogTests).Assembly);
@@ -125,4 +147,6 @@ public class WorkflowScenarioCatalogTests
 
     private static WorkflowScenarioResult ThrowingPack(IFhirSchemaProvider schemaProvider, WorkflowScenarioOptions options) =>
         throw new InvalidOperationException("boom");
+
+    private static WorkflowScenarioResult NullReturningPack(IFhirSchemaProvider schemaProvider, WorkflowScenarioOptions options) => null!;
 }

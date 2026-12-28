@@ -16,15 +16,15 @@ public enum ComparisonOperator
     /// <summary>Not equal to (!=)</summary>
     NotEqualTo,
 
-    /// <summary>Greater than (>)</summary>
+    /// <summary>Greater than (&gt;)</summary>
     GreaterThan,
 
-    /// <summary>Greater than or equal to (>=)</summary>
+    /// <summary>Greater than or equal to (&gt;=)</summary>
     GreaterThanOrEqualTo,
 
-    /// <summary>Less than (<)</summary>
+    /// <summary>Less than (&lt;)</summary>
     LessThan,
 
-    /// <summary>Less than or equal to (<=)</summary>
+    /// <summary>Less than or equal to (&lt;=)</summary>
     LessThanOrEqualTo
 }

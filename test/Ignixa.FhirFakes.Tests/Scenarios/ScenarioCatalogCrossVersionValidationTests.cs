@@ -41,9 +41,9 @@ public class ScenarioCatalogCrossVersionValidationTests
         var scenarioIds = ScenarioCatalog.GetAll().Select(s => s.Id).ToList();
         var scenariosWithFailures = new HashSet<string>();
         var invocationFailures = new List<string>();
-        var guardSkips = new List<string>();
         var errorCategoryCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var totalResourceFailures = 0;
+        var resolver = new CachedValidationSchemaResolver(new StructureDefinitionSchemaResolver(schemaProvider));
 
         foreach (var scenario in ScenarioCatalog.GetAll())
         {
@@ -51,15 +51,6 @@ public class ScenarioCatalogCrossVersionValidationTests
             try
             {
                 context = ScenarioCatalog.Invoke(scenario, schemaProvider);
-            }
-            catch (ScenarioInvocationException ex) when (ex.InnerException is InvalidOperationException
-                && ex.InnerException.Message.StartsWith("Guard condition not met", StringComparison.Ordinal))
-            {
-                // A GuardState halting a probabilistic scenario (e.g. only proceeding to full
-                // treatment when a randomly-rolled clinical score meets a threshold) is intentional
-                // domain modeling, not a bug — the scenario is designed to sometimes not apply.
-                guardSkips.Add($"{scenario.Id}: {ex.InnerException.Message}");
-                continue;
             }
             catch (ScenarioInvocationException ex)
             {
@@ -69,7 +60,7 @@ public class ScenarioCatalogCrossVersionValidationTests
 
             foreach (var resource in context.AllResources)
             {
-                var errors = ValidateAndCollectErrors(resource.MutableNode(), schemaProvider);
+                var errors = ValidateAndCollectErrors(resource.MutableNode(), schemaProvider, resolver);
                 if (errors.Count == 0)
                 {
                     continue;
@@ -88,10 +79,9 @@ public class ScenarioCatalogCrossVersionValidationTests
         var report = string.Join("\n", new[]
         {
             $"=== {schemaProvider.FullVersion} ===",
-            $"Scenarios: {scenarioIds.Count} total, {scenariosWithFailures.Count} with >=1 failing resource, {invocationFailures.Count} threw during invocation, {guardSkips.Count} skipped by guard.",
+            $"Scenarios: {scenarioIds.Count} total, {scenariosWithFailures.Count} with >=1 failing resource, {invocationFailures.Count} threw during invocation.",
             $"Total failing resources: {totalResourceFailures}.",
             invocationFailures.Count > 0 ? "Invocation failures:\n  " + string.Join("\n  ", invocationFailures) : null,
-            guardSkips.Count > 0 ? "Guard skips (expected, not failures):\n  " + string.Join("\n  ", guardSkips) : null,
             errorCategoryCounts.Count > 0
                 ? "Distinct error categories (count):\n  " + string.Join("\n  ", errorCategoryCounts.OrderByDescending(kv => kv.Value).Select(kv => $"[{kv.Value}] {kv.Key}"))
                 : null,
@@ -103,13 +93,12 @@ public class ScenarioCatalogCrossVersionValidationTests
     private static string NormalizeArrayIndices(string error) =>
         System.Text.RegularExpressions.Regex.Replace(error, @"\[\d+\]", "[n]");
 
-    private static IReadOnlyList<string> ValidateAndCollectErrors(JsonNode resourceNode, IFhirSchemaProvider schemaProvider)
+    private static IReadOnlyList<string> ValidateAndCollectErrors(JsonNode resourceNode, IFhirSchemaProvider schemaProvider, CachedValidationSchemaResolver resolver)
     {
         var sourceNode = JsonNodeSourceNode.Create(resourceNode);
         var resourceType = sourceNode.ResourceType ?? sourceNode.Name;
 
         var canonicalUrl = $"http://hl7.org/fhir/StructureDefinition/{resourceType}";
-        var resolver = new CachedValidationSchemaResolver(new StructureDefinitionSchemaResolver(schemaProvider));
         var schema = resolver.GetSchema(canonicalUrl);
         if (schema is null)
         {

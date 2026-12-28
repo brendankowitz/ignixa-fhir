@@ -32,13 +32,18 @@ public class NamingGuardTests
     // Every file under this directory whose name mentions the cohort, whatever its extension and depth, ships a benchmark.
     private const string BenchmarkDirectory = "bench/Ignixa.Benchmarks";
 
-    // Every directory that ships or documents the cohort generator, relative to the repo root.
+    // Every directory that ships or documents the cohort generator or the library it builds on, relative to the repo root.
     private static readonly string[] ScannedDirectories =
     [
         "src/Core/Ignixa.FhirFakes.Cohort",
+        "src/Core/Ignixa.FhirFakes",
         "tools/Ignixa.FhirFakes.Cohort.Cli",
+        "tools/Ignixa.FhirFakes.Cli",
         "test/Ignixa.FhirFakes.Cohort.Tests",
         "test/Ignixa.FhirFakes.Cohort.Cli.Tests",
+        "test/Ignixa.FhirFakes.Tests",
+        "test/Ignixa.FhirFakes.Cli.Tests",
+        "test/Shared",
         "docs/features/fhir-faker",
     ];
 

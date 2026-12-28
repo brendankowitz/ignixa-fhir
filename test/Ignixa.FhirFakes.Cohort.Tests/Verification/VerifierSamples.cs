@@ -4,11 +4,13 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
+using Ignixa.FhirFakes.Cohort.Providers;
 using Ignixa.FhirFakes.Cohort.Tests.Learning;
 
 namespace Ignixa.FhirFakes.Cohort.Tests.Verification;
@@ -38,6 +40,8 @@ internal static class VerifierSamples
     private static readonly Lazy<EffectiveModel> LazyModel = new(() => Patched(ModelLoader.LoadDefault(), SamplePatch));
 
     private static readonly Lazy<JsonObject> LazySample = new(() => Learn(Model, Model));
+
+    public delegate bool RecordPredicate(ResourceKind kind, ReadOnlySpan<byte> json);
 
     private static readonly ConcurrentDictionary<double, Lazy<JsonObject>> ScaledLabsCache = new();
 
@@ -97,8 +101,62 @@ internal static class VerifierSamples
             engine.GeneratePatient(patient, writer, ledger);
         }
 
-        return (learner.Complete(), writer.Records);
+        return (learner.CompleteExact(), writer.Records);
     }
 
+    /// <summary>The sample model's labs alone: every other volume group off.</summary>
+    public static EffectiveModel LabsOnly { get; } = Patched(
+        Model,
+        new JsonObject
+        {
+            ["volumes"] = new JsonObject(new VolumesSection().Groups().Where(group => group.Name != "lab").Select(group => KeyValuePair.Create(group.Name, (JsonNode?)null))),
+        }.ToJsonString());
+
+    /// <summary>
+    /// The layer learned to verify <paramref name="model"/> from <paramref name="patients"/> of its own patients without the
+    /// records <paramref name="drops"/> accepts, as a run some lines were stripped from.
+    /// </summary>
+    public static JsonObject LearnWithout(EffectiveModel model, int patients, RecordPredicate drops)
+    {
+        var learner = ModelLearner.ForVerification(KindMap.ForEngine(model), new LearnOptions(), model.Model);
+        var writer = new StrippingWriter(new LearningResourceWriter(learner), drops);
+        CohortEngine engine = CohortEngine.Create(model, new EngineOptions(Seed));
+        engine.GenerateReference(0, writer);
+        for (long patient = 0; patient < patients; patient++)
+        {
+            engine.GeneratePatient(patient, writer);
+        }
+
+        return learner.CompleteExact();
+    }
+
+    /// <summary>
+    /// Accepts every order, dispense and administration of the <c>items.drug</c> or <c>items.compound</c> entry coded
+    /// <paramref name="code"/>: those coding it inline and the orders naming its facility catalog Medication.
+    /// </summary>
+    public static RecordPredicate PicksOf(EffectiveModel model, string code)
+    {
+        CompoundSpec? compound = model.Model.Items.Compound.Values.SingleOrDefault(compound => compound.Code == code);
+        string id = compound is null
+            ? ReferenceProvider.MedicationId(Seed, facility: 0, code)
+            : ReferenceProvider.CompoundMedicationId(Seed, facility: 0, compound.Ingredients);
+        byte[] medication = Encoding.UTF8.GetBytes($"\"Medication/{id}\"");
+        byte[] coded = Encoding.UTF8.GetBytes($"\"code\":\"{code}\"");
+        return (kind, json) =>
+            kind is ResourceKind.MedicationRequest or ResourceKind.HospitalMedicationDispense or ResourceKind.HospitalMedicationAdministration
+                or ResourceKind.EdMedicationDispense or ResourceKind.IcuMedicationAdministration
+            && (json.IndexOf(coded) >= 0 || json.IndexOf(medication) >= 0);
+    }
     private static JsonObject Learn(EffectiveModel generating, EffectiveModel expected) => LearnInProcess(generating, expected, Patients, Seed).Layer;
+
+    private sealed class StrippingWriter(IResourceWriter target, RecordPredicate drops) : IResourceWriter
+    {
+        public void Write(ResourceKind kind, ReadOnlySpan<byte> resourceJson)
+        {
+            if (!drops(kind, resourceJson))
+            {
+                target.Write(kind, resourceJson);
+            }
+        }
+    }
 }

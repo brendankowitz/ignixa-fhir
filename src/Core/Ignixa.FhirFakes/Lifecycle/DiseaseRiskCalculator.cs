@@ -170,7 +170,7 @@ public class DiseaseRiskCalculator
     /// <para><b>Evidence Sources</b>:</para>
     /// <list type="bullet">
     ///   <item><description>CDC National Health Interview Survey (NHIS) 2021 - Current Asthma Prevalence</description></item>
-    ///   <item><description>American Academy of Allergy, Asthma & Immunology - Atopic March</description></item>
+    ///   <item><description>American Academy of Allergy, Asthma &amp; Immunology - Atopic March</description></item>
     ///   <item><description>Journal of Allergy and Clinical Immunology - Allergic sensitization studies</description></item>
     /// </list>
     /// </remarks>
@@ -233,7 +233,7 @@ public class DiseaseRiskCalculator
     /// <para><b>Evidence Sources</b>:</para>
     /// <list type="bullet">
     ///   <item><description>NCI SEER Program - Lifetime Risk of Developing Cancer (2020)</description></item>
-    ///   <item><description>American Cancer Society - Cancer Facts & Figures</description></item>
+    ///   <item><description>American Cancer Society - Cancer Facts &amp; Figures</description></item>
     ///   <item><description>Surgeon General Report on Smoking and Health</description></item>
     /// </list>
     /// </remarks>

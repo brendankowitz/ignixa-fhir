@@ -22,7 +22,8 @@ internal sealed class RunOptions
         long maxBytes,
         bool compress,
         bool force,
-        long? ledgerCap = null)
+        long? ledgerCap = null,
+        bool selfContained = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(shardIndex);
         ArgumentOutOfRangeException.ThrowIfNegative(firstPatient);
@@ -46,6 +47,7 @@ internal sealed class RunOptions
         Compress = compress;
         Force = force;
         LedgerCap = ledgerCap;
+        SelfContained = selfContained;
     }
 
     /// <summary>The shard written (names its parts and manifest); non-negative.</summary>
@@ -83,4 +85,11 @@ internal sealed class RunOptions
     /// null writes none. Non-negative. Never affects the parts or the manifest.
     /// </summary>
     public long? LedgerCap { get; }
+
+    /// <summary>
+    /// Also write the reference resources of the first patient's facility when an earlier patient, outside this shard, owns
+    /// them, so every reference in the shard resolves within it. For a patient range that is a run of its own; shards of one
+    /// run leave it off, or two of them would write the same facility.
+    /// </summary>
+    public bool SelfContained { get; }
 }

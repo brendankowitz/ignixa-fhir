@@ -21,6 +21,12 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="Ignixa.Tests.Shared" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The repo-root lookup shared with the source guards of other test projects. -->
+    <Compile Include="..\Shared\RepoRoot.cs" Link="Shared\RepoRoot.cs" />
   </ItemGroup>
 
   <ItemGroup>

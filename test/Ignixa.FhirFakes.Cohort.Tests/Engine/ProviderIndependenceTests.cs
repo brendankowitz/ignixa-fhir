@@ -20,90 +20,69 @@ public class ProviderIndependenceTests
     private const ulong Seed = 42;
     private const int Patients = 40;
 
-    private const string ChartValuePatch =
-        """{"items":{"chart":{"8867-4":{"values":{"family":"quantiles","knots":[100,110,120,130,140]}}}}}""";
-
-    private const string LabPatch =
-        """{"items":{"lab":{"2951-2":{"values":{"family":"const","value":150,"knots":null}}}},"panels":{"lactate":{"weight":5}},"volumes":{"lab":{"density":2}}}""";
+    // One change per model section: the kinds the section's provider writes, and which of them the change must show in. A
+    // death also ends its hospital encounter with the disposition for one, so that encounter may follow deceasedShare.
+    private static readonly Dictionary<string, Section> Sections = new(StringComparer.Ordinal)
+    {
+        ["chart"] = new(
+            """{"items":{"chart":{"8867-4":{"values":{"family":"quantiles","knots":[100,110,120,130,140]}}}}}""",
+            [ResourceKind.IcuChartObservation],
+            [ResourceKind.IcuChartObservation]),
+        ["lab"] = new(
+            """{"items":{"lab":{"2951-2":{"values":{"family":"const","value":150,"knots":null}}}},"panels":{"lactate":{"weight":5}},"volumes":{"lab":{"density":2}}}""",
+            [ResourceKind.LabObservation, ResourceKind.LabSpecimen],
+            [ResourceKind.LabObservation, ResourceKind.LabSpecimen]),
+        ["population.gender"] = new(
+            """{"population":{"gender":{"weights":{"female":9}}}}""",
+            [ResourceKind.Patient],
+            [ResourceKind.Patient]),
+        ["population.deceasedShare"] = new(
+            """{"population":{"deceasedShare":1}}""",
+            [ResourceKind.Patient, ResourceKind.HospitalEncounter],
+            [ResourceKind.Patient, ResourceKind.HospitalEncounter]),
+        ["diagnosis"] = new(
+            """{"items":{"diagnosis":{"I10":{"weight":40}},"procedure":{"5A1955Z":{"weight":9}}},"volumes":{"diagnosis":{"density":2},"procedureEvent":{"density":2}}}""",
+            EngineRuns.DiagnosisKinds,
+            [ResourceKind.HospitalCondition, ResourceKind.HospitalProcedure, ResourceKind.IcuProcedure]),
+        ["medication"] = new(
+            """{"items":{"drug":{"161":{"weight":9}}},"volumes":{"medication":{"density":2},"icuMedication":{"density":2}},"chains":{"requestToDispense":{"share":0.5}}}""",
+            EngineRuns.MedicationKinds,
+            [ResourceKind.MedicationRequest, ResourceKind.HospitalMedicationDispense, ResourceKind.IcuMedicationAdministration]),
+        ["microbiology"] = new(
+            """
+            {"items":{"organism":{"112283007":{"weight":9}},"antibiotic":{"18864-9":{"resistant":0.9}}},
+             "volumes":{"microbiology":{"density":2}},"chains":{"testToOrganism":{"share":0.9}}}
+            """,
+            EngineRuns.MicrobiologyKinds,
+            EngineRuns.MicrobiologyKinds),
+    };
 
     private static readonly InMemoryResourceWriter Base = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, Patients);
 
+    private static readonly Dictionary<string, Lazy<InMemoryResourceWriter>> Changed = Sections.ToDictionary(
+        section => section.Key,
+        section => new Lazy<InMemoryResourceWriter>(() => EngineRuns.Generate(EngineRuns.Patched(section.Value.Patch), Seed, 0, Patients)),
+        StringComparer.Ordinal);
+
+    public static TheoryData<string, ResourceKind> OtherProvidersKinds() => Rows(section => EngineRuns.PatientKinds.Except(section.OwnKinds));
+
+    public static TheoryData<string, ResourceKind> ChangedKinds() => Rows(section => section.ChangedKinds);
+
     [Theory]
-    [InlineData(ResourceKind.LabObservation)]
-    [InlineData(ResourceKind.LabSpecimen)]
-    [InlineData(ResourceKind.Patient)]
-    [InlineData(ResourceKind.HospitalEncounter)]
-    [InlineData(ResourceKind.EdEncounter)]
-    [InlineData(ResourceKind.IcuEncounter)]
-    [InlineData(ResourceKind.HospitalCondition)]
-    [InlineData(ResourceKind.EdCondition)]
-    [InlineData(ResourceKind.HospitalProcedure)]
-    [InlineData(ResourceKind.EdProcedure)]
-    [InlineData(ResourceKind.IcuProcedure)]
-    [InlineData(ResourceKind.MedicationRequest)]
-    [InlineData(ResourceKind.HospitalMedicationDispense)]
-    [InlineData(ResourceKind.EdMedicationDispense)]
-    [InlineData(ResourceKind.EdMedicationStatement)]
-    [InlineData(ResourceKind.HospitalMedicationAdministration)]
-    [InlineData(ResourceKind.IcuMedicationAdministration)]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    [InlineData(ResourceKind.EdObservation)]
-    [InlineData(ResourceKind.EdVitalSignsObservation)]
-    [InlineData(ResourceKind.IcuOutputObservation)]
-    [InlineData(ResourceKind.IcuProcedureDatetimeObservation)]
-    public void GivenChartModelChange_WhenGenerated_ThenOtherKindBytesUnchanged(ResourceKind kind)
+    [MemberData(nameof(OtherProvidersKinds))]
+    public void GivenOneModelSectionChanged_WhenGenerated_ThenOtherProvidersBytesUnchanged(string section, ResourceKind kind)
     {
         // Arrange: an empty kind would make the comparison vacuous.
         Base.Get(kind).ShouldNotBeEmpty();
 
         // Act / Assert
-        KindBytes(EngineRuns.Patched(ChartValuePatch), kind).ShouldBe(Base.ToNdjson(kind));
+        Changed[section].Value.ToNdjson(kind).ShouldBe(Base.ToNdjson(kind));
     }
-
-    [Fact]
-    public void GivenChartModelChange_WhenGenerated_ThenChartBytesChange() =>
-        KindBytes(EngineRuns.Patched(ChartValuePatch), ResourceKind.IcuChartObservation).ShouldNotBe(Base.ToNdjson(ResourceKind.IcuChartObservation));
 
     [Theory]
-    [InlineData(ResourceKind.IcuChartObservation)]
-    [InlineData(ResourceKind.Patient)]
-    [InlineData(ResourceKind.HospitalEncounter)]
-    [InlineData(ResourceKind.EdEncounter)]
-    [InlineData(ResourceKind.IcuEncounter)]
-    [InlineData(ResourceKind.HospitalCondition)]
-    [InlineData(ResourceKind.EdCondition)]
-    [InlineData(ResourceKind.HospitalProcedure)]
-    [InlineData(ResourceKind.EdProcedure)]
-    [InlineData(ResourceKind.IcuProcedure)]
-    [InlineData(ResourceKind.MedicationRequest)]
-    [InlineData(ResourceKind.HospitalMedicationDispense)]
-    [InlineData(ResourceKind.EdMedicationDispense)]
-    [InlineData(ResourceKind.EdMedicationStatement)]
-    [InlineData(ResourceKind.HospitalMedicationAdministration)]
-    [InlineData(ResourceKind.IcuMedicationAdministration)]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    [InlineData(ResourceKind.EdObservation)]
-    [InlineData(ResourceKind.EdVitalSignsObservation)]
-    [InlineData(ResourceKind.IcuOutputObservation)]
-    [InlineData(ResourceKind.IcuProcedureDatetimeObservation)]
-    public void GivenLabModelChange_WhenGenerated_ThenOtherKindBytesUnchanged(ResourceKind kind)
-    {
-        // Arrange: an empty kind would make the comparison vacuous.
-        Base.Get(kind).ShouldNotBeEmpty();
-
-        // Act / Assert
-        KindBytes(EngineRuns.Patched(LabPatch), kind).ShouldBe(Base.ToNdjson(kind));
-    }
-
-    [Fact]
-    public void GivenLabModelChange_WhenGenerated_ThenLabBytesChange() =>
-        KindBytes(EngineRuns.Patched(LabPatch), ResourceKind.LabObservation).ShouldNotBe(Base.ToNdjson(ResourceKind.LabObservation));
+    [MemberData(nameof(ChangedKinds))]
+    public void GivenOneModelSectionChanged_WhenGenerated_ThenItsOwnBytesChange(string section, ResourceKind kind) =>
+        Changed[section].Value.ToNdjson(kind).ShouldNotBe(Base.ToNdjson(kind));
 
     [Fact]
     public void GivenChartDensityHalved_WhenGenerated_ThenRetainedEventsKeepTheirBytes()
@@ -122,6 +101,19 @@ public class ProviderIndependenceTests
         thinnedChart.ShouldAllBe(line => baseLines.Contains(Convert.ToBase64String(line)));
     }
 
-    private static string KindBytes(EffectiveModel model, ResourceKind kind) =>
-        EngineRuns.Generate(model, Seed, 0, Patients).ToNdjson(kind);
+    private static TheoryData<string, ResourceKind> Rows(Func<Section, IEnumerable<ResourceKind>> kinds)
+    {
+        TheoryData<string, ResourceKind> rows = [];
+        foreach ((string name, Section section) in Sections)
+        {
+            foreach (ResourceKind kind in kinds(section))
+            {
+                rows.Add(name, kind);
+            }
+        }
+
+        return rows;
+    }
+
+    private sealed record Section(string Patch, ResourceKind[] OwnKinds, ResourceKind[] ChangedKinds);
 }

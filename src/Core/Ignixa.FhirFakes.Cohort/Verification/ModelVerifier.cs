@@ -11,6 +11,7 @@ using Ignixa.FhirFakes.Cohort.Learning;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.DataQuality;
 
 namespace Ignixa.FhirFakes.Cohort.Verification;
 
@@ -22,24 +23,30 @@ namespace Ignixa.FhirFakes.Cohort.Verification;
 /// <remarks>
 /// <para>The learned input is the learner's raw layer, not a model merged from it: a merged model would fill every cell
 /// the learner suppressed or never saw with a base value, and a suppressed cell would pass as a perfect match. Here a
-/// cell absent from the layer is skipped (<c>skipped: suppressed</c> when its section suppressed any cell, else
-/// <c>skipped: not observed in the sample</c>; a lab item in no panel, which the engine never draws, and its baseline are
-/// <c>skipped: in no panel, so the engine never draws it</c>), never failed. The layer must be learned for the expected
-/// model's panels with <c>ModelLearner.ForVerification(kinds, options, expected.Model)</c>, which weighs the sample over
-/// them and never derives panels of its own; a layer whose panels were derived (<c>support.panels.definitions</c>
+/// cell absent from the layer fails when the model shows it in so many of the sample's patients (<see cref="ExpectedPatients"/>,
+/// less <c>z</c> standard errors) that the learner would have written it, and is skipped otherwise (<c>skipped: suppressed</c>
+/// when its section suppressed any cell, else <c>skipped: not observed in the sample</c>; a lab item in no panel, which the
+/// engine never draws, and its baseline are <c>skipped: in no panel, so the engine never draws it</c>). The layer must be
+/// learned for the expected model's panels with <c>ModelLearner.ForVerification(kinds, options, expected.Model)</c>, which
+/// weighs the sample over them and never derives panels of its own, and hold exact support
+/// (<c>ModelLearner.CompleteExact</c>); a layer whose panels were derived (<c>support.panels.definitions</c>
 /// <c>corpus</c>) fails the panel check rather than comparing different panels that share a name.</para>
 /// <para>Each comparison is against what the engine writes under the model, not the raw table: values rounded to the
 /// item's decimals or to whole counts (a tolerance of half a unit, <see cref="NumericCdf.KolmogorovSmirnov"/>), counts
-/// scaled by their density and capped at the catalog size where codes are distinct, ICU stays clamped to their hospital
+/// scaled by their density and capped at the catalog size where codes are distinct, administrations as many as an order's
+/// frequency gives before the discharge (<see cref="SimulatedAdministrations"/>), ICU stays clamped to their hospital
 /// stay, a culture's growth driven by its test's positivity, and correlations and baselines as the fidelity tier applies
 /// them (none under <c>independent</c>, shares only under <c>baseline</c>, and under <c>correlated</c> a panel's
-/// correlation as the baselines and the AR(1) chains dilute it).</para>
+/// correlation as the baselines and the AR(1) chains dilute it). Where <c>volumes.maxResourcesPerPatient</c> cuts a kind,
+/// its counts, chains and baselines are not the model's own and are skipped with that reason.</para>
 /// <para>A check's threshold is its kind's floor (<see cref="VerificationThresholds"/>) plus <c>z</c> standard errors of
 /// sampling over the exact counts the learner records for the cell (<see cref="CellSupport"/>,
 /// <c>support.&lt;section&gt;.cells</c>): patients for tables, correlations and baselines, whose values cluster by patient;
 /// records (trials, picks) for shares and weights, which are drawn independently. The allowance shrinks as 1/√n, so the
-/// same thresholds hold a small sample loosely and a large one tightly. A cell without recorded counts (a layer from an
-/// older learner) is taken to rest on <c>minPatientsPerCell</c>, the least a written cell rests on. When the allowance
+/// same thresholds hold a small sample loosely and a large one tightly. A baseline adds the learner's own standard error of
+/// lag-1 (<c>support.baselines.errors</c>), which the few pairs of short stays make large. A cell without recorded counts (a
+/// layer from an older learner) is taken to rest on <c>minPatientsPerCell</c>, the least a written cell rests on. When the
+/// allowance
 /// leaves the check unable to fail (a threshold of 0.5 or more on a probability-scale difference, or a table's sampling
 /// band of half the distribution), the check is skipped as not identifiable rather than passed.</para>
 /// <para>Checks, in order: population, timeline, topology (tables, shares, categoricals); volume count percentiles per
@@ -57,7 +64,33 @@ internal sealed class ModelVerifier
     private const string TooFewReason = "too few patients to verify at this sample size";
     private const string NotIdentifiableReason = "not identifiable at this sample size";
     private const string NeverDrawnReason = "in no panel, so the engine never draws it";
+    private const string RedrawnReason = "duplicate-identifier copies break the item's chain too often to read it";
+    private const string NoEncounterReason = "the model has no encounter it is counted on";
+    private const string CutReason = "volumes.maxResourcesPerPatient cuts it";
+    private const string UnknownCodesReason = "the sample also draws codes too thin to name that the model's catalog, which caps the count, does not hold";
     private const string Support = SectionSupport.SupportProperty;
+
+    // Math.Round's limit.
+    private const int MaxRoundDigits = 15;
+
+    // Records a fault cannot show on whatever the others do (a unit without a variant spelling, a kind of record without the
+    // field) thin its hits; the share of them taken to be left when judging whether enough patients show it.
+    private const double ShowableFaults = 0.5;
+
+    // A duplicate-identifier copy holds a value drawn anew at its original's instant, which breaks the item's chain there:
+    // the learned lag-1 of a slow item (0.95) falls about 0.15 per percent of copies, past the baselines threshold (0.1)
+    // above this rate, five times the default model's.
+    private const double MaxRedrawnValues = 0.005;
+
+    // Per fault, those that win a field they compete for (LeafFaults), so it can only show on the records they left.
+    private static readonly Dictionary<FaultKind, FaultKind[]> ClaimedFirstBy = new()
+    {
+        [FaultKind.UnitVariant] = [FaultKind.MissingUnit],
+        [FaultKind.ImplausibleValue] = [FaultKind.SentinelValue],
+        [FaultKind.FloatNoise] = [FaultKind.SentinelValue, FaultKind.ImplausibleValue],
+        [FaultKind.CodeSystemFallback] = [FaultKind.FreeTextCode],
+        [FaultKind.TrailingWhitespace] = [FaultKind.PlaceholderText],
+    };
 
     // A difference on a probability scale held to half the scale or more cannot fail in practice.
     private const double UninformativeThreshold = 0.5;
@@ -67,18 +100,24 @@ internal sealed class ModelVerifier
     // Coded catalogs whose codes never repeat within a parent, so their learned weights carry the distinct-pick bias.
     private static readonly string[] DistinctPickCatalogs = ["antibiotic", "diagnosis", "homeMedication", "organism"];
 
+    private readonly EffectiveModel _expected;
     private readonly CohortModel _model;
     private readonly JsonObject _learned;
     private readonly VerificationThresholds _thresholds;
     private readonly int _minPatientsPerCell;
+    private readonly long _samplePatients;
+    private readonly ExpectedPatients _patients;
     private readonly List<VerificationCheck> _checks = [];
 
-    private ModelVerifier(CohortModel model, JsonObject learned, VerificationThresholds thresholds)
+    private ModelVerifier(EffectiveModel expected, JsonObject learned, VerificationThresholds thresholds)
     {
-        _model = model;
+        _expected = expected;
+        _model = expected.Model;
         _learned = learned;
         _thresholds = thresholds;
         _minPatientsPerCell = (int)Math.Max(1, Count(learned[Support]?["minPatientsPerCell"]));
+        _samplePatients = Count(learned[Support]?[SectionSupport.PatientsProperty]);
+        _patients = new ExpectedPatients(expected);
     }
 
     /// <summary>Verifies <paramref name="learned"/>, the layer learned from a sample, against <paramref name="expected"/>.</summary>
@@ -90,7 +129,7 @@ internal sealed class ModelVerifier
         ArgumentNullException.ThrowIfNull(expected);
         ArgumentNullException.ThrowIfNull(learned);
         VerificationThresholds thresholds = VerificationThresholds.Of(expected.Model);
-        var verifier = new ModelVerifier(expected.Model, learned, thresholds);
+        var verifier = new ModelVerifier(expected, learned, thresholds);
         verifier.Population();
         verifier.Timeline();
         verifier.Topology();
@@ -103,7 +142,7 @@ internal sealed class ModelVerifier
         verifier.References();
         verifier.ClosedCatalogue();
         JsonNode? support = learned[Support];
-        return new VerificationReport(expected.Hash, Count(support?[SectionSupport.PatientsProperty]), Count(support?[SectionSupport.RecordsProperty]), thresholds, verifier._checks);
+        return new VerificationReport(expected.Hash, verifier._samplePatients, Count(support?[SectionSupport.RecordsProperty]), thresholds, verifier._checks);
     }
 
     // Reads any JSON number, whatever CLR type a caller built the node from (GetValue converts only its own type).
@@ -147,6 +186,33 @@ internal sealed class ModelVerifier
     private static IReadOnlyDictionary<string, double> CategoricalWeights(DistributionSpec spec) =>
         spec.Weights ?? throw new ArgumentException("A categorical distribution without weights.", nameof(spec));
 
+    // Per code of a categorical distribution, the share of patients expected to show it, from its probability.
+    private static Func<string, double> ByShare(DistributionSpec spec, Func<double, double> patients)
+    {
+        IReadOnlyDictionary<string, double> weights = CategoricalWeights(spec);
+        double total = weights.Values.Sum();
+        return code => patients(weights.GetValueOrDefault(code) / total);
+    }
+
+    // The share of an item's written values that are not its most common one: the learner has a correlation or a baseline
+    // only where enough patients have such a value. The most common is sought at the table's bends and between them.
+    private static double Varying(ItemSpec item)
+    {
+        NumericCdf cdf = NumericCdf.Of(item.Values);
+        double half = RoundingTolerance(item.Decimals);
+        double most = cdf.Breakpoints.Concat(cdf.Breakpoints.Zip(cdf.Breakpoints.Skip(1), (low, high) => (low + high) / 2))
+            .Select(point => Math.Round(point, Math.Min(item.Decimals, MaxRoundDigits), MidpointRounding.AwayFromZero))
+            .Max(value => cdf.Below(value + half) - cdf.Below(value - half));
+        return Math.Clamp(1 - most, 0, 1);
+    }
+
+    // The share of a kind's records left for a fault to show on by those that claim its field first.
+    private double LeftFor(FaultKind fault, string kind) =>
+        ClaimedFirstBy.GetValueOrDefault(fault, []).Aggregate(1.0, (left, first) => left * (1 - FaultRate(first.ToString(), kind)));
+
+    private double FaultRate(string fault, string kind) =>
+        Math.Min(1, _model.Messiness.Scale * (_model.Messiness.Faults.GetValueOrDefault(fault)?.GetValueOrDefault(kind) ?? 0));
+
     private static JsonObject? LearnedWeights(JsonNode? categorical) => categorical?["weights"] as JsonObject;
 
     // The weights a catalog's (or the panels') learned entries carry, keyed by code.
@@ -162,10 +228,10 @@ internal sealed class ModelVerifier
         const string Section = "population";
         JsonNode? learned = _learned[Section];
         PopulationSection population = _model.Population;
-        Quantiles(Section, Path(Section, "birthYear"), NumericCdf.Of(population.BirthYear), learned?["birthYear"], tolerance: 0);
-        Quantiles(Section, Path(Section, "ageAtFirstAdmission"), NumericCdf.Of(population.AgeAtFirstAdmission), learned?["ageAtFirstAdmission"], tolerance: 0);
-        Weights(VerificationThresholds.WeightsName, Section, Path(Section, "gender"), CategoricalWeights(population.Gender), LearnedWeights(learned?["gender"]));
-        Share(Section, Path(Section, "deceasedShare"), population.DeceasedShare, learned?["deceasedShare"]);
+        Quantiles(Section, Path(Section, "birthYear"), NumericCdf.Of(population.BirthYear), learned?["birthYear"], tolerance: 0, patients: 1);
+        Quantiles(Section, Path(Section, "ageAtFirstAdmission"), NumericCdf.Of(population.AgeAtFirstAdmission), learned?["ageAtFirstAdmission"], tolerance: 0, patients: 1);
+        Weights(VerificationThresholds.WeightsName, Section, Path(Section, "gender"), CategoricalWeights(population.Gender), LearnedWeights(learned?["gender"]), ByShare(population.Gender, share => share));
+        Share(Section, Path(Section, "deceasedShare"), population.DeceasedShare, learned?["deceasedShare"], population.DeceasedShare, 1 - population.DeceasedShare);
     }
 
     private void Timeline()
@@ -173,8 +239,8 @@ internal sealed class ModelVerifier
         const string Section = "timeline";
         JsonNode? learned = _learned[Section];
         TimelineSection timeline = _model.Timeline;
-        Quantiles(Section, Path(Section, "interAdmissionGapDays"), NumericCdf.Of(timeline.InterAdmissionGapDays), learned?["interAdmissionGapDays"], tolerance: 0);
-        Quantiles(Section, Path(Section, "edToAdmissionHours"), NumericCdf.Of(timeline.EdToAdmissionHours), learned?["edToAdmissionHours"], tolerance: 0);
+        Quantiles(Section, Path(Section, "interAdmissionGapDays"), NumericCdf.Of(timeline.InterAdmissionGapDays), learned?["interAdmissionGapDays"], tolerance: 0, _patients.WithGap());
+        Quantiles(Section, Path(Section, "edToAdmissionHours"), NumericCdf.Of(timeline.EdToAdmissionHours), learned?["edToAdmissionHours"], tolerance: 0, _patients.WithEncounter(VolumeScope.EdVisit));
     }
 
     private void Topology()
@@ -182,26 +248,27 @@ internal sealed class ModelVerifier
         const string Section = "topology";
         JsonNode? learned = _learned[Section];
         TopologySection topology = _model.Topology;
-        Quantiles(Section, Path(Section, "staysPerPatient"), NumericCdf.Of(topology.StaysPerPatient), learned?["staysPerPatient"], tolerance: 0.5);
+        Quantiles(Section, Path(Section, "staysPerPatient"), NumericCdf.Of(topology.StaysPerPatient), learned?["staysPerPatient"], tolerance: 0.5, ExpectedPatients.Thinner(_patients.WithGap(), 1));
         NumericCdf los = NumericCdf.Of(topology.LosDays);
-        Quantiles(Section, Path(Section, "losDays"), los, learned?["losDays"], tolerance: 0);
+        Quantiles(Section, Path(Section, "losDays"), los, learned?["losDays"], tolerance: 0, patients: 1);
         Quantiles(
             Section,
             Path(Section, "icuLosDays"),
             NumericCdf.Of(topology.IcuLosDays).MinimumWith(los),
             learned?["icuLosDays"],
             tolerance: 0,
+            _patients.WithEncounter(VolumeScope.IcuStay),
             note: "the model's table clamped to the hospital stay, as the engine draws it");
-        Share(Section, Path(Section, "edShare"), topology.EdShare, learned?["edShare"]);
-        Share(Section, Path(Section, "icuShare"), topology.IcuShare, learned?["icuShare"]);
+        Share(Section, Path(Section, "edShare"), topology.EdShare, learned?["edShare"], _patients.WithEncounter(VolumeScope.EdVisit), _patients.WithoutEncounter(VolumeScope.EdVisit));
+        Share(Section, Path(Section, "icuShare"), topology.IcuShare, learned?["icuShare"], _patients.WithEncounter(VolumeScope.IcuStay), _patients.WithoutEncounter(VolumeScope.IcuStay));
         if (topology.AdmitSource is { } admitSource)
         {
-            Weights(VerificationThresholds.WeightsName, Section, Path(Section, "admitSource"), CategoricalWeights(admitSource), LearnedWeights(learned?["admitSource"]));
+            Weights(VerificationThresholds.WeightsName, Section, Path(Section, "admitSource"), CategoricalWeights(admitSource), LearnedWeights(learned?["admitSource"]), ByShare(admitSource, _patients.WithAdmitSource));
         }
 
         if (topology.DischargeDisposition is { } disposition)
         {
-            Weights(VerificationThresholds.WeightsName, Section, Path(Section, "dischargeDisposition"), CategoricalWeights(disposition), LearnedWeights(learned?["dischargeDisposition"]));
+            Weights(VerificationThresholds.WeightsName, Section, Path(Section, "dischargeDisposition"), CategoricalWeights(disposition), LearnedWeights(learned?["dischargeDisposition"]), ByShare(disposition, _patients.WithDisposition));
         }
     }
 
@@ -218,7 +285,8 @@ internal sealed class ModelVerifier
             JsonNode? learned = _learned[Section]?[group];
             if (volume is null)
             {
-                if (learned is not null)
+                // A group too thin to learn still has records, which a run of the model has none of.
+                if (learned is not null || suppressedGroups.Contains(group, StringComparer.Ordinal))
                 {
                     _checks.Add(VerificationCheck.Failed(Name, path, _thresholds.Counts, "the model has no such group, but the sample has its events"));
                 }
@@ -226,15 +294,22 @@ internal sealed class ModelVerifier
                 continue;
             }
 
+            VolumeGroupDefinition definition = VolumeGroupDefinition.All.Single(definition => definition.Name == group);
+            if (_patients.CutKinds.Contains(definition.Kind))
+            {
+                _checks.Add(VerificationCheck.Skipped(Name, path, CutReason));
+                continue;
+            }
+
             if (learned?["counts"] is not JsonObject learnedCounts)
             {
                 if (suppressedGroups.Contains(group, StringComparer.Ordinal))
                 {
-                    _checks.Add(VerificationCheck.Skipped(Name, path, SuppressedReason));
+                    Absent(Name, path, Section, _thresholds.Counts, _patients.InThinnestBin(definition));
                 }
                 else if (groupsWithoutRecords.Contains(group, StringComparer.Ordinal) && Emits(volume))
                 {
-                    NoEvents(group, path, volume);
+                    NoEvents(definition.Scope, path, volume);
                 }
                 else
                 {
@@ -244,12 +319,19 @@ internal sealed class ModelVerifier
                 continue;
             }
 
-            int? cap = group switch
+            string? catalog = group switch
             {
-                "diagnosis" or "edDiagnosis" => PositiveCount(_model.Items.Diagnosis.Values.Select(item => item.Weight)),
-                "edMedicationStatement" => PositiveCount(_model.Items.HomeMedication.Values.Select(item => item.Weight)),
+                "diagnosis" or "edDiagnosis" => "diagnosis",
+                "edMedicationStatement" => "homeMedication",
                 _ => null,
             };
+            int? cap = catalog is null ? null : DistinctCodes(catalog);
+            if (catalog is not null && learnedCounts.Any(bin => IsCapUnfair(catalog, bin.Value)))
+            {
+                _checks.Add(VerificationCheck.Skipped(Name, path, UnknownCodesReason));
+                continue;
+            }
+
             foreach ((string bin, DistributionSpec counts) in volume.Counts)
             {
                 string binPath = Path(Section, group, "counts", bin);
@@ -288,16 +370,20 @@ internal sealed class ModelVerifier
     // expects to carry an event: the sum over bins of the bin's encounters times P(round(density · draw) ≥ 1). The
     // encounters per bin are the learner's count of the scope's binned encounters (support.volumes.encounters), which
     // does not depend on any group being learned, so a sample large enough fails even when every other group of the
-    // scope was withheld as too thin. A sample with no binned encounter of the scope at all fails outright.
-    private void NoEvents(string group, string path, VolumeGroup volume)
+    // scope was withheld as too thin. A sample with no binned encounter of the scope at all fails when the model gives one
+    // to more than z standard errors of its patients.
+    private void NoEvents(VolumeScope scope, string path, VolumeGroup volume)
     {
         const string Section = "volumes";
         const string Name = VerificationThresholds.CountsName;
-        VolumeScope scope = VolumeGroupDefinition.All.Single(definition => definition.Name == group).Scope;
         JsonNode? perBin = _learned[Support]?[Section]?[VolumeAnalyzer.EncountersProperty]?[VolumeAnalyzer.ScopeName(scope)];
         if (volume.Counts.Keys.All(bin => Count(perBin?[bin]) == 0))
         {
-            _checks.Add(VerificationCheck.Failed(Name, path, _thresholds.Counts, "the model draws events of the group, but the sample has none"));
+            double patients = _samplePatients * _patients.WithEncounter(scope);
+            _checks.Add(patients == 0 ? VerificationCheck.Skipped(Name, path, NoEncounterReason)
+                : patients - (_thresholds.Z * Math.Sqrt(patients * (1 - (patients / _samplePatients)))) > 0
+                    ? VerificationCheck.Failed(Name, path, _thresholds.Counts, "the model draws events of the group, but the sample has none")
+                    : VerificationCheck.Skipped(Name, path, TooFewReason));
             return;
         }
 
@@ -365,29 +451,44 @@ internal sealed class ModelVerifier
         {
             ChainSpec? spec = _model.Chains.GetValueOrDefault(name);
             JsonNode? learned = _learned[Section]?[name];
-            double expected = name == ChainNames.TestToOrganism ? CultureGrowthShare(spec) : spec?.Share ?? 0;
-            Share(Section, Path(Section, name, "share"), expected, learned?["share"]);
+            (ResourceKind parent, ResourceKind child) = ChainAnalyzer.KindsOf(name);
+            if (_patients.CutKinds.Contains(parent) || _patients.CutKinds.Contains(child))
+            {
+                _checks.Add(VerificationCheck.Skipped(VerificationThresholds.SharesName, Path(Section, name), CutReason));
+                continue;
+            }
+
+            double expected = name == ChainNames.TestToOrganism ? ExpectedPatients.CultureGrowthShare(_model) : spec?.Share ?? 0;
+            double withChild = _patients.WithChainParent(name, hit: true);
+            Share(Section, Path(Section, name, "share"), expected, learned?["share"], withChild, _patients.WithChainParent(name, hit: false));
             if (spec is not null)
             {
                 NumericCdf children = NumericCdf.Of(spec.Children);
-                int? cap = name switch
+                string? catalog = name switch
                 {
-                    ChainNames.TestToOrganism => PositiveCount(_model.Items.Organism.Values.Select(item => item.Weight)),
-                    ChainNames.OrganismToSusceptibility => PositiveCount(_model.Items.Antibiotic.Values.Select(item => item.Weight)),
+                    ChainNames.TestToOrganism => "organism",
+                    ChainNames.OrganismToSusceptibility => "antibiotic",
                     _ => null,
                 };
-                Quantiles(Section, Path(Section, name, "children"), cap is { } count ? children.CappedAt(count) : children, learned?["children"], tolerance: 0.5);
+                if (catalog is not null && IsCapUnfair(catalog, learned?["children"]))
+                {
+                    _checks.Add(VerificationCheck.Skipped(VerificationThresholds.QuantilesName, Path(Section, name, "children"), UnknownCodesReason));
+                    continue;
+                }
+
+                if (catalog is not null)
+                {
+                    children = children.CappedAt(DistinctCodes(catalog));
+                }
+                else if (name == ChainNames.RequestToAdministration)
+                {
+                    children = SimulatedAdministrations.PerOrder(_expected) ?? children;
+                }
+
+                double withSeveral = _patients.WithChainParent(name, hit: true, of: 1 - children.Below(1.5));
+                Quantiles(Section, Path(Section, name, "children"), children, learned?["children"], tolerance: 0.5, ExpectedPatients.Thinner(withSeveral, withChild));
             }
         }
-    }
-
-    // The share of cultures that grow: each test's positivity, or the chain share where it has none, by test weight.
-    private double CultureGrowthShare(ChainSpec? chain)
-    {
-        double chainShare = chain?.Share ?? 0;
-        MicroTestSpec[] tests = [.. _model.Items.MicroTest.Values.Where(test => test.Weight > 0)];
-        double total = tests.Sum(test => test.Weight);
-        return total > 0 ? tests.Sum(test => test.Weight * (test.Positivity ?? chainShare)) / total : chainShare;
     }
 
     private void Items()
@@ -395,7 +496,7 @@ internal sealed class ModelVerifier
         const string Section = "items";
         ItemsSection items = _model.Items;
         JsonNode? learnedItems = _learned[Section];
-        foreach ((string catalog, IReadOnlyDictionary<string, ItemSpec> entries, _) in items.MeasuredCatalogs())
+        foreach ((string catalog, IReadOnlyDictionary<string, ItemSpec> entries, ResourceKind kind) in items.MeasuredCatalogs())
         {
             JsonObject? learned = learnedItems?[catalog] as JsonObject;
             foreach ((string code, ItemSpec item) in entries)
@@ -407,7 +508,7 @@ internal sealed class ModelVerifier
                     continue;
                 }
 
-                Quantiles(Section, path, NumericCdf.Of(item.Values), learned?[code]?["values"], RoundingTolerance(item.Decimals));
+                Quantiles(Section, path, NumericCdf.Of(item.Values), learned?[code]?["values"], RoundingTolerance(item.Decimals), _patients.WithMeasured(kind, code));
             }
 
             foreach ((string code, _) in learned ?? [])
@@ -431,7 +532,13 @@ internal sealed class ModelVerifier
         {
             if (test.Weight > 0)
             {
-                Share(Section, Path(Section, "microTest", code, "positivity"), test.Positivity ?? chainShare, learnedItems?["microTest"]?[code]?["positivity"]);
+                Share(
+                    Section,
+                    Path(Section, "microTest", code, "positivity"),
+                    test.Positivity ?? chainShare,
+                    learnedItems?["microTest"]?[code]?["positivity"],
+                    _patients.WithCulture(code, grew: true),
+                    _patients.WithCulture(code, grew: false));
             }
         }
 
@@ -440,9 +547,11 @@ internal sealed class ModelVerifier
         {
             if (antibiotic.Weight > 0)
             {
+                // The learner withholds the whole entry with either share, so one patient share speaks for both.
                 JsonNode? learned = learnedItems?["antibiotic"]?[code];
-                Share(Section, Path(Section, "antibiotic", code, "resistant"), antibiotic.Resistant, learned?["resistant"]);
-                Share(Section, Path(Section, "antibiotic", code, "intermediate"), antibiotic.Intermediate, learned?["intermediate"]);
+                double patients = Interpreted(code);
+                Share(Section, Path(Section, "antibiotic", code, "resistant"), antibiotic.Resistant, learned?["resistant"], patients, patients);
+                Share(Section, Path(Section, "antibiotic", code, "intermediate"), antibiotic.Intermediate, learned?["intermediate"], patients, patients);
             }
         }
     }
@@ -452,14 +561,83 @@ internal sealed class ModelVerifier
         const string Section = "items";
         string path = Path(Section, catalog);
         JsonNode? learned = _learned[Section]?[catalog];
-        if (learned is null && catalog == "drug" && _learned[Support]?[Section]?["formulary"]?["learned"] is JsonValue formulary && !formulary.GetValue<bool>())
+        if (catalog == "drug" && Formulary(expected, isLearned: learned is not null))
         {
-            _checks.Add(VerificationCheck.Skipped(VerificationThresholds.WeightsName, path, "the formulary is not learned from a sample with compound picks"));
             return;
         }
 
         string name = DistinctPickCatalogs.Contains(catalog, StringComparer.Ordinal) ? VerificationThresholds.DistinctPickWeightsName : VerificationThresholds.WeightsName;
-        Weights(name, Section, path, expected, LearnedEntryWeights(learned));
+        Weights(name, Section, path, expected, LearnedEntryWeights(learned), Patients);
+
+        // A drug's display is written where it is given in the ICU alone, so without enough of those the learner cannot name
+        // one that plenty of patients have.
+        double Patients(string code) => catalog switch
+        {
+            "antibiotic" => Interpreted(code),
+            "drug" when Count(FormularyPatients()?["drug"]?[code]) >= _minPatientsPerCell => 0,
+            _ => _patients.WithCode(catalog, code),
+        };
+    }
+
+    // Checks that the sample holds the model's compounds and, where its compound picks keep the drugs' weights from being
+    // learned, its drugs. Returns whether that leaves no weights to check.
+    private bool Formulary(IReadOnlyDictionary<string, double> drugs, bool isLearned)
+    {
+        const string Section = "items";
+        JsonNode? patients = FormularyPatients();
+        string[] compounds = Lacking(patients?["compound"], WeightsOf(_model.Items.Compound, compound => compound.Weight), _patients.WithCompound);
+        if (compounds.Length > 0)
+        {
+            _checks.Add(VerificationCheck.Failed(VerificationThresholds.WeightsName, Path(Section, "compound"), _thresholds.Weights, LackingNote(compounds)));
+        }
+
+        if (isLearned || Count(_learned[Support]?[Section]?[CatalogAnalyzer.FormularyProperty]?[CatalogAnalyzer.CompoundPicksProperty]) == 0)
+        {
+            return false;
+        }
+
+        string[] missing = Lacking(patients?["drug"], drugs, code => _patients.WithCode("drug", code));
+        _checks.Add(missing.Length > 0
+            ? VerificationCheck.Failed(VerificationThresholds.WeightsName, Path(Section, "drug"), _thresholds.Weights, LackingNote(missing))
+            : VerificationCheck.Skipped(VerificationThresholds.WeightsName, Path(Section, "drug"), "the formulary is not learned from a sample with compound picks"));
+        return true;
+    }
+
+    private JsonNode? FormularyPatients() =>
+        _learned[Support]?["items"]?[CatalogAnalyzer.FormularyProperty]?[SectionSupport.PatientsProperty];
+
+    // The entries too few of the sample's patients have (counts) that the model gives to clearly more; none for a layer
+    // without the counts, which only a learner for verification takes.
+    private string[] Lacking(JsonNode? counts, IReadOnlyDictionary<string, double> expected, Func<string, double> patients) => counts is null
+        ? []
+        : [.. expected.Where(entry => entry.Value > 0 && Count(counts[entry.Key]) < _minPatientsPerCell && IsExpected(patients(entry.Key))).Select(entry => entry.Key).Order(StringComparer.Ordinal)];
+
+    private static string LackingNote(string[] missing) =>
+        $"the model draws {string.Join(", ", missing)} in more patients than the learner needs to keep them, but the sample lacks them";
+
+    // The most codes a parent draws from a catalog whose codes never repeat within one.
+    private int DistinctCodes(string catalog) => catalog == "antibiotic"
+        ? PositiveCount(_model.Items.Antibiotic.Values.Select(item => item.Weight))
+        : PositiveCount(_model.Items.CodedCatalogs().Single(entry => entry.Name == catalog).Catalog.Values.Select(item => item.Weight));
+
+    // Whether the sample's parents hold more codes than the model's catalog does because the sample draws codes too thin to
+    // name that the catalog lacks: a corpus whose own thin codes the learner withheld from the model.
+    private bool IsCapUnfair(string catalog, JsonNode? counts)
+    {
+        int cap = DistinctCodes(catalog);
+        long withheld = Count(_learned[Support]?["items"]?[CatalogAnalyzer.WithheldCodesProperty]?[catalog]);
+        return counts is not null
+            && NumericCdf.Of(Spec(counts)).Breakpoints[^1] > cap
+            && withheld > 0
+            && withheld + ((_learned["items"]?[catalog] as JsonObject)?.Count ?? 0) > cap;
+    }
+
+    // The share of patients an antibiotic's whole entry rests on: the thinnest of its results' outcomes.
+    private double Interpreted(string code)
+    {
+        AntibioticSpec antibiotic = _model.Items.Antibiotic[code];
+        double[] outcomes = [antibiotic.Resistant, 1 - antibiotic.Resistant, antibiotic.Intermediate, 1 - antibiotic.Intermediate];
+        return outcomes.Where(share => share > 0).Min(share => _patients.WithSusceptibility(code, share));
     }
 
     private void Panels()
@@ -482,7 +660,9 @@ internal sealed class ModelVerifier
         }
 
         // Weights are shares of the sampled draws, each choosing its panel independently.
-        Weights(VerificationThresholds.WeightsName, Section, Path(Section), WeightsOf(_model.Panels, panel => panel.Weight), LearnedEntryWeights(learned));
+        double total = _model.Panels.Values.Sum(panel => panel.Weight);
+        Weights(
+            VerificationThresholds.WeightsName, Section, Path(Section), WeightsOf(_model.Panels, panel => panel.Weight), LearnedEntryWeights(learned), _patients.WithPanel, SampledDraws);
 
         bool correlated = _model.Fidelity.Labs == FidelitySection.Correlated;
         foreach ((string name, PanelSpec panel) in _model.Panels)
@@ -496,7 +676,9 @@ internal sealed class ModelVerifier
             string path = Path(Section, name, "correlation");
             if (learned?[name]?["correlation"] is not JsonArray matrix)
             {
-                Skip(VerificationThresholds.CorrelationName, path, Section);
+                // An item is correlated in one panel only, so a panel without a matrix may go without a learned one.
+                double varying = panel.Correlation is null ? 0 : panel.Items.Min(code => Varying(_model.Items.Lab[code]));
+                Absent(VerificationThresholds.CorrelationName, path, Section, _thresholds.Correlation, varying * _patients.WithPanel(name), SampledDraws(name));
                 continue;
             }
 
@@ -527,16 +709,28 @@ internal sealed class ModelVerifier
                 TooFewReason,
                 string.Create(CultureInfo.InvariantCulture, $"{(correlated ? "model values as the baselines dilute them" : "the labs tier draws the items independently")}; {patients} patients"));
         }
+
+        // The learner sees the panels in the draws it sampled alone, however many patients there are.
+        double SampledDraws(string name) => Count(_learned[Support]?[Section]?[PanelAnalyzer.SampledDrawsProperty]) * _model.Panels[name].Weight / total;
     }
 
     // The correlation of two items' normal scores the engine produces from panel correlation r: the scores mix a
-    // patient baseline (share s) and an AR(1) chain (lag φ), both correlated by r, so the chain's stationary part dilutes
-    // it by sqrt(1 - φi²)·sqrt(1 - φj²) / (1 - φi·φj) when the two lags differ.
+    // patient baseline (share s) and an AR(1) chain (lag φ), both correlated by r. The chains' innovations are correlated at
+    // the panel's draws alone, so the chains' stationary part dilutes r by sqrt(1 - φi²)·sqrt(1 - φj²) / (1 - φi·φj·c), with
+    // c what the draws of other panels measuring either item, before the panel's next, leave of the chains' product.
     private double DilutedCorrelation(PanelSpec panel, double r, int i, int j)
     {
         BaselineSpec first = _model.Baselines.GetValueOrDefault(panel.Items[i]) ?? new BaselineSpec();
         BaselineSpec second = _model.Baselines.GetValueOrDefault(panel.Items[j]) ?? new BaselineSpec();
-        double chain = Math.Sqrt(1 - (first.Lag1 * first.Lag1)) * Math.Sqrt(1 - (second.Lag1 * second.Lag1)) / (1 - (first.Lag1 * second.Lag1));
+        double between = 0;
+        foreach (PanelSpec other in _model.Panels.Values.Where(other => !ReferenceEquals(other, panel)))
+        {
+            double step = (other.Items.Contains(panel.Items[i], StringComparer.Ordinal) ? first.Lag1 : 1) * (other.Items.Contains(panel.Items[j], StringComparer.Ordinal) ? second.Lag1 : 1);
+            between += other.Weight * step;
+        }
+
+        double carried = panel.Weight / (_model.Panels.Values.Sum(any => any.Weight) - between);
+        double chain = Math.Sqrt(1 - (first.Lag1 * first.Lag1)) * Math.Sqrt(1 - (second.Lag1 * second.Lag1)) / (1 - (first.Lag1 * second.Lag1 * carried));
         return r * (Math.Sqrt(first.BetweenPatientShare * second.BetweenPatientShare)
             + (Math.Sqrt((1 - first.BetweenPatientShare) * (1 - second.BetweenPatientShare)) * chain));
     }
@@ -550,13 +744,27 @@ internal sealed class ModelVerifier
         foreach (string code in codes)
         {
             // The engine applies a baseline in each catalog holding the code; the learner reads the first such catalog.
-            string? catalog = catalogs.FirstOrDefault(entry => entry.Catalog.ContainsKey(code)).Name;
+            (string? catalog, IReadOnlyDictionary<string, ItemSpec> items, ResourceKind kind) = catalogs.FirstOrDefault(entry => entry.Catalog.ContainsKey(code));
             if (catalog is null)
             {
                 continue;
             }
 
             string path = Path(Section, code);
+            if (_patients.CutKinds.Contains(kind))
+            {
+                // The cap drops results at random times, so consecutive ones left are further apart than the model's.
+                _checks.Add(VerificationCheck.Skipped(VerificationThresholds.BaselinesName, path, CutReason));
+                continue;
+            }
+
+            string tier = catalog == "lab" ? _model.Fidelity.Labs : _model.Fidelity.Charting;
+            if (tier == FidelitySection.Correlated && FaultRate(nameof(FaultKind.DuplicateIdentifier), ResourceKinds.Get(kind).Name) > MaxRedrawnValues)
+            {
+                _checks.Add(VerificationCheck.Skipped(VerificationThresholds.BaselinesName, path, RedrawnReason));
+                continue;
+            }
+
             if (learned?[code] is not { } entry)
             {
                 if (IsNeverDrawn(catalog, code))
@@ -565,31 +773,35 @@ internal sealed class ModelVerifier
                     continue;
                 }
 
-                Skip(VerificationThresholds.BaselinesName, path, Section);
+                // The learner samples this many of an item's values at most; half of it leaves room for patients with more.
+                double sampled = BaselineAnalyzer.DefaultValueBudget / Math.Max(1, _patients.MeasuredPerPatient(kind, code)) / 2;
+                Absent(VerificationThresholds.BaselinesName, path, Section, _thresholds.Baselines, Varying(items[code]) * _patients.WithBaseline(kind, code), sampled);
                 continue;
             }
 
-            // The estimate rests on the item's sampled patients.
             (long patients, _) = Cell(Section, path);
-            double allowance = _thresholds.Z * 0.5 / Math.Sqrt(patients);
-            string tier = catalog == "lab" ? _model.Fidelity.Labs : _model.Fidelity.Charting;
+            JsonNode? errors = _learned[Support]?[Section]?[BaselineAnalyzer.ErrorsProperty]?[code];
             BaselineSpec spec = _model.Baselines.GetValueOrDefault(code) ?? new BaselineSpec();
             double expectedShare = tier == FidelitySection.Independent ? 0 : spec.BetweenPatientShare;
             double expectedLag = tier == FidelitySection.Correlated ? spec.Lag1 : 0;
 
-            // Lag-1 is learned from within-patient demeaned pairs, which remove the baseline, so its error does not grow
-            // with the share and both parameters take the same allowance.
-            Compare("betweenPatientShare", expectedShare);
-            Compare("lag1", expectedLag);
+            Compare(BaselineAnalyzer.ShareProperty, expectedShare);
+            Compare(BaselineAnalyzer.Lag1Property, expectedLag);
 
+            // Both rest on the item's sampled patients, and lag-1, by which the share is read, on their within-stay pairs too:
+            // sparse stays hold few, and the learner's error says what they are worth. Lag-1's is a whole standard error, so
+            // the larger of the two counts; the share's is what lag-1 adds to its own.
             void Compare(string parameter, double expected)
             {
+                double sampling = 0.5 / Math.Sqrt(patients);
+                double pairs = Number(errors?[parameter]) ?? double.PositiveInfinity;
+                double error = parameter == BaselineAnalyzer.Lag1Property ? Math.Max(sampling, pairs) : Math.Sqrt((sampling * sampling) + (pairs * pairs));
                 double learnedValue = Number(entry[parameter]) ?? 0;
                 Measure(
                     VerificationThresholds.BaselinesName,
                     Path(Section, code, parameter),
                     Math.Abs(learnedValue - expected),
-                    _thresholds.Baselines + allowance,
+                    _thresholds.Baselines + (_thresholds.Z * error),
                     NotIdentifiableReason,
                     string.Create(CultureInfo.InvariantCulture, $"learned {Format(learnedValue)}; model {Format(expected)} at the {tier} tier; {patients} patients"));
             }
@@ -609,11 +821,17 @@ internal sealed class ModelVerifier
             {
                 string kindName = ResourceKinds.Get(kind).Name;
                 string path = Path(Section, "faults", fault.Name, kindName);
-                double rate = _model.Messiness.Faults.GetValueOrDefault(fault.Name)?.GetValueOrDefault(kindName) ?? 0;
-                double expected = Math.Min(1, _model.Messiness.Scale * rate);
+
+                // A model without discharge dispositions leaves the link out of every encounter.
+                double expected = fault.Kind == FaultKind.DroppedOptionalLink && _model.Topology.DischargeDisposition is null ? 1 : FaultRate(fault.Name, kindName);
                 if (Number(learned?[fault.Name]?[kindName]) is not { } learnedRate)
                 {
-                    Skip(Name, path, Section);
+                    // An implausible reading shows only where an item has several, which patients alone do not tell.
+                    double showable = ShowableFaults * LeftFor(fault.Kind, kindName);
+                    double patients = fault.Kind == FaultKind.ImplausibleValue
+                        ? 0
+                        : ExpectedPatients.Thinner(_patients.WithRecord(kind, expected * showable), _patients.WithRecord(kind, (1 - expected) * showable));
+                    Absent(Name, path, Section, _thresholds.FaultRates, patients);
                     continue;
                 }
 
@@ -687,37 +905,39 @@ internal sealed class ModelVerifier
     }
 
     // A learned table's KS distance from the expected one, held to the floor plus z standard errors of a probability over
-    // the cell's patients plus half a knot interval of the table's resolution.
-    private void Quantiles(string section, string path, NumericCdf expected, JsonNode? learned, double tolerance, string? note = null)
+    // the cell's patients plus half a knot interval of the table's resolution. patients is the share of patients the model
+    // gives a value.
+    private void Quantiles(string section, string path, NumericCdf expected, JsonNode? learned, double tolerance, double patients, string? note = null)
     {
         const string Name = VerificationThresholds.QuantilesName;
         if (learned is null)
         {
-            Skip(Name, path, section);
+            Absent(Name, path, section, _thresholds.Quantiles, patients);
             return;
         }
 
         DistributionSpec spec = Spec(learned);
-        (long patients, _) = Cell(section, path);
+        (long learnedPatients, _) = Cell(section, path);
         double resolution = KnotCount(spec) is { } knots ? 0.5 / (knots - 1) : 0;
         Measure(
             Name,
             path,
             NumericCdf.KolmogorovSmirnov(expected, NumericCdf.Of(spec), tolerance),
-            _thresholds.Quantiles + ProbabilityAllowance(patients) + resolution,
+            _thresholds.Quantiles + ProbabilityAllowance(learnedPatients) + resolution,
             TooFewReason,
-            Notes(note, string.Create(CultureInfo.InvariantCulture, $"{patients} patients")));
+            Notes(note, string.Create(CultureInfo.InvariantCulture, $"{learnedPatients} patients")));
     }
 
     // z standard errors of a probability (at its widest, 0.5) estimated from n patients.
     private double ProbabilityAllowance(long patients) => _thresholds.Z * 0.5 / Math.Sqrt(patients);
 
-    private void Share(string section, string path, double expected, JsonNode? learned)
+    // withHit and withMiss are the shares of patients the model gives a trial with and without a hit.
+    private void Share(string section, string path, double expected, JsonNode? learned, double withHit, double withMiss)
     {
         const string Name = VerificationThresholds.SharesName;
         if (Number(learned) is not { } share)
         {
-            Skip(Name, path, section);
+            Absent(Name, path, section, _thresholds.Shares, ExpectedPatients.Thinner(withHit, withMiss));
             return;
         }
 
@@ -734,18 +954,28 @@ internal sealed class ModelVerifier
             string.Create(CultureInfo.InvariantCulture, $"learned {Format(share)} over {trials} trials; model {Format(expected)}"));
     }
 
-    // Compares normalized weights code by code. A code the layer lacks or weights 0 is a suppressed cell when the section
-    // suppressed any, so both sides are renormalized over the other codes; otherwise it is a code the sample never drew.
+    // Compares normalized weights code by code. A code the layer lacks or weights 0 fails the check when the model gives it
+    // to enough patients (patients, the share of them; at most the count most gives) that the learner would have kept it.
+    // Any other such code is a suppressed cell when the section suppressed any, so both sides are renormalized over the
+    // other codes; otherwise it is a code the sample never drew.
     // The floor widens by z standard errors of a share over the cell's picks.
-    private void Weights(string name, string section, string path, IReadOnlyDictionary<string, double> expected, JsonObject? learned)
+    private void Weights(
+        string name,
+        string section,
+        string path,
+        IReadOnlyDictionary<string, double> expected,
+        JsonObject? learned,
+        Func<string, double> patients,
+        Func<string, double>? most = null)
     {
         double floor = name == VerificationThresholds.DistinctPickWeightsName ? _thresholds.DistinctPickWeights : _thresholds.Weights;
-        if (learned is null)
-        {
-            Skip(name, path, section);
-            return;
-        }
-
+        string[] missing =
+        [
+            .. expected.Where(entry => entry.Value > 0 && !(Number(learned?[entry.Key]) > 0) && IsExpected(patients(entry.Key), most?.Invoke(entry.Key) ?? double.PositiveInfinity))
+                .Select(entry => entry.Key)
+                .Order(StringComparer.Ordinal),
+        ];
+        learned ??= [];
         bool suppressed = SuppressedIn(section);
         string[] codes = [.. expected.Keys.Concat(learned.Select(entry => entry.Key)).Distinct().Order(StringComparer.Ordinal)];
         string[] kept = [.. codes.Where(code => !suppressed || Number(learned[code]) > 0)];
@@ -758,6 +988,12 @@ internal sealed class ModelVerifier
         if (learnedTotal > 0 && !overlaps)
         {
             _checks.Add(VerificationCheck.Failed(name, path, floor, "the sample draws only codes the model does not weight"));
+            return;
+        }
+
+        if (missing.Length > 0)
+        {
+            _checks.Add(VerificationCheck.Failed(name, path, floor, LackingNote(missing)));
             return;
         }
 
@@ -798,6 +1034,33 @@ internal sealed class ModelVerifier
         long patients = Count(cell?[CellSupport.PatientsProperty]);
         long records = Count(cell?[CellSupport.RecordsProperty]);
         return (Math.Max(patients, _minPatientsPerCell), Math.Max(records, _minPatientsPerCell));
+    }
+
+    // Whether the sample holds enough patients that a cell the model shows in this share of them, and the learner reads from
+    // at most this many, would be written: more than z standard errors above minPatientsPerCell.
+    private bool IsExpected(double share, double most = double.PositiveInfinity)
+    {
+        double expected = Math.Min(_samplePatients * share, most);
+        double variance = expected < most ? expected * (1 - share) : expected;
+        return expected - (_thresholds.Z * Math.Sqrt(variance)) >= _minPatientsPerCell;
+    }
+
+    // A cell the layer lacks, which the model shows in this share of patients: a failure where that is enough to learn it.
+    private void Absent(string name, string path, string section, double threshold, double share, double most = double.PositiveInfinity)
+    {
+        if (!IsExpected(share, most))
+        {
+            Skip(name, path, section);
+            return;
+        }
+
+        _checks.Add(VerificationCheck.Failed(
+            name,
+            path,
+            threshold,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"the model shows it in about {Math.Round(_samplePatients * share)} of the sample's {_samplePatients} patients, but the sample has fewer than the {_minPatientsPerCell} it is learned from")));
     }
 
     private void Skip(string name, string path, string section) =>

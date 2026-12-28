@@ -32,17 +32,17 @@ public sealed record FhirCode(string System, string Code, string Display)
     public override int GetHashCode() => HashCode.Combine(System, Code);
 
     /// <summary>
-    /// Common code systems used in FHIR resources.
+    /// Common code systems used in FHIR resources; aliases of <see cref="Terminology.CodeSystems"/>.
     /// </summary>
     public static class Systems
     {
-        public const string SnomedCt = "http://snomed.info/sct";
-        public const string Loinc = "http://loinc.org";
-        public const string RxNorm = "http://www.nlm.nih.gov/research/umls/rxnorm";
-        public const string Cvx = "http://hl7.org/fhir/sid/cvx";
-        public const string Icd10 = "http://hl7.org/fhir/sid/icd-10";
-        public const string Ucum = "http://unitsofmeasure.org";
-        public const string EncounterType = "http://terminology.hl7.org/CodeSystem/v3-ActCode";
+        public const string SnomedCt = Terminology.CodeSystems.SnomedCt;
+        public const string Loinc = Terminology.CodeSystems.Loinc;
+        public const string RxNorm = Terminology.CodeSystems.RxNorm;
+        public const string Cvx = Terminology.CodeSystems.Cvx;
+        public const string Icd10 = Terminology.CodeSystems.Icd10;
+        public const string Ucum = Terminology.CodeSystems.Ucum;
+        public const string EncounterType = Terminology.CodeSystems.V3ActCode;
     }
 
     /// <summary>

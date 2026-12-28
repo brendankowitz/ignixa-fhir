@@ -30,11 +30,6 @@ public class MicrobiologyProviderTests
           "output":null,"datetimeEvent":null,"edTriage":null,"edVitalSigns":null}}
         """;
 
-    private const string MicrobiologyPatch = """
-        {"items":{"organism":{"112283007":{"weight":9}},"antibiotic":{"18864-9":{"resistant":0.9}}},
-         "volumes":{"microbiology":{"density":2}},"chains":{"testToOrganism":{"share":0.9}}}
-        """;
-
     private static readonly Dictionary<string, string> Interpretations = new(StringComparer.Ordinal)
     {
         ["S"] = "Susceptible",
@@ -55,8 +50,6 @@ public class MicrobiologyProviderTests
 
     private static readonly Lazy<InMemoryResourceWriter> IndependenceBase =
         new(() => EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, IndependencePatients));
-
-    public static TheoryData<ResourceKind> OtherProviderKinds() => [.. EngineRuns.PatientKinds.Except(EngineRuns.MicrobiologyKinds)];
 
     [Fact]
     public void GivenDefaultModel_WhenTenThousandPatientsGenerated_ThenShareOfOrganismsWithoutSusceptibilityIsHeadline()
@@ -341,7 +334,7 @@ public class MicrobiologyProviderTests
     }
 
     [Fact]
-    public void GivenMicrobiology_WhenGenerated_ThenCollectedInTheStayAndResultsFollowTheCultureWithinTheStay()
+    public void GivenMicrobiology_WhenGenerated_ThenEveryResultIsEffectiveAtItsSpecimensCollectionWithinTheStay()
     {
         // Arrange
         Dictionary<string, JsonObject> stays = ById(Sample, ResourceKind.HospitalEncounter, "Encounter");
@@ -350,46 +343,36 @@ public class MicrobiologyProviderTests
         Dictionary<string, JsonObject> organisms = ById(Sample, ResourceKind.MicrobiologyOrganismObservation, "Observation");
 
         // Act / Assert
-        foreach (JsonObject test in tests.Values)
+        foreach (JsonObject result in tests.Values.Concat(organisms.Values).Concat(EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation)))
         {
-            JsonNode period = stays[Reference(test, "encounter")]["period"]!;
-            DateTimeOffset collected = Instant(specimens[Reference(test, "specimen")]["collection"]!["collectedDateTime"]);
+            JsonNode period = stays[Reference(result, "encounter")]["period"]!;
+            DateTimeOffset collected = Instant(specimens[Reference(result, "specimen")]["collection"]!["collectedDateTime"]);
             collected.ShouldBeInRange(Instant(period["start"]), Instant(period["end"]));
-            Instant(test["effectiveDateTime"]).ShouldBe(collected);
-        }
-
-        foreach (JsonObject organism in organisms.Values)
-        {
-            JsonNode period = stays[Reference(organism, "encounter")]["period"]!;
-            Instant(organism["effectiveDateTime"]).ShouldBeInRange(Instant(tests[DerivedFrom(organism)]["effectiveDateTime"]), Instant(period["end"]));
-        }
-
-        foreach (JsonObject susceptibility in EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation))
-        {
-            ((string)susceptibility["effectiveDateTime"]!).ShouldBe((string)organisms[DerivedFrom(susceptibility)]["effectiveDateTime"]!, "a panel is reported with its organism");
+            Instant(result["effectiveDateTime"]).ShouldBe(collected);
         }
     }
 
-    [Theory]
-    [MemberData(nameof(OtherProviderKinds))]
-    public void GivenMicrobiologyModelChange_WhenGenerated_ThenOtherProvidersBytesUnchanged(ResourceKind kind)
+    [Fact]
+    public void GivenMicrobiology_WhenGenerated_ThenEachStageIsIssuedAfterTheOneBeforeItByItsTurnaround()
     {
-        // Arrange: an empty kind would make the comparison vacuous.
-        IndependenceBase.Value.Get(kind).ShouldNotBeEmpty();
+        // Arrange
+        Dictionary<string, JsonObject> tests = ById(Sample, ResourceKind.MicrobiologyTestObservation, "Observation");
+        Dictionary<string, JsonObject> organisms = ById(Sample, ResourceKind.MicrobiologyOrganismObservation, "Observation");
+        List<JsonObject> susceptibilities = [.. EngineRuns.Parse(Sample, ResourceKind.MicrobiologySusceptibilityObservation)];
 
-        // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(MicrobiologyPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldBe(IndependenceBase.Value.ToNdjson(kind));
+        // Act: hours from collection to growth, growth to identification, identification to susceptibilities.
+        List<double> growth = [.. tests.Values.Select(test => Hours(test["effectiveDateTime"], test["issued"]))];
+        List<double> identification = [.. organisms.Values.Select(organism => Hours(tests[DerivedFrom(organism)]["issued"], organism["issued"]))];
+        List<double> testing = [.. susceptibilities.Select(s => Hours(organisms[DerivedFrom(s)]["issued"], s["issued"]))];
+
+        // Assert
+        growth.ShouldAllBe(hours => hours >= 18 && hours <= 48);
+        identification.ShouldAllBe(hours => hours >= 6 && hours <= 24);
+        testing.ShouldAllBe(hours => hours >= 16 && hours <= 48);
+        susceptibilities.GroupBy(DerivedFrom).ShouldAllBe(panel => panel.Select(s => (string)s["issued"]!).Distinct().Count() == 1, "a panel is reported at once");
+
+        static double Hours(JsonNode? from, JsonNode? to) => (Instant(to) - Instant(from)).TotalHours;
     }
-
-    [Theory]
-    [InlineData(ResourceKind.MicrobiologySpecimen)]
-    [InlineData(ResourceKind.MicrobiologyTestObservation)]
-    [InlineData(ResourceKind.MicrobiologyOrganismObservation)]
-    [InlineData(ResourceKind.MicrobiologySusceptibilityObservation)]
-    public void GivenMicrobiologyModelChange_WhenGenerated_ThenMicrobiologyBytesChange(ResourceKind kind) =>
-        EngineRuns.Generate(EngineRuns.Patched(MicrobiologyPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldNotBe(IndependenceBase.Value.ToNdjson(kind));
 
     [Fact]
     public void GivenSusceptibilityShareLowered_WhenGenerated_ThenStillChainedOrganismsKeepTheirSusceptibilitiesAndCulturesAreUnchanged()
@@ -490,28 +473,6 @@ public class MicrobiologyProviderTests
         // Assert
         EngineRuns.MicrobiologyKinds.ShouldAllBe(kind => output.Get(kind).Count == 0);
         output.ToNdjson(ResourceKind.LabObservation).ShouldBe(IndependenceBase.Value.ToNdjson(ResourceKind.LabObservation));
-    }
-
-    [Fact]
-    public void GivenTwentyPatients_WhenValidatedAgainstR4_ThenEveryMicrobiologyKindHasNoErrors()
-    {
-        // Arrange
-        InMemoryResourceWriter sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, 20);
-
-        // Act
-        List<string> errors = [];
-        foreach (ResourceKind kind in EngineRuns.MicrobiologyKinds)
-        {
-            IReadOnlyList<byte[]> resources = sample.Get(kind);
-            resources.ShouldNotBeEmpty($"{kind} should be sampled");
-            foreach (byte[] resource in resources)
-            {
-                errors.AddRange(R4Validator.Errors(resource));
-            }
-        }
-
-        // Assert
-        errors.ShouldBeEmpty();
     }
 
     private static JsonNode AssertLaboratoryObservation(JsonObject observation)

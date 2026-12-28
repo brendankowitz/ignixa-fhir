@@ -238,6 +238,27 @@ public sealed class LearnCommandInputTests : IDisposable
     }
 
     [Fact]
+    public async Task GivenRecordsOfNoKindAndResultsWithoutAValue_WhenLearned_ThenOutputCountsThemAndTheLayerDoesNot()
+    {
+        // Arrange: three records the kind map does not name; results not performed carry no value.
+        string input = WriteFlat(_temp.Sub("input"));
+        WriteLines(Path.Combine(input, "extra.ndjson"), [.. Enumerable.Range(0, 3).Select(i => $"{{\"resourceType\":\"Basic\",\"id\":\"b{i}\"}}")]);
+
+        // Act
+        LearnResult result = await LearnCli(input);
+
+        // Assert
+        result.Exit.ShouldBe(ExitCodes.Ok, result.Error);
+        result.Output.ShouldContain("3 did not (Basic 3).");
+        result.Output.ShouldContain("Counts of the corpus the layer leaves out, as they can be one patient's: ");
+        result.Output.ShouldContain("items.recordsWithoutValue ");
+        JsonObject support = JsonNode.Parse(ReadBytes(result.Out))!["support"]!.AsObject();
+        support.ContainsKey("records").ShouldBeFalse();
+        support.ContainsKey("unresolvedRecords").ShouldBeFalse();
+        support["items"]!.AsObject().ContainsKey("recordsWithoutValue").ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task GivenNoRecordResolvesToAKind_WhenLearned_ThenNonzeroExitNoModel()
     {
         // Arrange
@@ -408,7 +429,8 @@ public sealed class LearnCommandInputTests : IDisposable
         string description = LearnCommand.Create().Description!;
 
         // Assert
-        description.ShouldContain("--fidelity labs=correlated");
+        description.ShouldContain("at the default correlated tiers");
+        description.ShouldContain("--fidelity");
     }
 
     [Fact]

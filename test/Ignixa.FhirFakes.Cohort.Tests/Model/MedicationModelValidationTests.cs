@@ -164,6 +164,8 @@ public class MedicationModelValidationTests
     [InlineData("\"rateUnit\":\"mg/h\"", "rate")]
     [InlineData("\"rate\":5,\"rateUnit\":\"drops/h\"", "rateUnit")]
     [InlineData("\"rate\":0,\"rateUnit\":\"mg/h\"", "rate")]
+    [InlineData("\"rate\":5,\"rateUnit\":\"mL/h\"", "rateUnit")]
+    [InlineData("\"rate\":5,\"rateUnit\":\"mg/dL\"", "rateUnit")]
     public void GivenInvalidDosingField_WhenLoaded_ThenErrorAtThatField(string field, string path) =>
         LoadOverDefaultErrors("{\"items\":{\"drug\":{\"161\":{\"dosing\":{" + Dosing(field) + "}}}}}")
             .Select(e => e.JsonPath).ShouldBe([$"$.items.drug.161.dosing.{path}"]);

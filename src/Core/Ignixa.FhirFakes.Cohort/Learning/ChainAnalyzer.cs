@@ -7,7 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
+using Ignixa.FhirFakes.Determinism;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -16,7 +16,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// references children hold to their parents: a hospital dispense's <c>authorizingPrescription</c> and a hospital
 /// administration's <c>request</c> name a medication order; an organism's and a susceptibility's <c>derivedFrom</c> name
 /// the culture or the organism. <c>share</c> is the share of parents with at least one child; <c>children</c> the
-/// distribution of a parent's children given at least one (so every knot is at least 1). Not thread-safe.
+/// distribution of a parent's children given at least one (so every knot is at least 1), and for administrations the doses
+/// planned, which the discharge may have cut. Not thread-safe.
 /// </summary>
 /// <remarks>
 /// <para>The share is one cell resting on the parents' distinct patients (suppressed as
@@ -25,6 +26,10 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <c>support.chains.orphanChildren</c>, one naming no parent in <c>unlinkedChildren</c>; a child naming one parent
 /// twice counts once. <c>support.chains.cells</c> (<see cref="CellSupport"/>) gives a written share its parents as
 /// records and a written <c>children</c> table its parents with a child.</para>
+/// <para><c>requestToAdministration.children</c> is what the engine plans before the discharge cuts it, so it is estimated from
+/// the orders <see cref="DoseCuts"/> can tell cut from whole (<see cref="CutValues"/>). When those rest on too few patients, and
+/// when the analyzer is given none, as for a verifier, which compares doses given, it is the table of the doses given.
+/// <c>support.chains.administrations</c> says which: <c>planned</c> or <c>given</c>.</para>
 /// <para><c>testToOrganism.share</c> is learned over every culture. A per-test <c>items.microTest.*.positivity</c>
 /// overrides it; the items section learns that (<see cref="CatalogAnalyzer"/>), so merged over any model the learned
 /// positivity applies to every test it covers and this share only to the others.</para>
@@ -32,13 +37,17 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// distinct parent named by a child, a hash and a count. A repeated parent counts once; a repeated child counts again.
 /// Every result depends only on the multiset of records.</para>
 /// </remarks>
-internal sealed class ChainAnalyzer : IModelSectionAnalyzer
+internal sealed class ChainAnalyzer(DoseCuts? cuts = null) : IModelSectionAnalyzer
 {
     private const int CountDecimals = 2;
+    private const string PlannedDoses = "planned";
+    private const string GivenDoses = "given";
     private const ulong ParentSeed = 0x7061_7265_6E74_7321; // "parents!"
 
     private const string Note =
-        "testToOrganism.share is learned over every culture; items.microTest.*.positivity overrides it per test and is learned in the items section.";
+        "testToOrganism.share is learned over every culture; items.microTest.*.positivity overrides it per test and is learned in the items section. "
+        + "administrations says whether requestToAdministration.children counts the doses planned, estimated from the orders whose "
+        + "time, frequency and discharge are known, or the doses given, which the engine then cuts at the discharge again.";
 
     // In ChainNames.All order.
     private static readonly Chain[] Chains =
@@ -55,15 +64,32 @@ internal sealed class ChainAnalyzer : IModelSectionAnalyzer
 
     public string Section => "chains";
 
+    /// <summary>The kinds of the parents and the children of chain <paramref name="name"/> (<see cref="ChainNames"/>).</summary>
+    public static (ResourceKind Parent, ResourceKind Child) KindsOf(string name)
+    {
+        Chain chain = Chains.Single(chain => chain.Name == name);
+        return (chain.Parent, chain.Child);
+    }
+
     public void Observe(ResourceKind kind, JsonElement resource)
     {
+        if (kind is ResourceKind.MedicationCatalogEntry or ResourceKind.CompoundMedication)
+        {
+            cuts?.ObserveMedication(resource);
+            return;
+        }
+
         bool counted = false;
         for (int i = 0; i < Chains.Length; i++)
         {
             Chain chain = Chains[i];
             if (kind == chain.Parent)
             {
-                ObserveParent(_tallies[i], resource);
+                ulong parent = ObserveParent(_tallies[i], resource);
+                if (chain.Name == ChainNames.RequestToAdministration)
+                {
+                    cuts?.ObserveOrder(parent, resource);
+                }
             }
             else if (kind == chain.Child)
             {
@@ -88,6 +114,7 @@ internal sealed class ChainAnalyzer : IModelSectionAnalyzer
         var cellSupport = new CellSupport();
         long suppressedCells = 0;
         long orphanChildren = 0;
+        string administrations = GivenDoses;
         for (int i = 0; i < Chains.Length; i++)
         {
             ChainTally tally = _tallies[i];
@@ -129,9 +156,17 @@ internal sealed class ChainAnalyzer : IModelSectionAnalyzer
                 cellSupport.Add(CellSupport.PathOf(Section, name, "share"), patients.Count, tally.Parents.Count);
             }
 
-            if (cells.Quantiles("children", children, patientsWithHit.Count, CountDecimals))
+            int childrenPatients = patientsWithHit.Count;
+            long childrenParents = parentsWithChildren;
+            if (name == ChainNames.RequestToAdministration && Planned(cells, tally) is { } planned)
             {
-                cellSupport.Add(CellSupport.PathOf(Section, name, "children"), patientsWithHit.Count, parentsWithChildren);
+                (children, childrenPatients, childrenParents) = planned;
+                administrations = PlannedDoses;
+            }
+
+            if (cells.Quantiles("children", children, childrenPatients, CountDecimals, least: 1))
+            {
+                cellSupport.Add(CellSupport.PathOf(Section, name, "children"), childrenPatients, childrenParents);
             }
 
             suppressedCells += cells.SuppressedCells;
@@ -151,12 +186,35 @@ internal sealed class ChainAnalyzer : IModelSectionAnalyzer
         JsonNode support = modelOut[SectionSupport.SupportProperty]![Section]!;
         support["orphanChildren"] = orphanChildren;
         support["unlinkedChildren"] = _unlinkedChildren;
+        support["administrations"] = administrations;
         support["note"] = Note;
+    }
+
+    // The doses planned per administered order, their patients and orders, from the orders that can be told cut from whole;
+    // null when those rest on too few patients.
+    private (QuantileSketch Values, int Patients, long Orders)? Planned(SectionCells cells, ChainTally orders)
+    {
+        if (cuts is null)
+        {
+            return null;
+        }
+
+        var doses = new CutValues();
+        foreach ((ulong order, ulong patient) in orders.Parents)
+        {
+            if (orders.Children.TryGetValue(order, out int given) && cuts.IsCut(order, given) is { } isCut)
+            {
+                doses.Add(given, isCut, patient == 0 ? null : patient);
+            }
+        }
+
+        (QuantileSketch values, int patients) = doses.Uncut(cells);
+        return cells.IsThin(patients) || patients == 0 ? null : (values, patients, doses.Count);
     }
 
     private static ulong ParentKey(string id) => StableHash.Hash64(id, ParentSeed);
 
-    private static void ObserveParent(ChainTally tally, JsonElement resource)
+    private static ulong ObserveParent(ChainTally tally, JsonElement resource)
     {
         if (FhirReference.StringProperty(resource, "id") is not { Length: > 0 } id)
         {
@@ -166,6 +224,7 @@ internal sealed class ChainAnalyzer : IModelSectionAnalyzer
         ulong patient = PatientKeys.TryGet(resource, out ulong key) ? key : 0;
         ulong parent = ParentKey(id);
         tally.Parents[parent] = tally.Parents.TryGetValue(parent, out ulong existing) ? Math.Min(existing, patient) : patient;
+        return parent;
     }
 
     private void ObserveChild(Chain chain, ChainTally tally, JsonElement resource)

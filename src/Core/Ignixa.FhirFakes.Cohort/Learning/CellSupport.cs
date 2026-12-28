@@ -13,8 +13,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <c>support.&lt;section&gt;.cells</c>: <c>{"&lt;cell's model JSONPath&gt;": {patients, records}}</c>, where
 /// <c>patients</c> counts the distinct patients the cell was learned from and <c>records</c> its observations (the values
 /// of a table, the trials of a share, the picks of a categorical or catalog). Both counts are exact, so a verifier can size
-/// sampling error at any sample size. Only written cells are recorded: a suppressed cell's counts would disclose the small
-/// group suppression withholds. Support only; it never changes a model section. Not thread-safe.
+/// sampling error at any sample size; a published layer keeps the patients alone, rounded (<see cref="PublishedSupport"/>).
+/// Only written cells are recorded. Support only; it never changes a model section. Not thread-safe.
 /// </summary>
 internal sealed class CellSupport
 {

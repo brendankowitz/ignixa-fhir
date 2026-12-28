@@ -41,6 +41,24 @@ public class UcumTests
     public void GivenTextOutsideTheKnownCodes_WhenChecked_ThenNotCode(string unit) =>
         Ucum.IsCode(unit).ShouldBeFalse();
 
+    [Theory]
+    [InlineData(1000, "mL", 100, "mL/h", 36_000)]
+    [InlineData(4, "mg", 5, "ug/min", 48_000)]
+    [InlineData(4.5, "g", 9, "g/h", 1_800)]
+    [InlineData(500, "mg", 1, "g/h", 1_800)]
+    [InlineData(5000, "[iU]", 1000, "[iU]/h", 18_000)]
+    [InlineData(1, "mL", 1, "L/min", 0.06)]
+    public void GivenADoseAndARateOfItsKind_WhenTheInfusionIsTimed_ThenItLastsTheDoseOverTheRate(double dose, string unit, double rate, string rateUnit, double seconds) =>
+        Ucum.InfusionSeconds(dose, unit, rate, rateUnit).ShouldNotBeNull().ShouldBe(seconds, 1e-9);
+
+    [Theory]
+    [InlineData("mg", "mL/h")]
+    [InlineData("mg", "mg/dL")]
+    [InlineData("mg", "mg")]
+    [InlineData("meq", "g/h")]
+    public void GivenARateOfAnotherKind_WhenTheInfusionIsTimed_ThenNone(string unit, string rateUnit) =>
+        Ucum.InfusionSeconds(1, unit, 1, rateUnit).ShouldBeNull();
+
     [Fact]
     public void GivenChartItemWithNonUcumUnit_WhenGenerated_ThenItsQuantitiesCarryTheTextAloneAndUcumItemsCarryTheCode()
     {

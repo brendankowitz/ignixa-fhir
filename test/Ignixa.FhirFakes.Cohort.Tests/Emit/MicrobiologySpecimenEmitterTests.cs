@@ -16,8 +16,9 @@ public class MicrobiologySpecimenEmitterTests
 {
     private const string Profile = "http://example.org/fhir/StructureDefinition/microbiology-specimen";
     private const string IdentifierSystem = "http://example.org/fhir/identifier/microbiology-specimen";
+    private const string TypeSystem = "http://terminology.hl7.org/CodeSystem/v2-0487";
 
-    private static readonly MicrobiologySpecimenValues[] Rows =
+    private static readonly SpecimenValues[] Rows =
     [
         new("0193a000-0000-8000-8000-000000000001", "fixture-patient-01-01", "BLD", "Whole blood", "0193a000-0000-8000-8000-0000000000aa", 1_700_000_000),
         new("specimen-\"2\"", "acc \"2\"\\\tµ", "UR", "Urine \\ µ\t", "pat\n\u0001\u007f", 1_720_000_000),
@@ -58,7 +59,7 @@ public class MicrobiologySpecimenEmitterTests
         var output = new ArrayBufferWriter<byte>();
 
         // Act
-        new MicrobiologySpecimenEmitter(Profile, IdentifierSystem).Write(in Rows[0], output);
+        new SpecimenEmitter(Profile, IdentifierSystem, TypeSystem).Write(in Rows[0], output);
 
         // Assert
         Encoding.UTF8.GetString(output.WrittenSpan).ShouldBe(
@@ -79,7 +80,7 @@ public class MicrobiologySpecimenEmitterTests
     public void GivenEmptyString_WhenEmitted_ThenThrowsAndWritesNothing(string field)
     {
         // Arrange
-        MicrobiologySpecimenValues row = field switch
+        SpecimenValues row = field switch
         {
             "Id" => Rows[0] with { Id = string.Empty },
             "IdentifierValue" => Rows[0] with { IdentifierValue = string.Empty },
@@ -91,7 +92,7 @@ public class MicrobiologySpecimenEmitterTests
         var output = new ArrayBufferWriter<byte>();
 
         // Act
-        ArgumentException exception = Should.Throw<ArgumentException>(() => new MicrobiologySpecimenEmitter(Profile, IdentifierSystem).Write(in row, output));
+        ArgumentException exception = Should.Throw<ArgumentException>(() => new SpecimenEmitter(Profile, IdentifierSystem, TypeSystem).Write(in row, output));
 
         // Assert
         exception.ParamName.ShouldNotBeNull().ShouldContain(field);
@@ -103,12 +104,12 @@ public class MicrobiologySpecimenEmitterTests
     {
         // Arrange: the worst row escapes every character to six bytes.
         string worst = new('\u0001', 16);
-        MicrobiologySpecimenValues[] rows = [.. Rows, new(worst, worst, worst, worst, worst, 1_700_000_000)];
+        SpecimenValues[] rows = [.. Rows, new(worst, worst, worst, worst, worst, 1_700_000_000)];
 
         // Act / Assert
-        EmitterGoldens.AssertExactSize(rows, (in MicrobiologySpecimenValues row, IBufferWriter<byte> output) => new MicrobiologySpecimenEmitter(Profile, IdentifierSystem).Write(in row, output));
+        EmitterGoldens.AssertExactSize(rows, (in SpecimenValues row, IBufferWriter<byte> output) => new SpecimenEmitter(Profile, IdentifierSystem, TypeSystem).Write(in row, output));
     }
 
     private static byte[] Emit() =>
-        EmitterGoldens.Ndjson(Rows, (in MicrobiologySpecimenValues row, IBufferWriter<byte> output) => new MicrobiologySpecimenEmitter(Profile, IdentifierSystem).Write(in row, output));
+        EmitterGoldens.Ndjson(Rows, (in SpecimenValues row, IBufferWriter<byte> output) => new SpecimenEmitter(Profile, IdentifierSystem, TypeSystem).Write(in row, output));
 }

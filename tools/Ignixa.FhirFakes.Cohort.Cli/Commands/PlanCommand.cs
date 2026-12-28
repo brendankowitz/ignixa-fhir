@@ -80,6 +80,9 @@ internal static class PlanCommand
             TextWriter error = parseResult.InvocationConfiguration.Error;
             try
             {
+                // Hands control back first: Ctrl+C is handled only once this action has returned its task, and what follows can
+                // run for minutes without awaiting anything incomplete.
+                await Task.Yield();
                 PlanRequest request = CreateRequest(
                     parseResult.GetValue(patientsOption),
                     parseResult.GetValue(targetSizeOption),
@@ -98,7 +101,7 @@ internal static class PlanCommand
 
                 ulong seed = parseResult.GetValue(seedOption);
                 OverlaySelector model = await modelLayers.LoadRunAsync(parseResult, cancellationToken);
-                CalibrationResult calibration = CalibrationRun.Measure(ModelFiles.CreateEngine(model, seed), calibrationPatients);
+                CalibrationResult calibration = CalibrationRun.Measure(ModelFiles.CreateEngine(model, seed), calibrationPatients, cancellationToken);
                 PlanEstimate estimate = Estimate(calibration, request);
                 await PrintAsync(output, calibration, request, estimate);
 
@@ -129,6 +132,11 @@ internal static class PlanCommand
             {
                 await error.WriteLineAsync(failure.Message);
                 return failure.ExitCode;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                await error.WriteLineAsync("plan was cancelled; no plan was written.");
+                return ExitCodes.Error;
             }
         });
 
@@ -168,16 +176,28 @@ internal static class PlanCommand
         }
     }
 
+    /// <exception cref="CommandFailedException">The run cannot be sized, or its target size does not fit one patient.</exception>
     private static PlanEstimate Estimate(CalibrationResult calibration, PlanRequest request)
     {
+        PlanEstimate estimate;
         try
         {
-            return PlanCalculator.Estimate(calibration, request);
+            estimate = PlanCalculator.Estimate(calibration, request);
         }
         catch (Exception exception) when (exception is InvalidOperationException or OverflowException)
         {
             throw new CommandFailedException(ExitCodes.Error, $"Cannot size this run: {exception.Message}");
         }
+
+        if (request.TargetBytes is { } target && estimate.Patients == 0)
+        {
+            long patientBytes = calibration.ByKind.Values.Sum(totals => totals.Bytes) / calibration.Patients;
+            throw new CommandFailedException(
+                ExitCodes.Error,
+                $"--target-size of {HumanBytes(target)} is smaller than one patient, which averages {HumanBytes(patientBytes)} of raw NDJSON plus its share of facility data. Give a larger size, or --patients.");
+        }
+
+        return estimate;
     }
 
     private static async Task PrintAsync(TextWriter output, CalibrationResult calibration, PlanRequest request, PlanEstimate estimate)

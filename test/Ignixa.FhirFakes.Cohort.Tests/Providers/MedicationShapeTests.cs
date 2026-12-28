@@ -172,7 +172,7 @@ public class MedicationShapeTests
     }
 
     [Fact]
-    public void GivenDosedAdministrations_WhenGenerated_ThenTheirDoseIsTheirDrugsAuthoredDose()
+    public void GivenDosedAdministrations_WhenGenerated_ThenTheirDoseIsTheirDrugsAuthoredDoseOrTheInfusedPartOfIt()
     {
         // Arrange
         Dictionary<string, DosingSpec> dosing = DosingByCode(Model.Value.Model.Items);
@@ -187,7 +187,16 @@ public class MedicationShapeTests
         {
             DosingSpec expected = dosing[(string)administration["medicationCodeableConcept"]!["coding"]![0]!["code"]!];
             JsonNode dose = administration["dosage"]!["dose"]!;
-            ((double)dose["value"]!).ShouldBe(expected.Dose);
+            double value = dose["value"]!.GetValue<double>();
+            if (administration["effectivePeriod"] is null)
+            {
+                value.ShouldBe(expected.Dose);
+            }
+            else
+            {
+                value.ShouldBeInRange(0, expected.Dose);
+            }
+
             ((string)dose["code"]!).ShouldBe(expected.Unit);
             ((string)administration["dosage"]!["method"]!["coding"]![0]!["code"]!).ShouldBe(expected.Method);
         }

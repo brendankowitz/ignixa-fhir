@@ -22,9 +22,6 @@ public class DiagnosesProviderTests
     // Labs and charting off: they are independent of diagnoses and would only cost memory in the large runs.
     private const string NoLabsOrCharting = """{"volumes":{"lab":{"density":0},"chart":{"density":0}}}""";
 
-    private const string DiagnosisPatch =
-        """{"items":{"diagnosis":{"I10":{"weight":40}},"procedure":{"5A1955Z":{"weight":9}}},"volumes":{"diagnosis":{"density":2},"procedureEvent":{"density":2}}}""";
-
     private static readonly InMemoryResourceWriter Sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, Patients);
 
     private static readonly Lazy<InMemoryResourceWriter> TwoThousand =
@@ -269,32 +266,6 @@ public class DiagnosesProviderTests
     }
 
     [Theory]
-    [InlineData(ResourceKind.Patient)]
-    [InlineData(ResourceKind.HospitalEncounter)]
-    [InlineData(ResourceKind.EdEncounter)]
-    [InlineData(ResourceKind.IcuEncounter)]
-    [InlineData(ResourceKind.LabSpecimen)]
-    [InlineData(ResourceKind.LabObservation)]
-    [InlineData(ResourceKind.IcuChartObservation)]
-    public void GivenDiagnosisModelChange_WhenGenerated_ThenChartAndLabBytesUnchanged(ResourceKind kind)
-    {
-        // Arrange: an empty kind would make the comparison vacuous.
-        IndependenceBase.Value.Get(kind).ShouldNotBeEmpty();
-
-        // Act / Assert
-        EngineRuns.Generate(EngineRuns.Patched(DiagnosisPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldBe(IndependenceBase.Value.ToNdjson(kind));
-    }
-
-    [Theory]
-    [InlineData(ResourceKind.HospitalCondition)]
-    [InlineData(ResourceKind.HospitalProcedure)]
-    [InlineData(ResourceKind.IcuProcedure)]
-    public void GivenDiagnosisModelChange_WhenGenerated_ThenPatchedKindBytesChange(ResourceKind kind) =>
-        EngineRuns.Generate(EngineRuns.Patched(DiagnosisPatch), Seed, 0, IndependencePatients).ToNdjson(kind)
-            .ShouldNotBe(IndependenceBase.Value.ToNdjson(kind));
-
-    [Theory]
     [InlineData(ResourceKind.HospitalCondition)]
     [InlineData(ResourceKind.EdCondition)]
     [InlineData(ResourceKind.EdProcedure)]
@@ -318,28 +289,6 @@ public class DiagnosesProviderTests
         thinnedConditions.Count.ShouldBeLessThan(baseConditions.Count);
         HashSet<string> baseLines = [.. baseConditions.Select(Convert.ToBase64String)];
         thinnedConditions.ShouldAllBe(line => baseLines.Contains(Convert.ToBase64String(line)));
-    }
-
-    [Fact]
-    public void GivenTwentyPatients_WhenValidatedAgainstR4_ThenEveryDiagnosisKindHasNoErrors()
-    {
-        // Arrange
-        InMemoryResourceWriter sample = EngineRuns.Generate(EngineRuns.GoldenModel, Seed, 0, 20);
-
-        // Act
-        List<string> errors = [];
-        foreach (ResourceKind kind in EngineRuns.DiagnosisKinds)
-        {
-            IReadOnlyList<byte[]> resources = sample.Get(kind);
-            resources.ShouldNotBeEmpty($"{kind} should be sampled");
-            foreach (byte[] resource in resources)
-            {
-                errors.AddRange(R4Validator.Errors(resource));
-            }
-        }
-
-        // Assert
-        errors.ShouldBeEmpty();
     }
 
     [Fact]

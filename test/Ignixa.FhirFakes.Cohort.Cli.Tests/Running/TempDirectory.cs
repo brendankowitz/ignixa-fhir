@@ -5,19 +5,18 @@
 
 namespace Ignixa.FhirFakes.Cohort.Cli.Tests.Running;
 
-/// <summary>A unique directory under the system temp path, deleted on dispose.</summary>
+/// <summary>
+/// This project's <see cref="Ignixa.Tests.Shared.TempDirectory"/>, under <c>cohort-run-tests</c>: a unique directory
+/// path, not created, deleted on dispose. It keeps the parameterless constructor the project's tests use.
+/// </summary>
 internal sealed class TempDirectory : IDisposable
 {
-    public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cohort-run-tests", Guid.NewGuid().ToString("N"));
+    private readonly Ignixa.Tests.Shared.TempDirectory _directory = new("cohort-run-tests");
+
+    public string Path => _directory.Path;
 
     /// <summary>A path under this directory that does not exist yet.</summary>
-    public string Sub(string name) => System.IO.Path.Combine(Path, name);
+    public string Sub(string name) => _directory.Sub(name);
 
-    public void Dispose()
-    {
-        if (Directory.Exists(Path))
-        {
-            Directory.Delete(Path, recursive: true);
-        }
-    }
+    public void Dispose() => _directory.Dispose();
 }

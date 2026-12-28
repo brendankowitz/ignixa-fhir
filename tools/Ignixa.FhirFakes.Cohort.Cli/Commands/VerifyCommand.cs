@@ -89,6 +89,9 @@ internal static class VerifyCommand
             TextWriter error = parseResult.InvocationConfiguration.Error;
             try
             {
+                // Hands control back first: Ctrl+C is handled only once this action has returned its task, and what follows can
+                // run for minutes without awaiting anything incomplete.
+                await Task.Yield();
                 EffectiveModel expected = await modelLayers.LoadAsync(parseResult, cancellationToken);
                 VerificationThresholds thresholds = Thresholds(expected);
                 KindMap kinds = parseResult.GetValue(kindsOption) is { } kindsFile
@@ -200,6 +203,8 @@ internal static class VerifyCommand
         var reader = new CorpusReader();
         await foreach (CorpusRecord record in reader.ReadAsync(sample, cancellationToken))
         {
+            // The reader observes the token only between reads, which many records can come from.
+            cancellationToken.ThrowIfCancellationRequested();
             learner.Observe(record);
             validator.Observe(record);
         }
@@ -214,7 +219,7 @@ internal static class VerifyCommand
         JsonObject learned;
         try
         {
-            learned = learner.Complete();
+            learned = learner.CompleteExact();
         }
         catch (InvalidOperationException exception)
         {

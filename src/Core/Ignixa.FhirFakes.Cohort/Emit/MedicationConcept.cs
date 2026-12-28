@@ -3,6 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using Ignixa.FhirFakes.Terminology;
+
 namespace Ignixa.FhirFakes.Cohort.Emit;
 
 /// <summary>
@@ -13,5 +15,5 @@ namespace Ignixa.FhirFakes.Cohort.Emit;
 internal readonly record struct MedicationConcept(string? Code, string Display, string? System)
 {
     /// <summary>The standard system of formulary codes.</summary>
-    public const string RxNorm = "http://www.nlm.nih.gov/research/umls/rxnorm";
+    public const string RxNorm = CodeSystems.RxNorm;
 }

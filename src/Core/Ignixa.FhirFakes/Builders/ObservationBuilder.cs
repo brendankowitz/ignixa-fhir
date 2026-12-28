@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using Ignixa.Abstractions;
+using Ignixa.FhirFakes.Terminology;
 using System.Text.Json.Nodes;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
@@ -203,7 +204,7 @@ public sealed class ObservationBuilder : FhirResourceBuilder<ObservationBuilder>
         ArgumentNullException.ThrowIfNull(unit);
         _valueQuantity = value;
         _valueQuantityUnit = unit;
-        _valueQuantitySystem = system ?? "http://unitsofmeasure.org";
+        _valueQuantitySystem = system ?? CodeSystems.Ucum;
 
         // Clear other value variants (mutually exclusive)
         _valueCodeableConceptCodings.Clear();
@@ -502,7 +503,7 @@ public sealed class ObservationBuilder : FhirResourceBuilder<ObservationBuilder>
         var obsJson = new JsonObject
         {
             ["resourceType"] = "Observation",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };

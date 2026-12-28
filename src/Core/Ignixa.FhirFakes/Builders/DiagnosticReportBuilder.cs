@@ -248,7 +248,7 @@ public sealed class DiagnosticReportBuilder : FhirResourceBuilder<DiagnosticRepo
         var reportJson = new JsonObject
         {
             ["resourceType"] = "DiagnosticReport",
-            ["id"] = Id ?? Guid.NewGuid().ToString(),
+            ["id"] = ResolveId(),
             ["meta"] = BuildMeta(),
             ["status"] = _status
         };

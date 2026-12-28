@@ -12,7 +12,7 @@ namespace Ignixa.FhirFakes.Cohort.Tests;
 /// <summary>
 /// The library ships exactly its authored resources: the default model, its schema, the sources documents and the
 /// overlays. No other resource may be embedded, and every <c>support</c> record in a shipped model JSON must have the
-/// authored shape (an authored basis, a note, zero patients and observations, and the <c>verify</c> thresholds): anything
+/// authored shape (an authored basis, which the default model must state, a note, zero patients and observations, and the <c>verify</c> thresholds): anything
 /// else, such as the per-cell counts, censuses or a learned basis <c>learn</c> writes, is reported, so a model learned
 /// from a corpus can never ship by being dropped into <c>Resources\</c>.
 /// </summary>
@@ -55,7 +55,16 @@ public class EmbeddedResourceGuardTests
         // Assert
         models.Length.ShouldBe(4);
         found.ShouldBeEmpty();
+        StatesABasis(JsonNode.Parse(Read(Prefix + "default-model.json"))!).ShouldBeTrue("the default model says what it is based on");
     }
+
+    [Theory]
+    [InlineData("""{"modelVersion":1}""")]
+    [InlineData("""{"support":null}""")]
+    [InlineData("""{"support":{"note":"n","patients":0}}""")]
+    [InlineData("""{"support":{"basis":null}}""")]
+    public void GivenAModelWithoutASupportBasis_WhenChecked_ThenItStatesNone(string json) =>
+        StatesABasis(JsonNode.Parse(json)!).ShouldBeFalse();
 
     [Fact]
     public void GivenAnExtraOrAMissingResource_WhenInventoried_ThenBothAreReported()
@@ -158,6 +167,9 @@ public class EmbeddedResourceGuardTests
 
         return found;
     }
+
+    // LearnerMetadata reports a basis that is not authored; this one that is missing.
+    private static bool StatesABasis(JsonNode model) => model["support"]?["basis"] is not null;
 
     // An allowlist of the authored support shape: every other key, value or type is reported.
     private static IEnumerable<string> SupportMarkers(JsonObject support, string source, string path)

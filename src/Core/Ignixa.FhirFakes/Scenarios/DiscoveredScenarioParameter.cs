@@ -15,7 +15,7 @@ public sealed class DiscoveredScenarioParameter
 {
     /// <summary>
     /// The parameter name, matching the factory method's parameter name exactly (used as the key for
-    /// <see cref="ScenarioCatalog.Invoke"/> parameter overrides).
+    /// <see cref="ScenarioCatalog.Invoke(DiscoveredScenario, Ignixa.Abstractions.IFhirSchemaProvider, IReadOnlyDictionary{string, object})"/> parameter overrides).
     /// </summary>
     public required string Name { get; init; }
 

@@ -11,8 +11,10 @@ using System.Text.Json;
 using Ignixa.FhirFakes.Cohort.Engine;
 using Ignixa.FhirFakes.Cohort.Messiness;
 using Ignixa.FhirFakes.Cohort.Model;
-using Ignixa.FhirFakes.Cohort.Primitives;
 using Ignixa.FhirFakes.Cohort.Providers;
+using Ignixa.FhirFakes.DataQuality;
+using Ignixa.FhirFakes.Determinism;
+using Ignixa.FhirFakes.Terminology;
 
 namespace Ignixa.FhirFakes.Cohort.Learning;
 
@@ -42,7 +44,7 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <see cref="MaxDuplicateShare"/> of its identified records are copies and no group exceeds
 /// <see cref="MaxDuplicateGroup"/> records; otherwise (an identifier shared by many records) its copies are unclassified
 /// and no duplicate rate is learned.</item>
-/// <item><b>SentinelValue</b>: <c>valueQuantity.value</c> equal to <see cref="LeafFaults.Sentinel"/>; trials are records
+/// <item><b>SentinelValue</b>: <c>valueQuantity.value</c> equal to <see cref="FaultValues.SentinelValue"/>; trials are records
 /// with a value. The value and unit faults read the quantities of the kinds they apply to (lab and charting results) only:
 /// elsewhere, such as a susceptibility's minimum inhibitory concentration, a quantity is no measurement and is not read.</item>
 /// <item><b>ImplausibleValue</b>: per item (kind and first code), the values above the deepest gap of
@@ -57,7 +59,7 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// code is acceptable) or, without one, of the item's most common unit. Trials are records with a quantity, and for a
 /// variant those with a unit.</item>
 /// <item><b>PlaceholderText</b>: <c>valueString</c> or the code's display or text equal to
-/// <see cref="LeafFaults.Placeholder"/>; trials are every record.</item>
+/// <see cref="FaultValues.Placeholder"/>; trials are every record.</item>
 /// <item><b>TrailingWhitespace</b>: the code's display (or text, without a coding) ending in whitespace; trials are
 /// records with one that is not a placeholder.</item>
 /// <item><b>FreeTextCode</b>: a code (<c>code</c> or <c>medicationCodeableConcept</c>) with text and no coding; trials
@@ -73,7 +75,8 @@ namespace Ignixa.FhirFakes.Cohort.Learning;
 /// <item><b>ReducedDatePrecision</b>: an event time (such as <c>effectiveDateTime</c> or a period's bounds) written
 /// without a time; trials are records with one.</item>
 /// <item><b>DroppedOptionalLink</b>: a hospital encounter without <c>hospitalization.dischargeDisposition</c>.</item>
-/// <item><b>CorrectedStatus</b>: <c>status</c> <c>corrected</c>. <b>BoilerplateNarrative</b>: a <c>text.div</c>.</item>
+/// <item><b>CorrectedStatus</b>: <c>status</c> <c>corrected</c>; trials are records not <c>cancelled</c>, as a result never
+/// performed is never corrected. <b>BoilerplateNarrative</b>: a <c>text.div</c>.</item>
 /// <item>A narrative on a kind BoilerplateNarrative does not apply to is the kind's shape where most of its records carry
 /// one (a compound Medication describes its mix), and an oddity where most do not.</item>
 /// </list>
@@ -139,6 +142,8 @@ internal sealed class FaultCensus
     private const ulong CodeSeed = 0x6974_656D_636F_6465; // "itemcode"
     private const string Hl7TerminologyPrefix = "http://terminology.hl7.org/CodeSystem/";
 
+    private const string CancelledStatus = "cancelled";
+
     // The code elements, by their index in _elements' rows.
     private const int CodeElement = 0;
     private const int MedicationCodeElement = 1;
@@ -186,11 +191,7 @@ internal sealed class FaultCensus
     // The catalog whose code each code element of a kind carries, for the systems the census's given catalogs declare.
     private static readonly (ResourceKind Kind, int Element, string Catalog)[] CatalogElements =
     [
-        (ResourceKind.LabObservation, CodeElement, "lab"),
-        (ResourceKind.IcuChartObservation, CodeElement, "chart"),
-        (ResourceKind.IcuOutputObservation, CodeElement, "output"),
-        (ResourceKind.EdObservation, CodeElement, "edTriage"),
-        (ResourceKind.EdVitalSignsObservation, CodeElement, "edVitalSigns"),
+        .. ItemsSection.MeasuredCatalogKinds.Select(catalog => (catalog.Kind, CodeElement, catalog.Name)),
         (ResourceKind.IcuProcedureDatetimeObservation, CodeElement, "datetimeEvent"),
         (ResourceKind.HospitalCondition, CodeElement, "diagnosis"),
         (ResourceKind.EdCondition, CodeElement, "diagnosis"),
@@ -211,17 +212,17 @@ internal sealed class FaultCensus
     // Public terminologies a coded element may draw on: any of them is standard where the element uses it.
     private static readonly FrozenSet<string> Terminologies = new[]
     {
-        "http://loinc.org",
-        "http://snomed.info/sct",
-        "http://www.nlm.nih.gov/research/umls/rxnorm",
+        CodeSystems.Loinc,
+        CodeSystems.SnomedCt,
+        CodeSystems.RxNorm,
         "http://hl7.org/fhir/sid/ndc",
-        "http://hl7.org/fhir/sid/icd-10",
-        "http://hl7.org/fhir/sid/icd-10-cm",
+        CodeSystems.Icd10,
+        CodeSystems.Icd10Cm,
         "http://hl7.org/fhir/sid/icd-9-cm",
-        "http://www.cms.gov/Medicare/Coding/ICD10",
+        CodeSystems.Icd10Pcs,
         "http://www.cms.gov/Medicare/Coding/ICD9",
         "http://www.ama-assn.org/go/cpt",
-        "http://unitsofmeasure.org",
+        CodeSystems.Ucum,
     }.ToFrozenSet(StringComparer.Ordinal);
 
     private readonly int _minPatients;
@@ -345,7 +346,7 @@ internal sealed class FaultCensus
         ObserveStatusAndNarrative(kind, in fields, patient);
         bool placeholder = ObserveCode(kind, fields.Code, CodeElement, code, patient);
         placeholder |= ObserveCode(kind, fields.MedicationCode, MedicationCodeElement, firstCode: null, patient);
-        bool placeholderValue = fields.ValueString.ValueKind == JsonValueKind.String && fields.ValueString.ValueEquals(LeafFaults.Placeholder);
+        bool placeholderValue = fields.ValueString.ValueKind == JsonValueKind.String && fields.ValueString.ValueEquals(FaultValues.Placeholder);
         if (!Trial(FaultKind.PlaceholderText, kind, patient, placeholder || placeholderValue) && placeholderValue)
         {
             Unclassify(kind, "valueString");
@@ -387,8 +388,8 @@ internal sealed class FaultCensus
     /// <summary>
     /// Every catalogued fault on every kind it applies to whose kind has trials, in catalogue then kind order: its trials,
     /// hits, distinct patients of the trials, and patients with a hit and with a miss (both capped at the minimum).
-    /// Faults resolved only once every record is seen (implausible readings, unit variants without a UCUM code, code
-    /// system fallbacks) count patients with a miss among all their trials, an upper bound.
+    /// Implausible readings count patients with a miss among all their trials, an upper bound; the rest of an item's values
+    /// rests on the minimum of patients wherever it has any (<see cref="Item.ImplausibleFrom"/>).
     /// </summary>
     public IEnumerable<(FaultKind Fault, ResourceKind Kind, long Trials, long Hits, int Patients, int PatientsWithHit, int PatientsWithMiss)> Cells()
     {
@@ -514,8 +515,10 @@ internal sealed class FaultCensus
 
     private void ObserveStatusAndNarrative(ResourceKind kind, in Fields fields, ulong? patient)
     {
-        bool corrected = fields.Status.ValueKind == JsonValueKind.String && fields.Status.ValueEquals("corrected");
-        if (!Trial(FaultKind.CorrectedStatus, kind, patient, corrected) && corrected)
+        bool stated = fields.Status.ValueKind == JsonValueKind.String;
+        bool corrected = stated && fields.Status.ValueEquals(FaultValues.CorrectedStatus);
+        bool cancelled = stated && fields.Status.ValueEquals(CancelledStatus);
+        if (!cancelled && !Trial(FaultKind.CorrectedStatus, kind, patient, corrected) && corrected)
         {
             Unclassify(kind, "status");
         }
@@ -552,7 +555,7 @@ internal sealed class FaultCensus
         if (coded)
         {
             element.AddSystem(StringElement(coding, "code"), firstCode, StringElement(coding, "system"), patient, _minPatients);
-            Trial(FaultKind.CodeSystemFallback, kind, patient, hit: false);
+            _cells[(int)FaultKind.CodeSystemFallback][(int)kind]?.Trial(patient);
         }
 
         JsonElement shown = coded ? StringElement(coding, "display") : text;
@@ -561,7 +564,7 @@ internal sealed class FaultCensus
             return false;
         }
 
-        if (shown.ValueEquals(LeafFaults.Placeholder))
+        if (shown.ValueEquals(FaultValues.Placeholder))
         {
             if (_cells[(int)FaultKind.PlaceholderText][(int)kind] is null)
             {
@@ -605,7 +608,7 @@ internal sealed class FaultCensus
         {
             // Without a code the item's own unit, its most common one, is known only once every record is seen.
             item.AddUncoded(text!, patient);
-            Trial(FaultKind.UnitVariant, kind, patient, hit: false);
+            _cells[(int)FaultKind.UnitVariant][(int)kind]?.Trial(patient);
             return;
         }
 
@@ -810,16 +813,14 @@ internal sealed class FaultCensus
         Cell? cell = _cells[(int)FaultKind.UnitVariant][(int)kind];
         foreach ((string text, (long count, PatientCounter patients)) in item.Uncoded.OrderBy(entry => entry.Key, StringComparer.Ordinal))
         {
-            if (text == unit)
+            if (text != unit && cell is not null && UnitVariants.IsVariantOf(text, unit))
             {
+                cell.AddHits(count, patients);
                 continue;
             }
 
-            if (cell is not null && UnitVariants.IsVariantOf(text, unit))
-            {
-                cell.AddHits(count, patients);
-            }
-            else
+            cell?.AddMisses(patients);
+            if (text != unit)
             {
                 Unclassify(kind, "valueQuantity.unit", count);
             }
@@ -879,6 +880,7 @@ internal sealed class FaultCensus
             {
                 if (Eligible(system) && (own is null ? elementSystems.Contains(system) : string.Equals(system, own, StringComparison.Ordinal)))
                 {
+                    cell?.AddMisses(patients);
                     continue;
                 }
 
@@ -1080,6 +1082,8 @@ internal sealed class FaultCensus
             Hits += count;
             PatientsWithHit.UnionWith(patients);
         }
+
+        public void AddMisses(PatientCounter patients) => PatientsWithMiss.UnionWith(patients);
 
         public void Miss(ulong? patient)
         {
