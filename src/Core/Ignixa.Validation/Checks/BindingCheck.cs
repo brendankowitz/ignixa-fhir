@@ -17,9 +17,9 @@ namespace Ignixa.Validation.Checks;
 /// FHIR StructureDefinitions specify ValueSet bindings for coded elements.
 /// Binding strengths:
 /// - Required: Code MUST be from the ValueSet (validated by this check)
-/// - Extensible: Code SHOULD be from ValueSet, but others allowed (not validated)
-/// - Preferred: Code recommended but not enforced (not validated)
-/// - Example: Example codes provided for guidance (not validated)
+/// - Extensible: Code SHOULD be from ValueSet, but others allowed (not validated at Spec)
+/// - Preferred: Code recommended but not enforced (not validated at Spec; a miss is information at Full)
+/// - Example: Example codes provided for guidance (not validated at Spec; a miss is a warning at Full)
 /// <para>
 /// Constructed with the element's declared type, the check knows a CodeableConcept from a Coding or a code. A
 /// CodeableConcept with no coding under a <c>required</c> binding is then an error at Spec and Full: a required binding
@@ -339,8 +339,8 @@ public class BindingCheck : IValidationCheck
                 // never an error (the reference reports it, at most, as a warning). Downgrade those
                 // misses to a non-failing warning — e.g. the Example-strength Questionnaire.item.code
                 // binding, where a bare code with no system yields a warning, not an error. Extensible
-                // and Preferred keep their existing (baseline) treatment here to avoid masking the
-                // errors the reference still raises for codes that name a system but aren't valid in it.
+                // keeps its existing (baseline) treatment here to avoid masking the errors the
+                // reference still raises for codes that name a system but aren't valid in it.
                 if (strengthEnum == BindingStrength.Example)
                 {
                     return new ValidationResult(
@@ -354,6 +354,22 @@ public class BindingCheck : IValidationCheck
                                 IssueTemplates.BindingExampleMiss,
                                 result.Message ?? "Code validation failed"),
                         });
+                }
+
+                // A resource need not take its code from a preferred binding's value set to conform.
+                if (strengthEnum == BindingStrength.Preferred)
+                {
+                    return new ValidationResult(
+                        isValid: true,
+                        issues:
+                        [
+                            ValidationIssue.FromTemplate(
+                                IssueSeverity.Information,
+                                "code-invalid",
+                                location,
+                                IssueTemplates.BindingPreferredMiss,
+                                result.Message ?? "Code validation failed"),
+                        ]);
                 }
 
                 // Terminology validation failed
