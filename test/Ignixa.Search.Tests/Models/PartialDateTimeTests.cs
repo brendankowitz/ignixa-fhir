@@ -52,4 +52,25 @@ public class PartialDateTimeTests
         // Guard: these printed correctly before the fix.
         PartialDateTime.Parse(text).ToString().ShouldBe(expected);
     }
+
+    [Theory]
+    [InlineData("2016-12-31T23:59:59.12345678Z", "2016-12-31T23:59:59.1234567+00:00")]
+    [InlineData("2016-12-31T23:59:59.123456789-05:00", "2016-12-31T23:59:59.1234567-05:00")]
+    [InlineData("2016-12-31T23:59:59.999999999Z", "2016-12-31T23:59:59.9999999+00:00")]
+    [InlineData("9999-12-31T23:59:59.999999999Z", "9999-12-31T23:59:59.9999999+00:00")]
+    public void GivenEightOrNineFractionDigits_WhenParsed_ThenTheyAreTruncatedToTickPrecision(string text, string expected)
+    {
+        PartialDateTime.Parse(text).ToString().ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("2016-12-31T23:59:59.1234567890Z")]
+    [InlineData("2016-12-31T23:59:60Z")]
+    [InlineData("2016-12-31T23:59:59+0200")]
+    [InlineData("2016-12-31T23:59:59z")]
+    [InlineData("9999-12-31T23:59:59-05:00")]
+    public void GivenALiteralThatCannotBeHeldExactly_WhenParsed_ThenItIsRejected(string text)
+    {
+        Should.Throw<FormatException>(() => PartialDateTime.Parse(text));
+    }
 }

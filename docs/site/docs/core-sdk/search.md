@@ -167,8 +167,8 @@ The converters in `Ignixa.Search.Indexing.Converters` follow the search page's m
 ### Handling indexing failures
 
 By default, `ElementSearchIndexer` logs FHIRPath evaluation and converter failures and
-continues indexing other values. When a caller cannot accept partial results, request
-strict extraction for that call. Both modes can share the same indexer.
+continues indexing other values. When a caller must reject a resource whose values fail to
+evaluate or convert, request strict extraction for that call. Both modes can share the same indexer.
 
 ```csharp
 using Ignixa.Search.Indexing;
@@ -186,8 +186,22 @@ propagate unchanged in both modes. An exhausted FHIRPath evaluation budget is an
 evaluation failure. An indexer that does not implement `IPolicySearchIndexer`
 rejects strict extraction with `NotSupportedException`.
 
-Strict extraction is not resource validation. A parameter that selects nothing or a
-converter that returns no values does not count as a failure.
+Strict extraction is not resource validation, and it does not guarantee that every parameter
+is indexed. A parameter that selects nothing, or whose converter returns no values, adds no
+entries. A value whose type has no converter and a composite whose component definition is
+unresolved are logged and skipped. Both hold in either mode.
+
+A `date` value with eight or nine fractional-second digits is indexed, and matched by searches,
+at 100 ns precision; the extra digits are truncated, never rounded. SQL Server stores
+`_lastUpdated` to the millisecond. A leap second (`:60`), more than nine fractional digits (valid
+before R5) and an instant outside the `DateTimeOffset` range, such as `9999-12-31T23:59:59-05:00`,
+are valid FHIR but cannot be indexed, so they are conversion failures. So is a value outside the
+FHIR grammar that .NET would otherwise reinterpret, such as an offset without a colon (`+0200`) or a
+lowercase `z`. A search or `$everything` bound using any of these values is rejected with 400.
+Resources indexed by earlier builds keep their entries until rewritten or reindexed: those builds
+rounded an `instant` with eight or nine digits, indexed an unreadable `instant` as
+`0001-01-01T00:00:00Z`, read a colonless `dateTime` offset as UTC, and skipped other date values
+with eight or nine digits.
 
 For R4 `QuestionnaireResponse`, the built-in `item-subject` parameter now uses the
 R4B predicate `extension(url).exists()` instead of `hasExtension()`. New writes index

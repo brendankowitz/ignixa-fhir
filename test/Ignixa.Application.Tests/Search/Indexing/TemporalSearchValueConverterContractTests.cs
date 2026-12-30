@@ -87,8 +87,8 @@ public class TemporalSearchValueConverterContractTests
     [InlineData("2015-02-07T13:28:17Z")]
     public void GivenAFhirTemporalBackedInstantElement_WhenConverted_ThenItIndexesAsTheRawWireStringDid(string literal)
     {
-        // The baseline here is deliberately not PartialDateTime.Parse. InstantToDateTimeSearchValueConverter
-        // narrows through PrimitiveTypeConverter instead, which produces a point rather than a range, so a
+        // The baseline here is deliberately not PartialDateTime.Parse alone. InstantToDateTimeSearchValueConverter
+        // narrows to a single DateTimeOffset instead, which produces a point rather than a range, so a
         // second-precision instant and a second-precision dateTime index differently even when they carry
         // the identical literal. That is required, not incidental: the date search parameter section of the
         // spec (https://hl7.org/fhir/R4/search.html#date) gives dateTime "the range of the value as defined
@@ -154,6 +154,35 @@ public class TemporalSearchValueConverterContractTests
         // Assert
         effective.Value.ShouldBeOfType<FhirTemporal>();
         effective.Value!.ToString().ShouldBe(Literal);
+    }
+
+    [Fact]
+    public void GivenANineDigitInstant_WhenConverted_ThenItIsTruncatedToAPointInTheSameYear()
+    {
+        // Arrange
+        var recorded = ParseSingle(
+            """{"resourceType":"Provenance","id":"pr1","recorded":"2016-12-31T23:59:59.999999999Z"}""",
+            "recorded");
+
+        // Act
+        var converted = new InstantToDateTimeSearchValueConverter().ConvertTo(recorded).ToList();
+
+        // Assert
+        var actual = converted.ShouldHaveSingleItem().ShouldBeOfType<DateTimeSearchValue>();
+        var expected = new DateTimeOffset(2016, 12, 31, 23, 59, 59, TimeSpan.Zero).AddTicks(9_999_999);
+        actual.Start.ShouldBe(expected);
+        actual.End.ShouldBe(expected);
+    }
+
+    [Theory]
+    [InlineData("2016-12-31T23:59:60Z")]
+    [InlineData("2015-02-07T13:28:17+0200")]
+    [InlineData("not-an-instant")]
+    public void GivenAnUnreadableInstant_WhenConverted_ThenItThrowsRatherThanIndexingAnotherInstant(string literal)
+    {
+        var recorded = ParseSingle($$"""{"resourceType":"Provenance","id":"pr1","recorded":"{{literal}}"}""", "recorded");
+
+        Should.Throw<FormatException>(() => new InstantToDateTimeSearchValueConverter().ConvertTo(recorded));
     }
 
     private IElement ParseSingle(string json, string path)

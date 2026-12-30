@@ -16,6 +16,7 @@ using Ignixa.Application.Operations.Features.MemberMatch;
 using Ignixa.Application.Operations.Features.PatientEverything;
 using Ignixa.Application.Operations.Features.Validate;
 using Ignixa.Domain.Abstractions;
+using Ignixa.Domain.Exceptions;
 using Ignixa.Domain.Models;
 using Ignixa.Models;
 using Ignixa.Search.Indexing;
@@ -492,7 +493,7 @@ public static class OperationEndpoints
         DateTimeOffset? startOffset = null;
         if (!string.IsNullOrEmpty(start))
         {
-            var partialStart = PartialDateTime.Parse(start);
+            var partialStart = ParseDateParameter("start", start);
             // For start date: use first moment (month=1, day=1, hour=0, minute=0, second=0)
             startOffset = partialStart.ToDateTimeOffset(
                 defaultMonth: 1,
@@ -507,7 +508,7 @@ public static class OperationEndpoints
         DateTimeOffset? endOffset = null;
         if (!string.IsNullOrEmpty(end))
         {
-            var partialEnd = PartialDateTime.Parse(end);
+            var partialEnd = ParseDateParameter("end", end);
             // For end date: use last moment (month=12, day=last day of month, hour=23, minute=59, second=59)
             endOffset = partialEnd.ToDateTimeOffset(
                 defaultMonth: 12,
@@ -556,6 +557,18 @@ public static class OperationEndpoints
 
         // Response already written to the body, return empty result
         return Results.Empty;
+    }
+
+    internal static PartialDateTime ParseDateParameter(string name, string value)
+    {
+        try
+        {
+            return PartialDateTime.Parse(value);
+        }
+        catch (FormatException ex)
+        {
+            throw new BadRequestException($"The '{name}' parameter '{value}' is not a date Ignixa can read.", ex);
+        }
     }
 
     // NOTE: $transform handlers moved to Experimental/TransformEndpoints.cs

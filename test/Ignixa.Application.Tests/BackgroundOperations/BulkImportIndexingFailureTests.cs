@@ -182,6 +182,29 @@ public class BulkImportIndexingFailureTests
     }
 
     [Fact]
+    public async Task GivenANineDigitFractionAndALeapSecond_WhenImported_ThenTheFractionIndexesAtTickPrecisionAndTheLeapSecondIsAnIndexingError()
+    {
+        using var context = new FhirVersionContext(NullLoggerFactory.Instance,
+            new SearchParameterResolutionOptions(), NullFhirBaseUriProvider.Instance);
+        var writes = new List<IReadOnlyList<WriteOperation>>();
+        const string nineDigits = """{"resourceType":"Observation","id":"fine","status":"final","code":{"text":"x"},"effectiveDateTime":"2016-12-31T23:59:59.999999999Z"}""";
+        const string leapSecond = """{"resourceType":"Observation","id":"leap","status":"final","code":{"text":"x"},"effectiveDateTime":"2016-12-31T23:59:60Z"}""";
+
+        var result = await RunBatchAsync(context, EchoingRepository(writes), [nineDigits, leapSecond], "Observation");
+
+        result.SuccessCount.ShouldBe(1);
+        var written = writes.SelectMany(batch => batch).ShouldHaveSingleItem();
+        written.resourceId.ShouldBe("fine");
+        var date = written.searchIndexes.OfType<SearchIndexEntry>().Where(e => e.SearchParameter.Code == "date")
+            .ShouldHaveSingleItem().Value.ShouldBeOfType<DateTimeSearchValue>();
+        date.Start.ShouldBe(new DateTimeOffset(2016, 12, 31, 23, 59, 59, TimeSpan.Zero).AddTicks(9_999_999));
+        var error = result.Errors.ShouldHaveSingleItem();
+        error.ResourceId.ShouldBe("leap");
+        error.ErrorCode.ShouldBe("IndexingError");
+        error.ErrorMessage.ShouldContain("Conversion");
+    }
+
+    [Fact]
     public async Task GivenIndexExtractionFailure_WhenImportRuns_ThenResourceIsReportedAsAnError()
     {
         var indexer = Substitute.For<IPolicySearchIndexer>();

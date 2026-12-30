@@ -33,13 +33,17 @@ public class PartialDateTime
     private const string FractionCapture = "fraction";
     private const string TimeZoneCapture = "timeZone";
     private const string InvalidTimeZoneCapture = "invalidTimeZone";
+    private const int TickFractionDigits = 7;
+    private const int MaxFhirFractionDigits = 9;
     private static readonly string[] _formats = GenerateDateTimeOffsetFormats();
 
     // This regular expression is used to capture which date time parts are specified by the user and which parts are not.
     // This is required because date time parts left blank are used to indicate a time period.
     // For example, 2000 is equivalent to an interval of [2000-01-01T00:00, 2000-12-31T23:59].
+    // A literal must match this in full: DateTimeOffset's parser also reads an offset without a colon, a lowercase z, and
+    // a leap second on hosts that record one, so anything else is rejected rather than reinterpreted.
     private static readonly Regex DateTimeRegex = new(
-        $@"(?<{YearCapture}>\d{{4}})(-(?<{MonthCapture}>\d{{2}}))?(-(?<{DayCapture}>\d{{2}}))?(T(?<{HourCapture}>\d{{2}}))?(:(?<{MinuteCapture}>\d{{2}}))?(:(?<{SecondCapture}>\d{{2}}))?((?<{FractionCapture}>\.\d+))?((?<{TimeZoneCapture}>Z|(\+|-)((\d{{2}}):\d{{2}}))|(?<{InvalidTimeZoneCapture}>Z|(\+|-)((\d):\d{{2}})))?",
+        $@"^(?<{YearCapture}>\d{{4}})(-(?<{MonthCapture}>\d{{2}}))?(-(?<{DayCapture}>\d{{2}}))?(T(?<{HourCapture}>\d{{2}}))?(:(?<{MinuteCapture}>\d{{2}}))?(:(?<{SecondCapture}>[0-5]\d))?((?<{FractionCapture}>\.\d+))?((?<{TimeZoneCapture}>Z|(\+|-)((\d{{2}}):\d{{2}}))|(?<{InvalidTimeZoneCapture}>Z|(\+|-)((\d):\d{{2}})))?\z",
         RegexOptions.Singleline | RegexOptions.Compiled | RegexOptions.ExplicitCapture);
 
     public static readonly PartialDateTime MinValue = new(DateTimeOffset.MinValue);
@@ -157,12 +161,15 @@ public class PartialDateTime
         EnsureArg.IsNotNullOrWhiteSpace(inputString, nameof(inputString));
 
         IFormatProvider provider = CultureInfo.InvariantCulture.DateTimeFormat;
+        string parseable = TruncateFractionToTicks(inputString);
 
-        if (!DateTimeOffset.TryParseExact(inputString, _formats, provider, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsedDateTimeOffset))
+        if (!DateTimeOffset.TryParseExact(parseable, _formats, provider, DateTimeStyles.AssumeUniversal, out DateTimeOffset parsedDateTimeOffset))
             // The input value cannot be parsed correctly.
             throw new FormatException(string.Format(Resources.DateTimeStringIsIncorrectlyFormatted, inputString));
 
-        Match match = DateTimeRegex.Match(inputString);
+        Match match = DateTimeRegex.Match(parseable);
+        if (!match.Success)
+            throw new FormatException(string.Format(Resources.DateTimeStringIsIncorrectlyFormatted, inputString));
 
         int year = int.Parse(match.Groups[YearCapture].Value, NumberStyles.None, CultureInfo.InvariantCulture);
         int? month = GetIsDateTimePartSpecified(MonthCapture) ? parsedDateTimeOffset.Month : null;
@@ -236,6 +243,24 @@ public class PartialDateTime
             formats.Add(timeFormat + timeZoneFormat);
 
         return formats.ToArray();
+    }
+
+    // FHIR allows nine fractional-second digits; DateTimeOffset holds seven (100 ns). The extra digits are cut, not
+    // rounded: rounding can carry into the next second, and from there into the next year or past MaxValue.
+    private static string TruncateFractionToTicks(string input)
+    {
+        int dot = input.IndexOf('.', StringComparison.Ordinal);
+        if (dot < 0)
+            return input;
+
+        int end = dot + 1;
+        while (end < input.Length && char.IsAsciiDigit(input[end]))
+            end++;
+
+        int digits = end - dot - 1;
+        return digits is > TickFractionDigits and <= MaxFhirFractionDigits
+            ? string.Concat(input.AsSpan(0, dot + 1 + TickFractionDigits), input.AsSpan(end))
+            : input;
     }
 
     private static decimal GetFractionFromDateTimeOffset(DateTimeOffset parsedDateTimeOffset)

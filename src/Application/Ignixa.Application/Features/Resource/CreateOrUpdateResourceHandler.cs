@@ -11,6 +11,7 @@ using Ignixa.Application.Infrastructure;
 using Ignixa.Domain.Abstractions;
 using Ignixa.Domain.Models;
 using Ignixa.Domain;
+using Ignixa.FhirPath;
 using Ignixa.Specification;
 using Ignixa.Search.Indexing;
 using Ignixa.Serialization;
@@ -278,7 +279,7 @@ public class CreateOrUpdateResourceHandler : IRequestHandler<CreateOrUpdateResou
                 command.Id,
                 fhirVersionEnum);
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!ExceptionFilters.IsCritical(ex))
         {
             // Log with full details to help diagnose indexing failures
             _logger.LogError(
@@ -393,7 +394,7 @@ public class CreateOrUpdateResourceHandler : IRequestHandler<CreateOrUpdateResou
                         searchIndices.Count,
                         provenanceId);
                 }
-                catch (Exception ex)
+                catch (Exception ex) when (!ExceptionFilters.IsCritical(ex))
                 {
                     _logger.LogError(
                         ex,
