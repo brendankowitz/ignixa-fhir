@@ -12,6 +12,10 @@ public sealed class ConformanceBarrierRetryPolicy(
     // ConformanceTransitionOptionsValidator guarantees a positive sync interval.
     private readonly TimeSpan _retryAfter = TimeSpan.FromSeconds(transitionOptions.Value.SyncIntervalSeconds);
 
+    /// <summary>Catch up before rejecting a write that failed extraction and cannot reach the allocation barrier.</summary>
+    public Task<long> SynchronizeAsync(CancellationToken cancellationToken) =>
+        conformanceRefresher.SynchronizeAsync(cancellationToken);
+
     public async Task<TResult> ExecuteAsync<TResult>(
         Func<CancellationToken, Task<TResult>> operation,
         CancellationToken cancellationToken)
@@ -32,7 +36,7 @@ public sealed class ConformanceBarrierRetryPolicy(
 
         try
         {
-            await conformanceRefresher.SynchronizeAsync(cancellationToken);
+            await SynchronizeAsync(cancellationToken);
             var result = await operation(cancellationToken);
             ConformanceMetrics.RecordBarrierRejection("retried_ok");
             return result;

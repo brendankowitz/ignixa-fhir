@@ -11,19 +11,22 @@ using System.Threading.Channels;
 using DurableTask.Core;
 using Ignixa.Abstractions;
 using Ignixa.Application.BackgroundOperations.Import.Models;
-using Ignixa.Application.Features.Search;
 using Ignixa.Application.Features.Conformance;
+using Ignixa.Application.Features.Search;
 using Ignixa.Application.Infrastructure;
 using Ignixa.Domain;
 using Ignixa.Domain.Abstractions;
 using Ignixa.Domain.Constants;
 using Ignixa.Domain.Models;
+using Ignixa.FhirPath;
 using Ignixa.Search.Indexing;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using WriteOperation = (string ResourceType, string ResourceId, Ignixa.Serialization.SourceNodes.ResourceJsonNode Resource,
+    System.Collections.Generic.IReadOnlyList<object> SearchIndexes, string HttpMethod, int EntryIndex);
 
 namespace Ignixa.Application.BackgroundOperations.Import.Activities;
 
@@ -125,7 +128,8 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
 
             // Read global configuration for consumer count
             var consumerCount = _configuration.GetValue<int>("Import:ConsumerCount", 8);
-            if (consumerCount < 1) consumerCount = 1;
+            if (consumerCount < 1)
+                consumerCount = 1;
             var batchSize = Math.Clamp(input.BatchSize, 1, MaxBatchSize);
 
             // Create bounded channel for streaming resources from producer to consumers
@@ -182,41 +186,34 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
                         await foreach (var entry in channel.Reader.ReadAllAsync(pipelineCancellation.Token))
                         {
                             pipelineCancellation.Token.ThrowIfCancellationRequested();
-                            var definitionsHandle = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, input.TenantId);
-                            var batchEntries = new List<ImportEntry> { entry };
-                            while (batchEntries.Count < batchSize &&
-                                   channel.Reader.TryRead(out var nextEntry))
+                            var resources = new List<ParsedResource>();
+                            var nextEntry = entry;
+                            var entriesRead = 0;
+                            do
                             {
-                                batchEntries.Add(nextEntry);
+                                entriesRead++;
+                                if (ParseResource(nextEntry, input.ResourceType, localErrors) is { } parsed)
+                                {
+                                    resources.Add(parsed);
+                                }
                             }
+                            while (entriesRead < batchSize && channel.Reader.TryRead(out nextEntry));
 
-                            var preparedResources = batchEntries
-                                .Select(batchEntry => PrepareResource(batchEntry, input.ResourceType, definitionsHandle, localErrors))
-                                .OfType<PreparedResource>()
-                                .ToList();
-
-                            if (preparedResources.Count > 0)
+                            if (resources.Count > 0)
                             {
                                 pipelineCancellation.Token.ThrowIfCancellationRequested();
 
-                                // Outside PrepareResource's parse-error catch: an ordering failure is a server
-                                // defect and must fail the import rather than be reported as bad input.
-                                foreach (var prepared in preparedResources)
-                                {
-                                    OrderForStorage(prepared.ResourceType, prepared.ResourceId, prepared.Resource, definitionsHandle.SchemaProvider);
-                                }
-
                                 _logger.LogDebug(
                                     "Consumer {ConsumerId} executing batch of {Count} resources",
-                                    consumerId, preparedResources.Count);
+                                    consumerId, resources.Count);
 
                                 var writtenCount = await WriteBatchAsync(
                                     consumerRepository,
-                                    preparedResources,
-                                    definitionsHandle,
+                                    resources,
                                     fhirVersion,
                                     input.TenantId,
-                                    localErrors);
+                                    localErrors,
+                                    pipelineCancellation.Token);
                                 localSuccessCount += writtenCount;
                                 _logger.LogDebug(
                                     "Consumer {ConsumerId} completed batch: {Count} resources written",
@@ -342,49 +339,53 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
     }
 
     /// <summary>
-    /// Writes one batch under the conformance barrier. The first attempt uses the indexes extracted with
-    /// <paramref name="definitionsHandle"/>; a barrier rejection re-extracts every resource against the
-    /// current definitions and retries once on a fresh transaction. A resource the current definitions
-    /// cannot index is reported in <paramref name="errors"/> and left out of the retry.
+    /// Retries from the parsed rows, including any rejected by superseded definitions. Only the final
+    /// attempt contributes errors to the file result.
     /// </summary>
     private async Task<int> WriteBatchAsync(
         IFhirRepository repository,
-        IReadOnlyList<PreparedResource> resources,
-        DefinitionsHandle definitionsHandle,
+        IReadOnlyList<ParsedResource> resources,
         FhirVersion fhirVersion,
         int tenantId,
-        List<ImportErrorLogEntry> errors)
+        List<ImportErrorLogEntry> errors,
+        CancellationToken cancellationToken)
     {
-        var attempt = 0;
-        List<ImportErrorLogEntry> reindexErrors = [];
-        var writtenCount = await _barrierRetryPolicy.ExecuteAsync(
+        var attemptErrors = new List<ImportErrorLogEntry>();
+        var firstAttempt = true;
+        int written = await _barrierRetryPolicy.ExecuteAsync(
             async ct =>
             {
-                attempt++;
-                var attemptHandle = attempt == 1 ? definitionsHandle : _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
-                var attemptResources = resources;
-                if (attempt > 1)
-                {
-                    reindexErrors = [];
-                    attemptResources = resources
-                        .Select(resource => Reindex(resource, attemptHandle, reindexErrors))
-                        .OfType<PreparedResource>()
-                        .ToList();
-                }
+                var handle = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
+                var operations = IndexBatch(resources, handle, attemptErrors);
 
-                if (attemptResources.Count == 0)
+                // Rejected rows may never reach the SQL barrier. Check the snapshot once per failing
+                // batch, not once per row. A barrier retry has already synchronized definitions.
+                if (firstAttempt && attemptErrors.Count > 0)
+                {
+                    await _barrierRetryPolicy.SynchronizeAsync(ct);
+                    var current = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
+                    if (current.DefinitionsEventId != handle.DefinitionsEventId || current.PublicationSequence != handle.PublicationSequence)
+                    {
+                        handle = current;
+                        operations = IndexBatch(resources, handle, attemptErrors);
+                    }
+                }
+                firstAttempt = false;
+
+                if (operations.Count == 0)
                 {
                     return 0;
                 }
 
-                // Surrogate ids are the transaction id plus this offset, so it is the resource's position in the
-                // batch: a line number would run past the reserved range, and blank lines are not resource offsets.
-                var operations = attemptResources
-                    .Select((resource, entryIndex) => (resource.ResourceType, resource.ResourceId, resource.Resource, resource.SearchIndexes, "PUT", entryIndex))
-                    .ToList();
+                foreach (var operation in operations)
+                {
+                    OrderForStorage(operation.ResourceType, operation.ResourceId, operation.Resource, handle.SchemaProvider);
+                }
 
-                var transactionId = await repository.GetNextTransactionIdAsync(attemptHandle.DefinitionsEventId, ct);
-                var keys = await repository.BatchWriteAsync(transactionId, operations, ct);
+                ct.ThrowIfCancellationRequested();
+                // Once allocation starts, finish the write even if a sibling consumer fails.
+                var transactionId = await repository.GetNextTransactionIdAsync(handle.DefinitionsEventId, CancellationToken.None);
+                var keys = await repository.BatchWriteAsync(transactionId, operations, CancellationToken.None);
                 try
                 {
                     await repository.CommitTransactionAsync(transactionId, CancellationToken.None);
@@ -398,27 +399,9 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
 
                 return keys.Count;
             },
-            CancellationToken.None);
-
-        errors.AddRange(reindexErrors);
-        return writtenCount;
-    }
-
-    /// <summary>
-    /// Re-extracts a prepared resource's indexes with <paramref name="handle"/>, or reports it in
-    /// <paramref name="errors"/> and returns null when those definitions cannot index it.
-    /// </summary>
-    private PreparedResource? Reindex(PreparedResource resource, DefinitionsHandle handle, List<ImportErrorLogEntry> errors)
-    {
-        try
-        {
-            return resource with { SearchIndexes = ExtractSearchIndexes(resource.Resource, handle) };
-        }
-        catch (SearchIndexingException ex)
-        {
-            errors.Add(IndexingError(resource.ResourceType, resource.ResourceId, resource.Source, ex));
-            return null;
-        }
+            cancellationToken);
+        errors.AddRange(attemptErrors);
+        return written;
     }
 
     /// <summary>
@@ -442,19 +425,15 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
     }
 
     /// <summary>
-    /// Prepares a resource for batch write: parses JSON, extracts indices, generates ID if needed.
-    /// Returns null, after adding the reason to <paramref name="errors"/>, when the resource cannot be imported.
+    /// Parse and assign an ID once, before any attempt to index the batch.
     /// </summary>
-    private PreparedResource? PrepareResource(
+    private ParsedResource? ParseResource(
         ImportEntry entry,
         string expectedResourceType,
-        DefinitionsHandle definitionsHandle,
         List<ImportErrorLogEntry> errors)
     {
-        var resourceId = "unknown";
         try
         {
-            // Parse JSON to ResourceJsonNode
             var jsonNode = JsonSourceNodeFactory.Parse(entry.ResourceJson);
 
             // Validate resource type matches expected type
@@ -480,13 +459,7 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, id);
             }
 
-            resourceId = id;
-            return new PreparedResource(expectedResourceType, resourceId, jsonNode, ExtractSearchIndexes(jsonNode, definitionsHandle), entry);
-        }
-        catch (SearchIndexingException ex)
-        {
-            errors.Add(IndexingError(expectedResourceType, resourceId, entry, ex));
-            return null;
+            return new ParsedResource(jsonNode, entry.LineNumber);
         }
         catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or InvalidOperationException)
         {
@@ -503,46 +476,49 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
         }
     }
 
-    /// <summary>
-    /// Extracts strictly: a resource stored without an index entry its search parameters define would be missed
-    /// by searches, and reindexing would not repair it because it already carries the current definitions.
-    /// </summary>
-    private static IReadOnlyList<object> ExtractSearchIndexes(ResourceJsonNode resource, DefinitionsHandle handle) =>
-        handle.Indexer.Extract((IElement)resource.ToElement(handle.SchemaProvider), SearchExtractionOptions.Strict).ToArray();
-
-    /// <summary>
-    /// Reports a resource the indexer rejected. Its message names the search parameter and the resource type but
-    /// not the inner exception, whose message can quote resource values; the indexer has already logged it.
-    /// </summary>
-    private ImportErrorLogEntry IndexingError(string resourceType, string resourceId, ImportEntry entry, SearchIndexingException ex)
+    private List<WriteOperation> IndexBatch(
+        IReadOnlyList<ParsedResource> resources,
+        DefinitionsHandle handle,
+        List<ImportErrorLogEntry> errors)
     {
-        _logger.LogWarning(
-            "Search indexing failed for {ResourceType}/{ResourceId} at line {LineNumber}: search parameter {SearchParameterUrl}, stage {Stage}",
-            resourceType,
-            resourceId,
-            entry.LineNumber,
-            ex.SearchParameterUrl,
-            ex.Stage);
-        return new ImportErrorLogEntry
+        errors.Clear();
+        var operations = new List<WriteOperation>(resources.Count);
+        foreach (var (resource, lineNumber) in resources)
         {
-            ResourceType = resourceType,
-            ResourceId = resourceId,
-            ErrorCode = "IndexingError",
-            ErrorMessage = $"Line {entry.LineNumber}: {ex.Message}",
-            ResourceJson = entry.ResourceJson
-        };
+            string message;
+            try
+            {
+                var element = resource.ToElement(handle.SchemaProvider);
+                var indexes = handle.Indexer.Extract(element, SearchExtractionOptions.Strict);
+                // SQL reserves a contiguous surrogate ID range. File lines are not offsets into it.
+                operations.Add((resource.ResourceType, resource.Id, resource, indexes.ToArray(), "PUT", operations.Count));
+                continue;
+            }
+            catch (SearchIndexingException ex)
+            {
+                message = ex.Message;
+            }
+            catch (Exception ex) when (ex is JsonException or FormatException or ArgumentException or InvalidOperationException)
+            {
+                _logger.LogError("Index extraction failed at line {LineNumber}: {Detail}", lineNumber, LogSafeText.DescribeWithoutMessages(ex));
+                message = "Index extraction failed.";
+            }
+
+            // Activity results enter durable history. Neither the input row nor the inner exception belongs there.
+            errors.Add(new ImportErrorLogEntry
+            {
+                ResourceType = resource.ResourceType,
+                ResourceId = resource.Id,
+                ErrorCode = "IndexingError",
+                ErrorMessage = $"Line {lineNumber}: {message}",
+                ResourceJson = string.Empty
+            });
+        }
+
+        return operations;
     }
 
-    /// <summary>
-    /// A resource ready to write. <see cref="Source"/> keeps the NDJSON line it came from, so a failure after
-    /// preparation can still name it; the batch offset the repository needs is assigned at write time.
-    /// </summary>
-    private sealed record PreparedResource(
-        string ResourceType,
-        string ResourceId,
-        ResourceJsonNode Resource,
-        IReadOnlyList<object> SearchIndexes,
-        ImportEntry Source);
+    private readonly record struct ParsedResource(ResourceJsonNode Resource, int LineNumber);
 
     /// <summary>
     /// Internal struct for channel communication.

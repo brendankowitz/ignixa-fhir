@@ -3,6 +3,8 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+#nullable enable
+
 namespace Ignixa.Search.Indexing;
 
 /// <summary>
@@ -28,5 +30,9 @@ public sealed record SearchExtractionOptions
     /// <summary>
     /// Gets what happens when a search parameter fails to evaluate or convert.
     /// </summary>
-    public SearchIndexingFailureMode FailureMode { get; init; } = SearchIndexingFailureMode.LogAndContinue;
+    public SearchIndexingFailureMode FailureMode
+    {
+        get;
+        init => field = Enum.IsDefined(value) ? value : throw new ArgumentOutOfRangeException(nameof(value));
+    } = SearchIndexingFailureMode.LogAndContinue;
 }

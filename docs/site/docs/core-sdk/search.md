@@ -164,6 +164,31 @@ The converters in `Ignixa.Search.Indexing.Converters` follow the search page's m
 
 **Reindex after upgrading past the code-system fix.** Earlier builds indexed implicit codes under guessed systems (`http://hl7.org/fhir/CodeSystem/administrative-gender`, or the bound ValueSet's own URL such as `http://terminology.hl7.org/ValueSet/v3-ActEncounterCode`). The SQL token rows and FileSystem sidecars written then keep those systems, so a `system|code` search with the canonical system misses them, and nothing reports it. Existing SQL and FileSystem stores need their resources reindexed (or reloaded) to pick up the corrected systems; no schema migration is involved.
 
+### Handling indexing failures
+
+By default, `ElementSearchIndexer` logs FHIRPath evaluation and converter failures and
+continues indexing other values. When a caller cannot accept partial results, request
+strict extraction for that call. Both modes can share the same indexer.
+
+```csharp
+using Ignixa.Search.Indexing;
+
+var entries = indexer.Extract(resource, SearchExtractionOptions.Strict);
+```
+
+The indexer throws `SearchIndexingException` on the first evaluation or conversion
+failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. The inner
+exception may contain resource values. Do not return it to clients or log it verbatim.
+Cancellation propagates unchanged. An indexer that does not implement `IPolicySearchIndexer`
+rejects strict extraction with `NotSupportedException`.
+
+Strict extraction is not resource validation. A parameter that selects nothing or a
+converter that returns no values does not count as a failure.
+
+For R4 `QuestionnaireResponse`, the built-in `item-subject` parameter now uses the
+R4B predicate `extension(url).exists()` instead of `hasExtension()`. New writes index
+the marked answers. Existing records do not gain those entries until rewritten or reindexed.
+
 ## Compartment Support
 
 ### CompartmentDefinitionManager

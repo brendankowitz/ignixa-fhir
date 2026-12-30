@@ -64,6 +64,11 @@ foreach (var entry in searchIndexEntries)
 }
 ```
 
+Use `indexer.Extract(patientElement, SearchExtractionOptions.Strict)` to reject partial results
+when evaluation or conversion throws. Catch `SearchIndexingException` for the parameter, stage
+and resource type. Its inner exception may contain resource values. The default call logs
+failures and continues.
+
 ### Parsing Search Queries
 
 Parse FHIR search queries from URL parameters:

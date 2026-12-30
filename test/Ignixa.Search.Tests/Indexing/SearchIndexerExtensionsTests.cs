@@ -18,6 +18,13 @@ public class SearchIndexerExtensionsTests
         JsonSourceNodeFactory.Parse("""{"resourceType":"Patient","id":"p1","gender":"female"}""").ToElement(Schema);
 
     [Fact]
+    public void GivenAnUnknownFailureMode_WhenExtracting_ThenItCannotSilentlySelectLenientIndexing()
+    {
+        Should.Throw<ArgumentOutOfRangeException>(() =>
+            Indexer.Extract(Patient, new SearchExtractionOptions { FailureMode = (SearchIndexingFailureMode)42 }));
+    }
+
+    [Fact]
     public void GivenAnIndexerWithoutFailureModes_WhenStrictExtractionIsRequested_ThenItThrowsRatherThanContaining()
     {
         Should.Throw<NotSupportedException>(() => new PlainIndexer().Extract(Patient, SearchExtractionOptions.Strict));

@@ -11,11 +11,14 @@ using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
 using Ignixa.Search.Indexing.Converters;
+using Ignixa.Search.Models;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
 using Ignixa.Specification.Generated;
+using Ignixa.Specification.ValueSets.Normative;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Shouldly;
 
 namespace Ignixa.Application.Tests.Search.Indexing;
@@ -357,6 +360,23 @@ public class SearchIndexerFailureContainmentTests
     }
 
     [Fact]
+    public void GivenACompositeWithoutACanonicalUrl_WhenItsRootFails_ThenStrictExtractionReportsItsCode()
+    {
+        var definitions = Substitute.For<ISupportedSearchParameterDefinitionManager>();
+        definitions.GetSearchParameters("Observation").Returns([
+            new SearchParameterInfo("Local", "local", SearchParamType.Composite, expression: BrokenRootExpression)
+        ]);
+        var indexer = new ElementSearchIndexer(definitions, Substitute.For<IElementToSearchValueConverterManager>(),
+            Substitute.For<IReferenceToElementResolver>(), NullLogger<ElementSearchIndexer>.Instance);
+        var element = ObservationJson().ToElement(_schemaProvider);
+
+        indexer.Extract(element).ShouldBeEmpty();
+        var failure = Should.Throw<SearchIndexingException>(() => indexer.Extract(element, SearchExtractionOptions.Strict));
+        failure.SearchParameterUrl.ShouldBe("local");
+        failure.Stage.ShouldBe("Evaluation");
+    }
+
+    [Fact]
     public void GivenACompositeWhoseRootExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheComposite()
     {
         _searchParameterDefinitionManager.AddNewSearchParameters([BrokenRootComposite()]);
@@ -411,13 +431,13 @@ public class SearchIndexerFailureContainmentTests
         // Arrange - one indexer is cached per FHIR version and shared by every caller, so the failure mode must
         // travel with the call rather than live on the instance.
         _searchParameterDefinitionManager.AddNewSearchParameters([BrokenNonComposite()]);
-        var element = ObservationJson().ToElement(_schemaProvider);
         var indexer = CreateIndexer(_loggerFactory);
         var outcomes = new ConcurrentBag<(bool Strict, bool Threw, int StatusEntries)>();
 
         // Act
         Parallel.For(0, 64, i =>
         {
+            var element = ObservationJson().ToElement(_schemaProvider);
             var strict = i % 2 == 0;
             try
             {

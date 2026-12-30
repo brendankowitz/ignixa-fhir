@@ -4,40 +4,179 @@ using Ignixa.Application.Tests.Features;
 using Ignixa.Domain.Abstractions;
 using Ignixa.Domain.Exceptions;
 using Ignixa.Domain.Models;
+using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
-using Ignixa.Serialization.SourceNodes;
+using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Specification.Generated;
+using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Shouldly;
 using static Ignixa.Application.Tests.BackgroundOperations.ImportActivityRunner;
+using WriteOperation = (string resourceType, string resourceId, Ignixa.Serialization.SourceNodes.ResourceJsonNode resource,
+    System.Collections.Generic.IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex);
 
 namespace Ignixa.Application.Tests.BackgroundOperations;
 
 public class BulkImportIndexingFailureTests
 {
     [Fact]
+    public async Task GivenR4QuestionnaireResponseItems_WhenImported_ThenOnlyMarkedAnswersAreIndexedAsItemSubjects()
+    {
+        using var context = new FhirVersionContext(NullLoggerFactory.Instance,
+            new SearchParameterResolutionOptions(), NullFhirBaseUriProvider.Instance);
+        var writes = new List<IReadOnlyList<WriteOperation>>();
+        const string response = """{"resourceType":"QuestionnaireResponse","id":"q","status":"completed","item":[""" +
+            """{"linkId":"1","extension":[{"url":"http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject","valueBoolean":true}],"answer":[{"valueReference":{"reference":"Patient/marked"}}]},""" +
+            """{"linkId":"2","answer":[{"valueReference":{"reference":"Patient/other"}}]}]}""";
+
+        var result = await RunBatchAsync(context, EchoingRepository(writes), [response], "QuestionnaireResponse");
+
+        result.Errors.ShouldBeEmpty();
+        result.SuccessCount.ShouldBe(1);
+        writes.ShouldHaveSingleItem().ShouldHaveSingleItem().searchIndexes.OfType<SearchIndexEntry>()
+            .Where(entry => entry.SearchParameter.Code == "item-subject")
+            .ShouldHaveSingleItem().Value.ShouldBeOfType<ReferenceSearchValue>().ResourceId.ShouldBe("marked");
+    }
+
+    [Theory]
+    [InlineData(73, 1)]
+    [InlineData(72, 2)]
+    public async Task GivenEveryRowRejectedByStaleDefinitions_WhenDefinitionsChange_ThenTheBatchIsRecovered(long eventId, long publication)
+    {
+        var stale = TestWritePath.Indexer();
+        stale.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict).Returns(_ => throw IndexingFailure());
+        var current = TestWritePath.Indexer();
+        var versions = TestWritePath.Versions(72, stale);
+        var schema = new R4CoreSchemaProvider();
+        versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(
+            new DefinitionsHandle(stale, schema, 72, 1),
+            new DefinitionsHandle(current, schema, eventId, publication));
+        var repository = WritingRepository();
+        var events = TestConformanceRefresher.EmptyEventStore();
+
+        var result = await RunBatchAsync(versions, repository, [Patient("p1")], eventStore: events);
+
+        result.Errors.ShouldBeEmpty();
+        result.SuccessCount.ShouldBe(1);
+        _ = events.Received(1).ReadFromAsync(0, Arg.Any<CancellationToken>());
+        current.Received(1).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
+        await repository.Received(1).GetNextTransactionIdAsync(eventId, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GivenAnInitialRejection_WhenTheBarrierForcesAnotherRefresh_ThenAllParsedRowsAreRetried()
+    {
+        var stale = TestWritePath.Indexer();
+        var calls = 0;
+        stale.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict)
+            .Returns(_ => ++calls == 1 ? throw IndexingFailure() : Array.Empty<SearchIndexEntry>());
+        var current = TestWritePath.Indexer();
+        var versions = TestWritePath.Versions(72, stale);
+        var original = new DefinitionsHandle(stale, new R4CoreSchemaProvider(), 72);
+        versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(original, original, original with { Indexer = current, DefinitionsEventId = 73 });
+        var writes = new List<IReadOnlyList<WriteOperation>>();
+        var repository = EchoingRepository(writes);
+        repository.GetNextTransactionIdAsync(72, Arg.Any<CancellationToken>())
+            .Returns<ValueTask<TransactionId>>(_ => throw new StaleConformanceDefinitionsException(101, 72, 73));
+
+        var result = await RunBatchAsync(versions, repository, [Patient("p1"), Patient("p2")]);
+
+        result.ErrorCount.ShouldBe(0);
+        result.SuccessCount.ShouldBe(2);
+        current.Received(2).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
+        writes.ShouldHaveSingleItem().Select(operation => (operation.resourceId, operation.entryIndex))
+            .ShouldBe([("p1", 0), ("p2", 1)]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenAnInvalidBirthDate_WhenIndexingInitiallyOrAfterRefresh_ThenOnlyTheValidPatientIsWritten(bool refresh)
+    {
+        using var context = new FhirVersionContext(NullLoggerFactory.Instance,
+            new SearchParameterResolutionOptions(), NullFhirBaseUriProvider.Instance);
+        DefinitionsHandle current = context.GetDefinitionsHandle(FhirVersion.R4, 1) with { DefinitionsEventId = 73 };
+        var versions = TestWritePath.Versions(73, current.Indexer);
+        var writes = new List<IReadOnlyList<WriteOperation>>();
+        var repository = EchoingRepository(writes);
+        if (refresh)
+        {
+            var stale = new DefinitionsHandle(TestWritePath.Indexer(), current.SchemaProvider, 72);
+            versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(stale, current);
+            repository.GetNextTransactionIdAsync(72, Arg.Any<CancellationToken>())
+                .Returns<ValueTask<TransactionId>>(_ => throw new StaleConformanceDefinitionsException(101, 72, 73));
+        }
+        const string invalid = """{"resourceType":"Patient","id":"bad","birthDate":"not-a-date"}""";
+        const string valid = """{"resourceType":"Patient","id":"good","birthDate":"2000-01-01"}""";
+
+        var result = await RunBatchAsync(versions, repository, [string.Empty, invalid, valid]);
+
+        result.SuccessCount.ShouldBe(1);
+        result.ErrorCount.ShouldBe(1);
+        var written = writes.SelectMany(batch => batch).ShouldHaveSingleItem();
+        written.resourceId.ShouldBe("good");
+        written.entryIndex.ShouldBe(0);
+        written.searchIndexes.OfType<SearchIndexEntry>().ShouldContain(e => e.SearchParameter.Code == "birthdate");
+        var error = result.Errors.ShouldHaveSingleItem();
+        error.ResourceId.ShouldBe("bad");
+        error.ErrorCode.ShouldBe("IndexingError");
+        error.ErrorMessage.ShouldStartWith("Line 2: ");
+        error.ErrorMessage.ShouldContain("http://hl7.org/fhir/SearchParameter/individual-birthdate");
+        error.ErrorMessage.ShouldContain("Conversion");
+        error.ErrorMessage.ShouldNotContain("not-a-date");
+        error.ResourceJson.ShouldBeEmpty();
+        await repository.Received(1).GetNextTransactionIdAsync(73, Arg.Any<CancellationToken>());
+        if (refresh)
+        {
+            await repository.Received(1).GetNextTransactionIdAsync(72, Arg.Any<CancellationToken>());
+        }
+    }
+
+    [Fact]
     public async Task GivenIndexExtractionFailure_WhenImportRuns_ThenResourceIsReportedAsAnError()
     {
         var indexer = Substitute.For<IPolicySearchIndexer>();
         indexer.Extract(Arg.Any<IElement>(), Arg.Any<SearchExtractionOptions>())
-            .Returns(_ => throw new InvalidOperationException("Index extraction failed"));
+            .Returns(_ => throw new InvalidOperationException("Index extraction failed for private-value"));
 
         var result = await RunAsync(TestWritePath.Versions(0, indexer), WritingRepository());
 
         result.SuccessCount.ShouldBe(0);
         result.ErrorCount.ShouldBe(1);
-        result.Errors.Single().ErrorMessage.ShouldContain("Index extraction failed");
+        var error = result.Errors.ShouldHaveSingleItem();
+        error.ErrorCode.ShouldBe("IndexingError");
+        error.ErrorMessage.ShouldContain("Index extraction failed");
+        error.ErrorMessage.ShouldNotContain("private-value");
+        error.ResourceJson.ShouldBeEmpty();
     }
 
     [Fact]
     public async Task GivenImport_WhenExtracting_ThenItAsksForStrictExtraction()
     {
         var indexer = TestWritePath.Indexer();
+        var events = TestConformanceRefresher.EmptyEventStore();
 
-        await RunAsync(TestWritePath.Versions(0, indexer), WritingRepository());
+        await RunBatchAsync(TestWritePath.Versions(0, indexer), WritingRepository(), [Patient("p1")], eventStore: events);
 
         indexer.Received(1).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
         indexer.DidNotReceive().Extract(Arg.Any<IElement>());
+        _ = events.DidNotReceiveWithAnyArgs().ReadFromAsync(default, default);
+    }
+
+    [Fact]
+    public async Task GivenAnIndexingFailure_WhenSynchronizationFails_ThenTheImportFailsRatherThanRejectingTheRow()
+    {
+        var indexer = TestWritePath.Indexer();
+        indexer.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict).Returns(_ => throw IndexingFailure());
+        var events = TestConformanceRefresher.EmptyEventStore();
+        events.ReadFromAsync(0, Arg.Any<CancellationToken>()).Returns(_ => throw new IOException("refresh unavailable"));
+        var repository = WritingRepository();
+
+        var failure = await Should.ThrowAsync<Exception>(() =>
+            RunBatchAsync(TestWritePath.Versions(0, indexer), repository, [Patient("p1")], eventStore: events));
+
+        failure.ToString().ShouldContain("refresh unavailable");
+        await repository.DidNotReceiveWithAnyArgs().GetNextTransactionIdAsync(default, default);
     }
 
     [Fact]
@@ -50,6 +189,7 @@ public class BulkImportIndexingFailureTests
         var result = await RunAsync(TestWritePath.Versions(0, indexer), repository);
 
         result.SuccessCount.ShouldBe(0);
+        result.ErrorCount.ShouldBe(1);
         var error = result.Errors.ShouldHaveSingleItem();
         error.ErrorCode.ShouldBe("IndexingError");
         error.ResourceType.ShouldBe("Patient");
@@ -65,17 +205,18 @@ public class BulkImportIndexingFailureTests
         var extractions = 0;
         indexer.Extract(Arg.Any<IElement>(), Arg.Any<SearchExtractionOptions>()).Returns(_ =>
             Interlocked.Increment(ref extractions) == 2 ? throw IndexingFailure() : Array.Empty<SearchIndexEntry>());
-        var writes = new List<IReadOnlyList<(string resourceType, string resourceId, ResourceJsonNode resource, IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex)>>();
+        var writes = new List<IReadOnlyList<WriteOperation>>();
         var repository = EchoingRepository(writes);
 
-        var result = await RunAsync(TestWritePath.Versions(0, indexer), repository, [Patient("p1"), string.Empty, Patient("p2"), Patient("p3")], batchSize: 3);
+        var result = await RunBatchAsync(TestWritePath.Versions(0, indexer), repository, [Patient("p1"), string.Empty, Patient("p2"), Patient("p3")]);
 
         result.SuccessCount.ShouldBe(2);
+        result.ErrorCount.ShouldBe(1);
         var error = result.Errors.ShouldHaveSingleItem();
         error.ResourceId.ShouldBe("p2");
         error.ErrorMessage.ShouldStartWith("Line 3: ");
-        writes.SelectMany(batch => batch).Select(operation => operation.resourceId).ShouldBe(["p1", "p3"]);
-        writes.ShouldAllBe(batch => batch.Select(operation => operation.entryIndex).SequenceEqual(Enumerable.Range(0, batch.Count)));
+        writes.ShouldHaveSingleItem().Select(operation => (operation.resourceId, operation.entryIndex))
+            .ShouldBe([("p1", 0), ("p3", 1)]);
     }
 
     [Fact]
@@ -96,6 +237,7 @@ public class BulkImportIndexingFailureTests
         var result = await RunAsync(versions, repository);
 
         result.SuccessCount.ShouldBe(0);
+        result.ErrorCount.ShouldBe(1);
         result.Errors.ShouldHaveSingleItem().ErrorCode.ShouldBe("IndexingError");
         await repository.DidNotReceive().GetNextTransactionIdAsync(73, Arg.Any<CancellationToken>());
         await repository.DidNotReceiveWithAnyArgs().BatchWriteAsync(default, default!, default);
@@ -107,18 +249,17 @@ public class BulkImportIndexingFailureTests
     private static string Patient(string id) => $$"""{"resourceType":"Patient","id":"{{id}}"}""";
 
     /// <summary>A repository that stores every write under the keys it was given and records each batch.</summary>
-    private static IFhirRepository EchoingRepository(
-        List<IReadOnlyList<(string resourceType, string resourceId, ResourceJsonNode resource, IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex)>> writes)
+    private static IFhirRepository EchoingRepository(List<IReadOnlyList<WriteOperation>> writes)
     {
         var repository = Substitute.For<IFhirRepository>();
         repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new TransactionId(1));
         repository.BatchWriteAsync(
                 Arg.Any<TransactionId>(),
-                Arg.Any<IReadOnlyList<(string resourceType, string resourceId, ResourceJsonNode resource, IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex)>>(),
+                Arg.Any<IReadOnlyList<WriteOperation>>(),
                 Arg.Any<CancellationToken>())
             .Returns(call =>
             {
-                var operations = call.Arg<IReadOnlyList<(string resourceType, string resourceId, ResourceJsonNode resource, IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex)>>();
+                var operations = call.Arg<IReadOnlyList<WriteOperation>>();
                 writes.Add(operations.ToList());
                 return operations.Select(operation => new ResourceKey(operation.resourceType, operation.resourceId)).ToList();
             });

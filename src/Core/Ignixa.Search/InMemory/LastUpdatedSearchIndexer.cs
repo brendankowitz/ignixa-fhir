@@ -28,7 +28,8 @@ namespace Ignixa.Search.InMemory;
 /// Only a FHIR instant (a date, a time to at least the second, and a time zone) is indexed. A value without a
 /// zone would otherwise be read in the machine's local zone, so the same data would index differently from one
 /// computer to the next; such a value, a partial date, or text is logged as a warning and the resource is left
-/// unindexed for <c>_lastUpdated</c> rather than guessed at.
+/// unindexed for <c>_lastUpdated</c> rather than guessed at. This rule also applies when the inner
+/// indexer is asked for strict extraction.
 /// </para>
 /// <para>Experimental (<c>IGNIXAEXP001</c>).</para>
 /// </remarks>

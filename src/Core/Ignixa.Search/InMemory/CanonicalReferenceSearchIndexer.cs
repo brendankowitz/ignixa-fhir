@@ -32,6 +32,10 @@ namespace Ignixa.Search.InMemory;
 /// <c>Type/id</c> tail is parsed, so two profiles whose urls differ only after a resource-type-shaped segment stay distinct.
 /// </para>
 /// <para>
+/// Strict mode reports canonical evaluation and conversion failures as <see cref="SearchIndexingException"/>.
+/// Default mode preserves the original exception from this decorator's own canonical processing.
+/// </para>
+/// <para>
 /// Following such a value is not supported. A chain, <c>_has</c> or include through a parameter that selects only
 /// canonicals is refused with <see cref="SearchOperationNotSupportedException"/> when the query is compiled, whatever the
 /// data; one through a parameter that also selects references follows the references and skips the canonicals.
@@ -77,11 +81,30 @@ public sealed class CanonicalReferenceSearchIndexer : IPolicySearchIndexer
         }
 
         var context = new FhirEvaluationContext { Resource = resource };
-        List<SearchIndexEntry> canonicals = [.. parameters.SelectMany(parameter => resource
-            .Select(parameter.Expression, context)
-            .Where(element => element.InstanceType == CanonicalType)
-            .SelectMany(_converter.ConvertTo)
-            .Select(value => new SearchIndexEntry(parameter, value)))];
+        List<SearchIndexEntry> canonicals = [];
+        foreach (SearchParameterInfo parameter in parameters)
+        {
+            var stage = SearchIndexingException.EvaluationStage;
+            try
+            {
+                foreach (IElement element in resource.Select(parameter.Expression, context))
+                {
+                    if (element.InstanceType != CanonicalType)
+                        continue;
+
+                    stage = SearchIndexingException.ConversionStage;
+                    foreach (ISearchValue value in _converter.ConvertTo(element))
+                    {
+                        canonicals.Add(new SearchIndexEntry(parameter, value));
+                    }
+                    stage = SearchIndexingException.EvaluationStage;
+                }
+            }
+            catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && ex is not OperationCanceledException)
+            {
+                throw new SearchIndexingException(parameter.Url?.ToString() ?? parameter.Code, resource.InstanceType, stage, ex);
+            }
+        }
 
         return canonicals.Count == 0 ? entries : [.. entries, .. canonicals];
     }

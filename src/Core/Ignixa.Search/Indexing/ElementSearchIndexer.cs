@@ -23,9 +23,6 @@ namespace Ignixa.Search.Indexing;
 /// </summary>
 public partial class ElementSearchIndexer : IPolicySearchIndexer
 {
-    private const string EvaluationStage = "Evaluation";
-    private const string ConversionStage = "Conversion";
-
     private readonly IElementToSearchValueConverterManager _fhirElementTypeConverterManager;
     private readonly ILogger<ElementSearchIndexer> _logger;
     private readonly IReferenceToElementResolver _referenceToElementResolver;
@@ -71,7 +68,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         // TypeMatcher's two schema-gated errors off the write path. Both no-op on a null schema -
         // EnsureTypeIdentifierResolves returns early, and EnsureSingletonInput's EnforcesSingletonCast
         // requires a non-null schema at R5 or later - so setting Schema here arms both for every
-        // expression the indexer evaluates, and ProcessNonCompositeSearchParameter logs and continues,
+        // expression the indexer evaluates, and default extraction logs and continues,
         // which means anything they throw becomes a search parameter that silently indexes nothing.
         //
         // Measured, not assumed: doing this today costs no index entries. The one R5 expression that
@@ -181,10 +178,8 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
         SearchParameterInfo compositeSearchParameterInfo = searchParameter;
 
-        // This method is itself a yield iterator, so a lazy enumerable escaping here would not be enumerated
-        // until Extract's entries.AddRange, outside ISearchIndexer.Extract's control - turning one malformed
-        // composite expression into a failed create or update of the whole resource. SelectOrLog materializes.
-        IReadOnlyList<IElement> rootObjects = SelectOrLog(resource, searchParameter.Expression, context, searchParameter.Url.ToString(), scope);
+        IReadOnlyList<IElement> rootObjects = SelectOrLog(
+            resource, searchParameter.Expression, context, searchParameter.Url?.ToString() ?? searchParameter.Code, scope);
 
         foreach (IElement rootObject in rootObjects)
         {
@@ -241,7 +236,8 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 componentValues[i] = extractedComponentValues;
             }
 
-            if (skip) continue;
+            if (skip)
+                continue;
 
             yield return new SearchIndexEntry(compositeSearchParameterInfo, new CompositeIndexSearchValue(componentValues));
         }
@@ -520,7 +516,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             else
                 Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
 
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, EvaluationStage, ex);
+            ThrowIfStrict(scope, searchParameterDefinitionUrl, SearchIndexingException.EvaluationStage, ex);
             return [];
         }
     }
@@ -547,32 +543,27 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         {
             IEnumerable<ISearchValue> converted = converter.ConvertTo(extractedValue);
 
-            // Already-materialized results are passed straight through: the base converter now returns a
-            // List, and copying it again would cost an allocation per indexed element on the write path.
-            // Anything still lazy is materialized here, inside the catch, which is the point of this method.
-            return converted as IReadOnlyList<ISearchValue> ?? converted?.ToList() ?? [];
+            // A custom IReadOnlyList can still throw on enumeration. Only reuse known materialized results.
+            return converted switch
+            {
+                List<ISearchValue> list when list.GetType() == typeof(List<ISearchValue>) => list,
+                ISearchValue[] array => array,
+                null => [],
+                _ => converted.ToList(),
+            };
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch (Exception ex) when (IsExpectedEvaluationFailure(ex))
-        {
-            Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
-            return [];
-        }
         catch (Exception ex)
         {
-            // Unlike a bad literal or an unimplemented FHIRPath function, a NullReferenceException or
-            // InvalidCastException reaching here means the converter itself is broken - it is a code
-            // defect, not a data-quality problem. Under the default mode, failing the whole write over it
-            // would still be worse than the one missing search parameter (see SelectOrLog above), so this
-            // stays contained unless the caller asked for strict. But it must not be logged identically to
-            // an expected miss: Error, not Warning, so it surfaces to whatever is watching Error-level logs
-            // instead of blending into routine "this literal didn't parse" noise.
-            Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, ConversionStage, ex);
+            if (IsExpectedEvaluationFailure(ex))
+                Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
+            else
+                Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
+
+            ThrowIfStrict(scope, searchParameterDefinitionUrl, SearchIndexingException.ConversionStage, ex);
             return [];
         }
     }
@@ -685,11 +676,11 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         public static partial void SkippingElementNullOrEmptyInstanceType(ILogger logger, string searchParameterUrl, string resourceIdentity);
 
         // Logged by exception type: a converter's message can quote the value it could not read (a malformed date).
-        [LoggerMessage(Level = LogLevel.Warning, Message = "Converter '{ConverterType}' failed on a value extracted by '{FhirPathExpression}' for search parameter '{SearchParameterUrl}' on resource '{ResourceIdentity}' ({ExceptionType}). Skipping this value.")]
+        [LoggerMessage(Level = LogLevel.Warning, Message = "Converter '{ConverterType}' failed on a value extracted by '{FhirPathExpression}' for search parameter '{SearchParameterUrl}' on resource '{ResourceIdentity}' ({ExceptionType}).")]
         public static partial void ConverterFailed(ILogger logger, string exceptionType, string converterType, string fhirPathExpression, string searchParameterUrl, string resourceIdentity);
 
         // Logged by exception type and stack only: the message can quote the value being converted.
-        [LoggerMessage(Level = LogLevel.Error, Message = "Converter '{ConverterType}' raised an unexpected error on a value extracted by '{FhirPathExpression}' for search parameter '{SearchParameterUrl}' on resource '{ResourceIdentity}' ({ExceptionType}). This is not an expected evaluation failure and likely indicates a defect in the converter. Skipping this value. Detail: {ExceptionDetail}")]
+        [LoggerMessage(Level = LogLevel.Error, Message = "Converter '{ConverterType}' raised an unexpected error on a value extracted by '{FhirPathExpression}' for search parameter '{SearchParameterUrl}' on resource '{ResourceIdentity}' ({ExceptionType}). This is not an expected evaluation failure and likely indicates a defect in the converter. Detail: {ExceptionDetail}")]
         public static partial void UnexpectedConverterFailure(ILogger logger, string exceptionType, string exceptionDetail, string converterType, string fhirPathExpression, string searchParameterUrl, string resourceIdentity);
 
         [LoggerMessage(Level = LogLevel.Warning, Message = "The FHIR element '{ElementType}' is not supported for search parameter '{SearchParameterUrl}'.")]

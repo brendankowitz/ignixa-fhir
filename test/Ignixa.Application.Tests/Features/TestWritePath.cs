@@ -66,5 +66,6 @@ internal static class TestWritePath
     /// <summary>A PUT of Patient/<paramref name="id"/> extracted at <paramref name="definitionsEventId"/>.</summary>
     public static ResourceWrapper Patient(string id, long definitionsEventId) =>
         new("Patient", id, "1", DateTimeOffset.UtcNow, ResourceJsonNode.Parse($$"""{"resourceType":"Patient","id":"{{id}}"}"""),
-            new ResourceRequest("PUT", $"Patient/{id}")) { DefinitionsEventId = definitionsEventId };
+            new ResourceRequest("PUT", $"Patient/{id}"))
+        { DefinitionsEventId = definitionsEventId };
 }
