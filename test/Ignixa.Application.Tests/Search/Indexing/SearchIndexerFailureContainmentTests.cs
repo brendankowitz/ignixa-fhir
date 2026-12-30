@@ -383,18 +383,52 @@ public class SearchIndexerFailureContainmentTests
         AssertLocalEvaluationFailure(composite, "part");
     }
 
-    private void AssertLocalEvaluationFailure(SearchParameterInfo parameter, string expectedCode)
+    [Fact]
+    public void GivenAReferenceAdapterThatCannotReadItsValue_WhenTargetsAreFiltered_ThenItIsAnEvaluationFailureOfThatParameter()
     {
-        var definitions = Substitute.For<ISupportedSearchParameterDefinitionManager>();
-        definitions.GetSearchParameters("Observation").Returns([parameter]);
-        var indexer = new ElementSearchIndexer(definitions, Substitute.For<IElementToSearchValueConverterManager>(),
-            Substitute.For<IReferenceToElementResolver>(), NullLogger<ElementSearchIndexer>.Instance);
-        var element = ObservationJson().ToElement(_schemaProvider);
+        var parameter = new SearchParameterInfo("Subject", "subject", SearchParamType.Reference,
+            expression: "Observation.subject", targetResourceTypes: ["Patient"]);
+        var element = new FailingChildElement(ObservationJson().ToElement(_schemaProvider), "reference",
+            new InvalidOperationException("adapter failure"), referenceTypeName: "ResourceReference");
+
+        AssertLocalEvaluationFailure(parameter, "subject", element);
+    }
+
+    private void AssertLocalEvaluationFailure(SearchParameterInfo parameter, string expectedCode, IElement? element = null)
+    {
+        var indexer = LocalIndexer(parameter, Substitute.For<IReferenceToElementResolver>());
+        element ??= ObservationJson().ToElement(_schemaProvider);
 
         indexer.Extract(element).ShouldBeEmpty();
         var failure = Should.Throw<SearchIndexingException>(() => indexer.Extract(element, SearchExtractionOptions.Strict));
         failure.SearchParameterUrl.ShouldBe(expectedCode);
         failure.Stage.ShouldBe("Evaluation");
+    }
+
+    [Theory]
+    [InlineData(SearchIndexingFailureMode.LogAndContinue)]
+    [InlineData(SearchIndexingFailureMode.ThrowOnFailure)]
+    public void GivenAResolverCancelledThroughSyncOverAsync_WhenIndexed_ThenTheCancellationPropagatesUnwrapped(SearchIndexingFailureMode mode)
+    {
+        var cancellation = new AggregateException(new OperationCanceledException());
+        var resolver = Substitute.For<IReferenceToElementResolver>();
+        resolver.Resolve(Arg.Any<string>()).Returns(_ => throw cancellation);
+        var indexer = LocalIndexer(
+            new SearchParameterInfo("Patient", "patient", SearchParamType.Reference, expression: "Observation.subject.where(resolve() is Patient)"),
+            resolver);
+
+        var exception = Record.Exception(
+            () => indexer.Extract(ObservationJson().ToElement(_schemaProvider), new SearchExtractionOptions { FailureMode = mode }));
+
+        exception.ShouldBeSameAs(cancellation);
+    }
+
+    private static ElementSearchIndexer LocalIndexer(SearchParameterInfo parameter, IReferenceToElementResolver resolver)
+    {
+        var definitions = Substitute.For<ISupportedSearchParameterDefinitionManager>();
+        definitions.GetSearchParameters("Observation").Returns([parameter]);
+        return new ElementSearchIndexer(definitions, Substitute.For<IElementToSearchValueConverterManager>(),
+            resolver, NullLogger<ElementSearchIndexer>.Instance);
     }
 
     [Fact]

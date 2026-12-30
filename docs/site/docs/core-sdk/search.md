@@ -180,7 +180,9 @@ The indexer throws `SearchIndexingException` on the first evaluation or conversi
 failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. For a local
 parameter or component without a canonical URL, `SearchParameterUrl` reports its code.
 The inner exception may contain resource values. Do not return it to clients or log it verbatim.
-Cancellation propagates unchanged. An indexer that does not implement `IPolicySearchIndexer`
+Cancellation and memory or stack exhaustion, including inside an `AggregateException`,
+propagate unchanged in both modes. An exhausted FHIRPath evaluation budget is an ordinary
+evaluation failure. An indexer that does not implement `IPolicySearchIndexer`
 rejects strict extraction with `NotSupportedException`.
 
 Strict extraction is not resource validation. A parameter that selects nothing or a

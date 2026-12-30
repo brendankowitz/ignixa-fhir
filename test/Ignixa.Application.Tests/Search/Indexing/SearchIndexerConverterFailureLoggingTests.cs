@@ -288,18 +288,28 @@ public class SearchIndexerConverterFailureLoggingTests
         recordingLogger.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
     }
 
-    [Theory]
-    [InlineData(SearchIndexingFailureMode.LogAndContinue)]
-    [InlineData(SearchIndexingFailureMode.ThrowOnFailure)]
-    public void GivenAConverterThatIsCancelled_WhenIndexed_ThenTheCancellationPropagatesUnwrapped(SearchIndexingFailureMode mode)
+    public static TheoryData<Exception, SearchIndexingFailureMode> OperationFailures => new()
     {
-        var cancellation = new OperationCanceledException();
-        var indexer = CreateIndexer(cancellation, new RecordingLogger());
+        { new OperationCanceledException(), SearchIndexingFailureMode.LogAndContinue },
+        { new OperationCanceledException(), SearchIndexingFailureMode.ThrowOnFailure },
+        { new AggregateException(new OperationCanceledException()), SearchIndexingFailureMode.LogAndContinue },
+        { new AggregateException(new OperationCanceledException()), SearchIndexingFailureMode.ThrowOnFailure },
+        { new OutOfMemoryException(), SearchIndexingFailureMode.LogAndContinue },
+        { new OutOfMemoryException(), SearchIndexingFailureMode.ThrowOnFailure },
+        { new InsufficientExecutionStackException(), SearchIndexingFailureMode.LogAndContinue },
+        { new InsufficientExecutionStackException(), SearchIndexingFailureMode.ThrowOnFailure },
+    };
 
-        var exception = Should.Throw<OperationCanceledException>(
+    [Theory]
+    [MemberData(nameof(OperationFailures))]
+    public void GivenAConverterFailureThatStopsTheOperation_WhenIndexed_ThenItPropagatesUnwrapped(Exception failure, SearchIndexingFailureMode mode)
+    {
+        var indexer = CreateIndexer(failure, new RecordingLogger());
+
+        var exception = Record.Exception(
             () => indexer.Extract(PatientJson().ToElement(_schemaProvider), new SearchExtractionOptions { FailureMode = mode }));
 
-        exception.ShouldBeSameAs(cancellation);
+        exception.ShouldBeSameAs(failure);
     }
 
     /// <summary>

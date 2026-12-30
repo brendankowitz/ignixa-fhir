@@ -14,7 +14,8 @@ namespace Ignixa.Search.Indexing;
 /// <remarks>
 /// <see cref="Exception.Message"/> and the properties name the parameter, the resource type and the stage, never a
 /// value from the resource. <see cref="Exception.InnerException"/> is the original failure, and its message can quote
-/// resource values, so do not log or return it to a client.
+/// resource values, so do not log or return it to a client. Cancellation and memory or stack exhaustion, including
+/// inside an <see cref="AggregateException"/>, are never wrapped; an exhausted FHIRPath evaluation limit is.
 /// </remarks>
 public sealed class SearchIndexingException : Exception
 {

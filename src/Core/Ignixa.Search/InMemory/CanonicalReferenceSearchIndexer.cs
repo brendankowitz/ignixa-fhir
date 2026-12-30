@@ -8,6 +8,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.Abstractions;
+using Ignixa.FhirPath;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
@@ -87,20 +88,11 @@ public sealed class CanonicalReferenceSearchIndexer : IPolicySearchIndexer
             var stage = SearchIndexingException.EvaluationStage;
             try
             {
-                foreach (IElement element in resource.Select(parameter.Expression, context))
-                {
-                    if (element.InstanceType != CanonicalType)
-                        continue;
-
-                    stage = SearchIndexingException.ConversionStage;
-                    foreach (ISearchValue value in _converter.ConvertTo(element))
-                    {
-                        canonicals.Add(new SearchIndexEntry(parameter, value));
-                    }
-                    stage = SearchIndexingException.EvaluationStage;
-                }
+                List<IElement> selected = [.. resource.Select(parameter.Expression, context).Where(element => element.InstanceType == CanonicalType)];
+                stage = SearchIndexingException.ConversionStage;
+                canonicals.AddRange(selected.SelectMany(_converter.ConvertTo).Select(value => new SearchIndexEntry(parameter, value)));
             }
-            catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && ex is not OperationCanceledException)
+            catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && !ExceptionFilters.IsHostFailure(ex))
             {
                 throw new SearchIndexingException(parameter.DiagnosticIdentifier, resource.InstanceType, stage, ex);
             }

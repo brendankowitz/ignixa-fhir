@@ -356,32 +356,21 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
         var results = new List<ISearchValue>();
 
-        IEnumerable<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
+        // TODO: The expression for reference search parameters in Stu3 has issues.
+        // The reference search parameter could be pointing to an element that can be multiple types. For example,
+        // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
+        // Some search parameter could refer to this property but restrict to certain types. For example,
+        // Appointment's location search parameter is returned only when Appointment.participant.actor is Location element.
+        // The Stu3 expressions don't have this restriction so everything is being returned. This is addressed in R4 release (see
+        // http://community.fhir.org/t/expression-seems-incorrect-for-reference-search-parameter-thats-only-applicable-to-certain-types/916/2).
+        // Therefore, for now, we will need to compare the reference value itself (which can be internal or external references), and restrict
+        // the values ourselves. Reading the reference is evaluation, so the filter runs inside SelectOrLog.
+        Func<IElement, bool> allowedTarget = searchParameterType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count > 0
+            ? ev => !string.Equals(ev.InstanceType, "ResourceReference", StringComparison.OrdinalIgnoreCase)
+                || (ev.Scalar("reference") is string rr && allowedReferenceResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal)))
+            : null;
 
-        // If there is target set, then filter the extracted values to only those types.
-        if (searchParameterType == SearchParamType.Reference &&
-            allowedReferenceResourceTypes?.Count > 0)
-        {
-            // TODO: The expression for reference search parameters in Stu3 has issues.
-            // The reference search parameter could be pointing to an element that can be multiple types. For example,
-            // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
-            // Some search parameter could refer to this property but restrict to certain types. For example,
-            // Appointment's location search parameter is returned only when Appointment.participant.actor is Location element.
-            // The Stu3 expressions don't have this restriction so everything is being returned. This is addressed in R4 release (see
-            // http://community.fhir.org/t/expression-seems-incorrect-for-reference-search-parameter-thats-only-applicable-to-certain-types/916/2).
-            // Therefore, for now, we will need to compare the reference value itself (which can be internal or external references), and restrict
-            // the values ourselves.
-            extractedValues = extractedValues.Where(ev =>
-            {
-                if (ev.InstanceType != null &&
-                    ev.InstanceType.Equals("ResourceReference", StringComparison.OrdinalIgnoreCase))
-                {
-                    return ev.Scalar("reference") is string rr && allowedReferenceResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal));
-                }
-
-                return true;
-            });
-        }
+        IReadOnlyList<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope, allowedTarget);
 
         foreach (IElement extractedValue in extractedValues)
         {
@@ -470,8 +459,8 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     }
 
     /// <summary>
-    /// Evaluates <paramref name="fhirPathExpression"/> and, unless <paramref name="scope"/> is strict, contains anything
-    /// it throws to the one search parameter being extracted.
+    /// Evaluates <paramref name="fhirPathExpression"/>, keeps what <paramref name="filter"/> accepts and, unless
+    /// <paramref name="scope"/> is strict, contains anything either throws to the one search parameter being extracted.
     /// <para>
     /// Materialized inside the try: <c>Select</c> returns a lazy enumerable, so enumerating it outside would raise
     /// evaluation errors past this catch and fail the whole write.
@@ -482,17 +471,15 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         string fhirPathExpression,
         EvaluationContext context,
         string searchParameterDefinitionUrl,
-        ExtractionScope scope)
+        ExtractionScope scope,
+        Func<IElement, bool> filter = null)
     {
         try
         {
-            return element.Select(fhirPathExpression, context).ToList();
+            IEnumerable<IElement> selected = element.Select(fhirPathExpression, context);
+            return (filter is null ? selected : selected.Where(filter)).ToList();
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!ExceptionFilters.IsHostFailure(ex))
         {
             if (IsExpectedEvaluationFailure(ex))
                 Log.FailedToExtractValues(_logger, ex.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
@@ -535,11 +522,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 _ => converted.ToList(),
             };
         }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
+        catch (Exception ex) when (!ExceptionFilters.IsHostFailure(ex))
         {
             if (IsExpectedEvaluationFailure(ex))
                 Log.ConverterFailed(_logger, ex.GetType().Name, converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);

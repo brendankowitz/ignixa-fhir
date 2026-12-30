@@ -18,7 +18,7 @@ namespace Ignixa.Search.Indexing;
 public sealed record SearchExtractionOptions
 {
     /// <summary>
-    /// Logs and contains extraction failures. This is what <see cref="ISearchIndexer.Extract(Ignixa.Abstractions.IElement)"/> does.
+    /// The core indexer logs and contains extraction failures. This is what <see cref="ISearchIndexer.Extract(Ignixa.Abstractions.IElement)"/> does.
     /// </summary>
     public static SearchExtractionOptions Default { get; } = new();
 
