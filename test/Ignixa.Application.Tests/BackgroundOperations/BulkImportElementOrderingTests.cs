@@ -34,19 +34,17 @@ public class BulkImportElementOrderingTests
     [Fact]
     public async Task GivenOrderingEnabled_WhenImportingUnorderedResource_ThenWrittenResourceIsSpecOrdered()
     {
-        ResourceJsonNode? written = await ImportAsync("{\"active\":true,\"id\":\"p1\",\"resourceType\":\"Patient\"}");
+        string[]? written = await ImportAsync("{\"active\":true,\"id\":\"p1\",\"resourceType\":\"Patient\"}");
 
-        written.ShouldNotBeNull();
-        PropertyNames(written).ShouldBe(["resourceType", "id", "meta", "active"]);
+        written.ShouldBe(["resourceType", "id", "meta", "active"]);
     }
 
     [Fact]
     public async Task GivenOrderingEnabledAndNumericMetaVersionId_WhenImporting_ThenResourceIsStillWritten()
     {
-        ResourceJsonNode? written = await ImportAsync("{\"active\":true,\"meta\":{\"versionId\":3},\"id\":\"p1\",\"resourceType\":\"Patient\"}");
+        string[]? written = await ImportAsync("{\"active\":true,\"meta\":{\"versionId\":3},\"id\":\"p1\",\"resourceType\":\"Patient\"}");
 
-        written.ShouldNotBeNull();
-        PropertyNames(written).ShouldBe(["resourceType", "id", "meta", "active"]);
+        written.ShouldBe(["resourceType", "id", "meta", "active"]);
     }
 
     [Fact]
@@ -58,32 +56,44 @@ public class BulkImportElementOrderingTests
             ? throw new SearchIndexingException("reads-meta", "Patient", "Evaluation", new InvalidOperationException())
             : Array.Empty<SearchIndexEntry>());
 
-        ResourceJsonNode? written = await ImportAsync("{\"resourceType\":\"Patient\",\"id\":\"p1\",\"active\":true}", indexer, rejectFirstAllocation: true);
+        string[]? written = await ImportAsync("{\"resourceType\":\"Patient\",\"id\":\"p1\",\"active\":true}", indexer, rejectFirstAllocation: true);
 
-        written.ShouldNotBeNull();
-        PropertyNames(written).ShouldBe(["resourceType", "id", "meta", "active"]);
+        written.ShouldBe(["resourceType", "id", "meta", "active"]);
         indexer.Received(2).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GivenOrderingEnabled_WhenARowCannotBeOrdered_ThenTheBatchFailsWithThatErrorAndItsTransactionIsClosed(bool closeFails)
+    {
+        var repository = Substitute.For<IFhirRepository>();
+        repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new TransactionId(7));
+        if (closeFails)
+            repository.CommitTransactionAsync(Arg.Any<TransactionId>(), Arg.Any<CancellationToken>()).Returns(ValueTask.FromException(new TimeoutException()));
+
+        // Duplicate keys parse, but cannot be put into element order.
+        var failure = await Should.ThrowAsync<DurableTask.Core.Exceptions.TaskFailureException>(
+            () => ImportAsync("{\"resourceType\":\"Patient\",\"id\":\"p1\",\"photo\":[{\"title\":\"x\",\"title\":\"y\"}]}", repository: repository));
+
+        failure.Message.ShouldContain("Element ordering failed for Patient/p1.");
+        await repository.Received(1).CommitTransactionAsync(new TransactionId(7), Arg.Any<CancellationToken>());
+        await repository.DidNotReceiveWithAnyArgs().BatchWriteAsync(default, default!, default);
     }
 
     private static string[] PropertyNames(ResourceJsonNode resource) =>
         System.Text.Json.Nodes.JsonNode.Parse(resource.SerializeToString())!.AsObject().Select(property => property.Key).ToArray();
 
-    private static async Task<ResourceJsonNode?> ImportAsync(string ndjsonLine, ISearchIndexer? indexer = null, bool rejectFirstAllocation = false)
+    /// <returns>The written resource's property names, read when storage receives it.</returns>
+    private static async Task<string[]?> ImportAsync(
+        string ndjsonLine, ISearchIndexer? indexer = null, bool rejectFirstAllocation = false, IFhirRepository? repository = null)
     {
         var tenants = Substitute.For<ITenantConfigurationStore>();
         tenants.GetTenantConfigurationAsync(1, Arg.Any<CancellationToken>()).Returns(
             new TenantConfiguration { TenantId = 1, DisplayName = "Bulk import test tenant", FhirVersion = "4.0" });
         var versions = TestWritePath.Versions(definitionsEventId: 0, indexer);
-        ResourceJsonNode? written = null;
-        var repository = Substitute.For<IFhirRepository>();
-        repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(
-            _ => rejectFirstAllocation ? throw new StaleConformanceDefinitionsException(101, 0, 1) : new TransactionId(1),
-            _ => new TransactionId(1));
-        repository.BatchWriteAsync(
-                Arg.Any<TransactionId>(),
-                Arg.Do<IReadOnlyList<(string, string, ResourceJsonNode resource, IReadOnlyList<object>, string, int)>>(operations => written = operations[0].resource),
-                Arg.Any<CancellationToken>())
-            .Returns(new[] { new ResourceKey("Patient", "p1") });
+        string[]? written = null;
+        repository ??= DefaultRepository(rejectFirstAllocation, resource => written = PropertyNames(resource));
         var factory = Substitute.For<IFhirRepositoryFactory>();
         factory.GetRepositoryAsync(1, Arg.Any<CancellationToken>()).Returns(repository);
         var blobs = Substitute.For<IBlobStorageClient>();
@@ -102,5 +112,19 @@ public class BulkImportElementOrderingTests
         await activity.RunAsync(new TaskContext(new OrchestrationInstance { InstanceId = "job" }), JsonSerializer.Serialize(new[] { input }));
 
         return written;
+    }
+
+    private static IFhirRepository DefaultRepository(bool rejectFirstAllocation, Action<ResourceJsonNode> onWrite)
+    {
+        var repository = Substitute.For<IFhirRepository>();
+        repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(
+            _ => rejectFirstAllocation ? throw new StaleConformanceDefinitionsException(101, 0, 1) : new TransactionId(1),
+            _ => new TransactionId(1));
+        repository.BatchWriteAsync(
+                Arg.Any<TransactionId>(),
+                Arg.Do<IReadOnlyList<(string, string, ResourceJsonNode resource, IReadOnlyList<object>, string, int)>>(operations => onWrite(operations[0].resource)),
+                Arg.Any<CancellationToken>())
+            .Returns(new[] { new ResourceKey("Patient", "p1") });
+        return repository;
     }
 }

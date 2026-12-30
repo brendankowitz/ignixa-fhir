@@ -366,9 +366,17 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
                 var transactionId = await repository.GetNextTransactionIdAsync(handle.DefinitionsEventId, CancellationToken.None);
 
                 // Ordering stamps provisional metadata on the retained rows, so it waits until the barrier has accepted the batch.
-                foreach (var operation in operations)
+                try
                 {
-                    OrderForStorage(operation.ResourceType, operation.ResourceId, operation.Resource, handle.SchemaProvider);
+                    foreach (var operation in operations)
+                    {
+                        OrderForStorage(operation.ResourceType, operation.ResourceId, operation.Resource, handle.SchemaProvider);
+                    }
+                }
+                catch (InvalidOperationException orderingFailure)
+                {
+                    await CloseUnwrittenTransactionAsync(repository, transactionId, orderingFailure);
+                    throw;
                 }
 
                 var keys = await repository.BatchWriteAsync(transactionId, operations, CancellationToken.None);
@@ -420,6 +428,26 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
 
         throw new ConformanceStaleException(_barrierRetryPolicy.RetryAfter,
             new InvalidOperationException($"Import definitions changed during all {MaxIndexingAttempts} indexing attempts."));
+    }
+
+    /// <summary>
+    /// Completes an allocation that wrote nothing, as the transaction watcher would once it stalled, so it does not
+    /// hold back visibility or a reindex drain. If that fails, <paramref name="failure"/> still surfaces and the
+    /// watcher completes the allocation later.
+    /// </summary>
+    private async Task CloseUnwrittenTransactionAsync(IFhirRepository repository, TransactionId transactionId, Exception failure)
+    {
+        try
+        {
+            await repository.CommitTransactionAsync(transactionId, CancellationToken.None);
+        }
+        catch (Exception closeFailure)
+        {
+            failure.Data["Ignixa.TransactionCompletionFailure"] = closeFailure;
+            _logger.LogError(closeFailure,
+                "Failed to close unwritten import transaction {TransactionId}; original {FailureType} will be rethrown",
+                transactionId.Value, failure.GetType().Name);
+        }
     }
 
     /// <summary>
