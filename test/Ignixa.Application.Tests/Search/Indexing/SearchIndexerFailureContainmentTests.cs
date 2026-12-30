@@ -371,16 +371,15 @@ public class SearchIndexerFailureContainmentTests
     }
 
     [Fact]
-    public void GivenAComponentWithoutACanonicalUrl_WhenItsExpressionFails_ThenStrictExtractionReportsTheComponentCode()
+    public void GivenALocalCompositeWhoseComponentFails_WhenIndexedStrictly_ThenItReportsTheCompositeCode()
     {
         var component = new SearchParameterComponentInfo(expression: BrokenComponentExpression)
         {
             ResolvedSearchParameter = new SearchParameterInfo("Part", "part", SearchParamType.Token)
         };
-        var composite = new SearchParameterInfo("Composite", "composite", SearchParamType.Composite,
-            new Uri(BrokenComponentCompositeUrl), [component], "Observation");
+        var composite = new SearchParameterInfo("Composite", "composite", SearchParamType.Composite, components: [component], expression: "Observation");
 
-        AssertLocalEvaluationFailure(composite, "part");
+        AssertLocalEvaluationFailure(composite, "composite");
     }
 
     [Fact]
@@ -444,14 +443,14 @@ public class SearchIndexerFailureContainmentTests
     }
 
     [Fact]
-    public void GivenACompositeWhoseComponentExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheComponentDefinition()
+    public void GivenACompositeWhoseComponentExpressionFails_WhenIndexedStrictly_ThenItThrowsNamingTheComposite()
     {
         _searchParameterDefinitionManager.AddNewSearchParameters([BrokenComponentComposite()]);
         var element = ObservationJson().ToElement(_schemaProvider);
 
         var exception = Should.Throw<SearchIndexingException>(() => Strict(element));
 
-        exception.SearchParameterUrl.ShouldBe(BrokenComponentDefinitionUrl);
+        exception.SearchParameterUrl.ShouldBe(BrokenComponentCompositeUrl);
         exception.Stage.ShouldBe("Evaluation");
     }
 

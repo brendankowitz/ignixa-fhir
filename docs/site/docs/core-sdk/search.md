@@ -177,8 +177,9 @@ var entries = indexer.Extract(resource, SearchExtractionOptions.Strict);
 ```
 
 The indexer throws `SearchIndexingException` on the first evaluation or conversion
-failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. For a local
-parameter or component without a canonical URL, `SearchParameterUrl` reports its code.
+failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. A failing
+composite component is reported as its composite, which declares the component expression.
+For a local parameter without a canonical URL, `SearchParameterUrl` reports its code.
 The inner exception may contain resource values. Do not return it to clients or log it verbatim.
 Cancellation and memory or stack exhaustion, including inside an `AggregateException`,
 propagate unchanged in both modes. An exhausted FHIRPath evaluation budget is an ordinary

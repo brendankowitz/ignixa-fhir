@@ -39,7 +39,8 @@ public sealed class SearchIndexingException : Exception
     }
 
     /// <summary>
-    /// Gets the failing parameter or component's canonical URL, or its code for a local definition without a URL.
+    /// Gets the failing parameter's canonical URL, or its code for a local definition without a URL. A failing composite
+    /// component is reported as its composite.
     /// </summary>
     public string SearchParameterUrl { get; }
 

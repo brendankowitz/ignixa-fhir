@@ -89,7 +89,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
         IEnumerable<SearchParameterInfo> searchParameters = _searchParameterDefinitionManager.GetSearchParameters(resource.InstanceType);
 
-        var scope = new ExtractionScope(resource.InstanceType, DescribeResource(resource), options);
+        string resourceIdentity = DescribeResource(resource);
 
         foreach (SearchParameterInfo searchParameter in searchParameters)
         {
@@ -97,6 +97,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             if (IntrinsicSearchParameters.IsIntrinsicCode(searchParameter.Code))
                 continue;
 
+            var scope = new ExtractionScope(searchParameter.DiagnosticIdentifier, resource.InstanceType, resourceIdentity, options);
             if (searchParameter.Type == SearchParamType.Composite)
                 entries.AddRange(ProcessCompositeSearchParameter(searchParameter, resource, context, scope));
             else
@@ -486,7 +487,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             else
                 Log.UnexpectedExtractionFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), LogSafeText.Sanitize(fhirPathExpression)!, element.InstanceType, searchParameterDefinitionUrl, scope.ResourceIdentity);
 
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, SearchIndexingException.EvaluationStage, ex);
+            ThrowIfStrict(scope, SearchIndexingException.EvaluationStage, ex);
             return [];
         }
     }
@@ -529,7 +530,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             else
                 Log.UnexpectedConverterFailure(_logger, ex.GetType().Name, LogSafeText.DescribeWithoutMessages(ex), converter.GetType().Name, LogSafeText.Sanitize(fhirPathExpression)!, searchParameterDefinitionUrl, scope.ResourceIdentity);
 
-            ThrowIfStrict(scope, searchParameterDefinitionUrl, SearchIndexingException.ConversionStage, ex);
+            ThrowIfStrict(scope, SearchIndexingException.ConversionStage, ex);
             return [];
         }
     }
@@ -537,10 +538,10 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     /// <summary>
     /// Thrown from inside a catch block, never inside a try, so no containment catch in this class can swallow it.
     /// </summary>
-    private static void ThrowIfStrict(ExtractionScope scope, string searchParameterDefinitionUrl, string stage, Exception failure)
+    private static void ThrowIfStrict(ExtractionScope scope, string stage, Exception failure)
     {
         if (scope.Options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure)
-            throw new SearchIndexingException(searchParameterDefinitionUrl, scope.ResourceType, stage, failure);
+            throw new SearchIndexingException(scope.SearchParameter, scope.ResourceType, stage, failure);
     }
 
     /// <summary>
@@ -614,13 +615,17 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         }
     }
 
+    /// <param name="SearchParameter">
+    /// The parameter being extracted, which a strict failure names. A composite component's failure names the composite,
+    /// which declares the component expression; the component's definition only types its values.
+    /// </param>
     /// <param name="ResourceType">The type of the resource being indexed.</param>
     /// <param name="ResourceIdentity">
     /// The "ResourceType/id" label every failure is logged with. Without it the logs name an expression and a type
     /// but not which resource carried them, so a resource left unindexed cannot be found again to reindex it.
     /// </param>
     /// <param name="Options">This call's failure handling.</param>
-    private readonly record struct ExtractionScope(string ResourceType, string ResourceIdentity, SearchExtractionOptions Options);
+    private readonly record struct ExtractionScope(string SearchParameter, string ResourceType, string ResourceIdentity, SearchExtractionOptions Options);
 
     private static partial class Log
     {
