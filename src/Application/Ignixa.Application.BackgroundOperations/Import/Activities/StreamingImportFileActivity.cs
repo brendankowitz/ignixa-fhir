@@ -361,14 +361,16 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
                     return 0;
                 }
 
+                ct.ThrowIfCancellationRequested();
+                // Once allocation starts, finish the write even if a sibling consumer fails.
+                var transactionId = await repository.GetNextTransactionIdAsync(handle.DefinitionsEventId, CancellationToken.None);
+
+                // Ordering stamps provisional metadata on the retained rows, so it waits until the barrier has accepted the batch.
                 foreach (var operation in operations)
                 {
                     OrderForStorage(operation.ResourceType, operation.ResourceId, operation.Resource, handle.SchemaProvider);
                 }
 
-                ct.ThrowIfCancellationRequested();
-                // Once allocation starts, finish the write even if a sibling consumer fails.
-                var transactionId = await repository.GetNextTransactionIdAsync(handle.DefinitionsEventId, CancellationToken.None);
                 var keys = await repository.BatchWriteAsync(transactionId, operations, CancellationToken.None);
                 try
                 {

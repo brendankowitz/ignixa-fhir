@@ -15,6 +15,7 @@ using Ignixa.Application.Features.Search;
 using Ignixa.Application.Infrastructure;
 using Ignixa.Application.Tests.Features;
 using Ignixa.Domain.Abstractions;
+using Ignixa.Domain.Exceptions;
 using Ignixa.Domain.Models;
 using Ignixa.Search.Indexing;
 using Ignixa.Serialization;
@@ -48,18 +49,36 @@ public class BulkImportElementOrderingTests
         PropertyNames(written).ShouldBe(["resourceType", "id", "meta", "active"]);
     }
 
+    [Fact]
+    public async Task GivenOrderingEnabled_WhenTheBarrierRejectsTheFirstAllocation_ThenTheRetryIndexesTheResourceAsImported()
+    {
+        // Ordering stamps a provisional meta; a definition that reads meta must see the row as it was imported on every attempt.
+        var indexer = TestWritePath.Indexer();
+        indexer.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict).Returns(call => call.Arg<IElement>().Children("meta").Count > 0
+            ? throw new SearchIndexingException("reads-meta", "Patient", "Evaluation", new InvalidOperationException())
+            : Array.Empty<SearchIndexEntry>());
+
+        ResourceJsonNode? written = await ImportAsync("{\"resourceType\":\"Patient\",\"id\":\"p1\",\"active\":true}", indexer, rejectFirstAllocation: true);
+
+        written.ShouldNotBeNull();
+        PropertyNames(written).ShouldBe(["resourceType", "id", "meta", "active"]);
+        indexer.Received(2).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
+    }
+
     private static string[] PropertyNames(ResourceJsonNode resource) =>
         System.Text.Json.Nodes.JsonNode.Parse(resource.SerializeToString())!.AsObject().Select(property => property.Key).ToArray();
 
-    private static async Task<ResourceJsonNode?> ImportAsync(string ndjsonLine)
+    private static async Task<ResourceJsonNode?> ImportAsync(string ndjsonLine, ISearchIndexer? indexer = null, bool rejectFirstAllocation = false)
     {
         var tenants = Substitute.For<ITenantConfigurationStore>();
         tenants.GetTenantConfigurationAsync(1, Arg.Any<CancellationToken>()).Returns(
             new TenantConfiguration { TenantId = 1, DisplayName = "Bulk import test tenant", FhirVersion = "4.0" });
-        var versions = TestWritePath.Versions(definitionsEventId: 0);
+        var versions = TestWritePath.Versions(definitionsEventId: 0, indexer);
         ResourceJsonNode? written = null;
         var repository = Substitute.For<IFhirRepository>();
-        repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new TransactionId(1));
+        repository.GetNextTransactionIdAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(
+            _ => rejectFirstAllocation ? throw new StaleConformanceDefinitionsException(101, 0, 1) : new TransactionId(1),
+            _ => new TransactionId(1));
         repository.BatchWriteAsync(
                 Arg.Any<TransactionId>(),
                 Arg.Do<IReadOnlyList<(string, string, ResourceJsonNode resource, IReadOnlyList<object>, string, int)>>(operations => written = operations[0].resource),
