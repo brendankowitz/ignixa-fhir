@@ -357,6 +357,33 @@ public class SortOrderingTests
         result.ShouldBe(["1.0", "1"]);
     }
 
+    public static TheoryData<Exception> HostFailures =>
+    [
+        new OperationCanceledException(),
+        new AggregateException(new OperationCanceledException()),
+        new OutOfMemoryException(),
+        new InsufficientExecutionStackException(),
+    ];
+
+    /// <summary>
+    /// The runtime's sort rethrows anything a comparison throws as a bare <see cref="InvalidOperationException"/>.
+    /// A failure of the host rather than of the expression must still surface as itself, so callers that let host
+    /// failures propagate see it.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(HostFailures))]
+    public void GivenAComparisonThatFailsOnTheHost_WhenSorting_ThenThatFailurePropagatesUnwrapped(Exception failure)
+    {
+        // Arrange - a key with no value of its own is read as a Quantity from its children, which only the comparison does.
+        var root = new QuantityHolder(failure);
+
+        // Act
+        var exception = Record.Exception(() => _evaluator.Evaluate(root, _parser.Parse("item.sort()")).ToList());
+
+        // Assert
+        exception.ShouldBeSameAs(failure);
+    }
+
     private static IElement Parse(string json) => ResourceJsonNode.Parse(json).ToElement(Schema);
 
     private List<string?> Render(string expression) =>
@@ -366,6 +393,32 @@ public class SortOrderingTests
     {
         var parsed = _parser.Parse(expression);
         return _evaluator.Evaluate(new ScalarRoot(), parsed).ToList();
+    }
+
+    private sealed class QuantityHolder(Exception failure) : IElement
+    {
+        private readonly IElement[] _items = [new UnreadableQuantity(failure), new UnreadableQuantity(failure)];
+
+        public string Name => string.Empty;
+        public string InstanceType => "Element";
+        public object? Value => null;
+        public string Location => string.Empty;
+        public IType? Type => null;
+        public bool HasPrimitiveValue => false;
+        public IReadOnlyList<IElement> Children(string? name = null) => name is null or "item" ? _items : [];
+        public T? Meta<T>() where T : class => null;
+    }
+
+    private sealed class UnreadableQuantity(Exception failure) : IElement
+    {
+        public string Name => "item";
+        public string InstanceType => "Quantity";
+        public object? Value => null;
+        public string Location => "item";
+        public IType? Type => null;
+        public bool HasPrimitiveValue => false;
+        public IReadOnlyList<IElement> Children(string? name = null) => throw failure;
+        public T? Meta<T>() where T : class => null;
     }
 
     private sealed class ScalarRoot : IElement

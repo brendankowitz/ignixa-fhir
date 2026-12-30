@@ -1208,10 +1208,10 @@ internal static class CollectionFunctions
         {
             return ordered.ToList();
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is OperationCanceledException cancelled)
+        catch (InvalidOperationException ex) when (ex.InnerException is { } inner && ExceptionFilters.IsHostFailure(inner))
         {
-            // Cancellation inside a sort key surfaces as itself, not as a failed comparison.
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cancelled);
+            // Cancellation or memory or stack exhaustion inside a comparison surfaces as itself, not as a failed comparison.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(inner);
             throw;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is FhirPathResourceLimitExceededException inner)
