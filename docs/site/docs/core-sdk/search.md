@@ -314,7 +314,7 @@ options.Expression = Expression.And(new CompartmentSearchExpression("Patient", "
 var matches = engine.Search(options);
 ```
 
-`ElementSearchIndexer` emits no `_lastUpdated` entry because a database reads it from a column. Wrap an in-memory index's indexer in `LastUpdatedSearchIndexer` to add one from `meta.lastUpdated`; only a FHIR instant (with a time zone) is indexed, and anything else is logged as a warning.
+`ElementSearchIndexer` emits no `_lastUpdated` entry because a database reads it from a column. Wrap an in-memory index's indexer in `LastUpdatedSearchIndexer` to add one from `meta.lastUpdated`; only a FHIR instant (with a time zone) is indexed, and anything else is logged as a warning. Under strict extraction, a failure to read `meta.lastUpdated` is an evaluation failure of `_lastUpdated`.
 
 Likewise `ElementSearchIndexer` indexes nothing for a reference parameter whose element is a `canonical` (R5 `_profile`, `instantiates-canonical`, `QuestionnaireResponse-questionnaire`): storing canonicals as `UriSearchParam` values resolved by a value join is the open #430 work, so no backend writes a row for them. Wrap an in-memory index's indexer in `CanonicalReferenceSearchIndexer` to add them as canonical uris (url, version and fragment split, by the canonical-to-uri converter). The interpreter then matches such a parameter's query by its original text: the url must be equal, and a version or fragment the query names must be equal too, so `_profile=url` matches every version and `_profile=url|1.0` only that one. A `:[type]` modifier naming one of the parameter's targets (`_profile:StructureDefinition=url`) is matched the same way, by the url; any other modifier is refused rather than matching nothing.
 

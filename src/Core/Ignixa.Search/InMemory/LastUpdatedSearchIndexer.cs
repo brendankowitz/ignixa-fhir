@@ -7,6 +7,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.Abstractions;
+using Ignixa.FhirPath;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
 using Ignixa.Search.Indexing.SearchValues;
@@ -28,8 +29,8 @@ namespace Ignixa.Search.InMemory;
 /// Only a FHIR instant (a date, a time to at least the second, and a time zone) is indexed. A value without a
 /// zone would otherwise be read in the machine's local zone, so the same data would index differently from one
 /// computer to the next; such a value, a partial date, or text is logged as a warning and the resource is left
-/// unindexed for <c>_lastUpdated</c> rather than guessed at. This rule also applies when the inner
-/// indexer is asked for strict extraction.
+/// unindexed for <c>_lastUpdated</c> rather than guessed at. This rule also applies under strict extraction, where
+/// only a failure to read <c>meta.lastUpdated</c> raises <see cref="SearchIndexingException"/>.
 /// </para>
 /// <para>Experimental (<c>IGNIXAEXP001</c>).</para>
 /// </remarks>
@@ -61,19 +62,33 @@ public sealed partial class LastUpdatedSearchIndexer : IPolicySearchIndexer
         ArgumentNullException.ThrowIfNull(resource);
 
         IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource, options);
-        if (resource.FirstChild("meta")?.FirstChild("lastUpdated") is not { } lastUpdated ||
-            !_definitions.TryGetSearchParameter(resource.InstanceType, SearchParameterNames.LastUpdated, out SearchParameterInfo parameter))
+        if (!_definitions.TryGetSearchParameter(resource.InstanceType, SearchParameterNames.LastUpdated, out SearchParameterInfo parameter) ||
+            !TryReadLastUpdated(resource, parameter, options, out object? lastUpdated))
         {
             return entries;
         }
 
-        if (!TryParseInstant(lastUpdated.Value, out DateTimeSearchValue? instant))
+        if (!TryParseInstant(lastUpdated, out DateTimeSearchValue? instant))
         {
-            LogNotAnInstant(_logger, lastUpdated.Value, resource.InstanceType, resource.FirstChild("id")?.Value);
+            LogNotAnInstant(_logger, lastUpdated, resource.InstanceType, resource.FirstChild("id")?.Value);
             return entries;
         }
 
         return [.. entries, new SearchIndexEntry(parameter, instant)];
+    }
+
+    private static bool TryReadLastUpdated(IElement resource, SearchParameterInfo parameter, SearchExtractionOptions options, out object? value)
+    {
+        try
+        {
+            IElement? lastUpdated = resource.FirstChild("meta")?.FirstChild("lastUpdated");
+            value = lastUpdated?.Value;
+            return lastUpdated is not null;
+        }
+        catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && !ExceptionFilters.IsHostFailure(ex))
+        {
+            throw new SearchIndexingException(parameter.DiagnosticIdentifier, resource.InstanceType, SearchIndexingException.EvaluationStage, ex);
+        }
     }
 
     private static bool TryParseInstant(object? value, [NotNullWhen(true)] out DateTimeSearchValue? instant)
