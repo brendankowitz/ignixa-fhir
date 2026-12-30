@@ -4,6 +4,8 @@
 // </copyright>
 
 using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.ExceptionServices;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath;
@@ -506,6 +508,44 @@ public class FhirPathInvariantCheckTests
             result.IsValid.ShouldBeTrue();
             result.Issues[0].Message.ShouldContain("could not be evaluated");
         }
+    }
+
+    /// <summary>
+    /// A parse that runs out of stack has failed because of the thread, not the expression. It must surface rather
+    /// than be excused as a malformed constraint, and must not be cached: the same check evaluates the invariant on
+    /// the next call.
+    /// </summary>
+    [Fact]
+    public void GivenParseRunsOutOfStack_WhenValidatingAgainOnANormalStack_ThenTheInvariantIsEvaluated()
+    {
+        // Arrange - no brackets, so the grammar's own stack check is not reached and the AST builder's is.
+        var constraint = new Ignixa.Specification.ConstraintDefinition
+        {
+            Key = "transient-parse",
+            Severity = ConstraintSeverity.Error,
+            Human = "Gender must be female",
+            Expression = "gender = 'female'",
+            Xpath = null,
+            AppliesTo = new[] { "Patient" }
+        };
+
+        var json = JsonNode.Parse(@"{""resourceType"":""Patient"",""gender"":""male""}");
+        var check = new FhirPathInvariantCheck(constraint, _schema, _parser);
+        var settings = new ValidationSettings { Depth = ValidationDepth.Spec };
+        var element = JsonNodeSourceNode.Create(json).ToElement(TestSchemaProvider.GetR4Schema());
+        var state = ValidationState.ForRoot(element);
+
+        // Act
+        var exhausted = Should.Throw<InsufficientExecutionStackException>(
+            () => OnExhaustedStack(() => check.Validate(element, settings, state)));
+        var retried = check.Validate(element, settings, state);
+
+        // Assert
+        exhausted.ShouldNotBeNull();
+        retried.IsValid.ShouldBeFalse();
+        retried.Issues.Count.ShouldBe(1);
+        retried.Issues[0].Severity.ShouldBe(IssueSeverity.Error);
+        retried.Issues[0].Code.ShouldBe("transient-parse");
     }
 
     /// <summary>
@@ -1174,6 +1214,49 @@ public class FhirPathInvariantCheckTests
                     "the same compiled Expression instance must be reused across calls, not re-parsed");
             }
         }
+    }
+
+    /// <summary>
+    /// Runs <paramref name="work"/> on a dedicated thread once that thread's stack is down to the runtime's
+    /// sufficient-stack threshold, so the next <see cref="RuntimeHelpers.EnsureSufficientExecutionStack"/> throws.
+    /// </summary>
+    private static T OnExhaustedStack<T>(Func<T> work)
+    {
+        T? result = default;
+        ExceptionDispatchInfo? failure = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    result = DescendUntilStackIsLow(work);
+                }
+                catch (Exception ex)
+                {
+                    // Re-thrown on the calling thread below; an exception escaping a raw thread kills the host.
+                    failure = ExceptionDispatchInfo.Capture(ex);
+                }
+            },
+            512 * 1024);
+        thread.Start();
+        thread.Join();
+        failure?.Throw();
+        return result!;
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static T DescendUntilStackIsLow<T>(Func<T> work)
+    {
+        if (!RuntimeHelpers.TryEnsureSufficientExecutionStack())
+        {
+            return work();
+        }
+
+        var result = DescendUntilStackIsLow(work);
+
+        // Keeps the recursive call out of tail position, so each level holds a frame.
+        GC.KeepAlive(work);
+        return result;
     }
 
     #endregion

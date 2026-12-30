@@ -24,4 +24,13 @@ public class LogSafeTextTests
     [Fact]
     public void GivenSurrogatePairStraddlingTheLimit_WhenSanitizing_ThenThePairIsNotSplit() =>
         LogSafeText.Sanitize("abc😀def", 4).ShouldBe("abc...[5 more characters]");
+
+    // Facts rather than InlineData: xUnit serialises theory arguments as UTF-8, which replaces a lone surrogate.
+    [Fact]
+    public void GivenUnpairedSurrogates_WhenSanitizing_ThenEachIsReplacedAndPairsAreKept() =>
+        LogSafeText.Sanitize("a\uD800b\uDC00c\uD83D\uDE00\uDC00\uD800").ShouldBe("a\uFFFDb\uFFFDc\uD83D\uDE00\uFFFD\uFFFD");
+
+    [Fact]
+    public void GivenUnpairedSurrogatesWithinAndAtTruncationBoundary_WhenSanitizing_ThenEachIsReplacedInPlace() =>
+        LogSafeText.Sanitize("a\uDC00b\uD800def", 4).ShouldBe("a\uFFFDb\uFFFD...[3 more characters]");
 }

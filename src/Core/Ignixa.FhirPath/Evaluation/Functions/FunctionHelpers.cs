@@ -153,12 +153,13 @@ internal static class FunctionHelpers
 
     /// <summary>
     /// <see cref="AreElementsEqual(IElement?, IElement?)"/>, charging <paramref name="budget"/> a step for every
-    /// child pair the comparison descends into.
+    /// child the comparison reads, on either side.
     /// </summary>
     /// <remarks>
     /// A set operation charges one step per comparison, but one comparison of two large complex elements that differ
     /// only in their last leaf walks both subtrees. Charging the descent makes the budget track that cost, so
-    /// near-equal deep elements cannot make each step arbitrarily expensive.
+    /// near-equal deep elements cannot make each step arbitrarily expensive. Elements whose child counts differ are
+    /// charged for the children they produced as well, so comparing wide elements of unequal width is not free.
     /// </remarks>
     /// <exception cref="InsufficientExecutionStackException">The elements nest deeper than the thread's stack allows.</exception>
     internal static bool AreElementsEqual(IElement? left, IElement? right, EvaluationBudget? budget)
@@ -196,15 +197,20 @@ internal static class FunctionHelpers
         }
 
         // Both are complex types - compare children recursively
-        var leftChildren = left.Children().OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
-        var rightChildren = right.Children().OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
+        var leftUnordered = left.Children();
+        var rightUnordered = right.Children();
 
-        if (leftChildren.Count != rightChildren.Count)
+        // A step for every child on either side, which is two a pair when the counts agree: sorting and listing both
+        // child sets measured at about 470 ns a pair warm in a Release build (deep elements equal down to their last
+        // leaf), against the budget's nominal 250 ns a step. Charged before the counts are compared, because an
+        // element has produced its children by then whether or not the comparison goes on to use them.
+        budget?.Charge((long)leftUnordered.Count + rightUnordered.Count);
+
+        if (leftUnordered.Count != rightUnordered.Count)
             return false;
 
-        // Two steps a child pair: sorting and listing both child sets measured at about 470 ns a pair warm in a
-        // Release build (deep elements equal down to their last leaf), against the budget's nominal 250 ns a step.
-        budget?.Charge(2L * leftChildren.Count);
+        var leftChildren = leftUnordered.OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
+        var rightChildren = rightUnordered.OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
 
         for (int i = 0; i < leftChildren.Count; i++)
         {

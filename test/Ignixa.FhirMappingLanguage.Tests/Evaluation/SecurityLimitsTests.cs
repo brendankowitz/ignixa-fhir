@@ -587,6 +587,191 @@ public class SecurityLimitsTests
         context.Errors.ShouldBeEmpty();
     }
 
+    [Fact]
+    public void GivenTheLargestFhirPathTimeout_WhenAConditionSpansSeveralCheckIntervals_ThenTheRuleRuns()
+    {
+        // Arrange - the option is forwarded as the FHIRPath time limit; TimeSpan.MaxValue used to overflow the deadline
+        // into one that had already passed at the first check.
+        var forty = "(" + string.Join(" | ", Enumerable.Range(1, 40)) + ")";
+        var map = SingleGroupMap(
+            [new ParameterExpression(ParameterMode.Source, "src", "Patient")],
+            new RuleExpression(
+                name: "condition",
+                sources:
+                [
+                    new SourceExpression(
+                        context: new QualifiedIdentifierExpression(new IdentifierExpression("src"), "id"),
+                        variable: "v",
+                        type: null,
+                        condition: new FhirPathExpression($"{forty}.select({forty}).count() = 1600"),
+                        check: null,
+                        log: null,
+                        defaultValue: null,
+                        cardinality: new Cardinality(1, 1))
+                ],
+                targets: [],
+                dependent: null));
+        var evaluator = new MappingEvaluator(new MappingEvaluatorOptions { FhirPathTimeout = TimeSpan.MaxValue });
+        var context = new MappingContext();
+        var source = new TestElement("Patient", "src");
+        source.AddChild("id", new TestElement("id", "id", "p1"));
+        context.SetSource("src", source);
+
+        // Act
+        var act = () => evaluator.ExecuteGroup(map, "Main", context);
+
+        // Assert
+        Should.NotThrow(act);
+        context.Errors.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GivenRecursionBeyondTheLimit_WhenExecutedInLenientMode_ThenTheRecursionLimitEscapesAndNoLaterRuleRuns()
+    {
+        // Arrange
+        var evaluated = new List<string>();
+        var map = SingleGroupMap(
+            parameters: [],
+            new RuleExpression(
+                name: "recurse",
+                sources: [],
+                targets: [],
+                dependent: new GroupInvocationExpression("Main", [])),
+            AfterRule());
+        var evaluator = new MappingEvaluator(new MappingEvaluatorOptions { ErrorMode = ErrorMode.Lenient, MaxRecursionDepth = 3 });
+        var context = RecordingLenientContext(evaluated);
+
+        // Act
+        var act = () => evaluator.ExecuteGroup(map, "Main", context);
+
+        // Assert
+        Should.Throw<MappingExecutionException>(act).Code.ShouldBe("MAX_RECURSION_EXCEEDED");
+        context.Errors.ShouldBeEmpty();
+        evaluated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void GivenElementCreationBeyondTheLimit_WhenExecutedInLenientMode_ThenTheElementLimitEscapesAndNoLaterRuleRuns()
+    {
+        // Arrange
+        var evaluated = new List<string>();
+        var targets = Enumerable.Range(0, 5)
+            .Select(i => new TargetExpression(
+                context: new IdentifierExpression("tgt"),
+                variable: $"var{i}",
+                transform: new LiteralExpression($"value{i}"),
+                listMode: null))
+            .ToList();
+        var map = SingleGroupMap(
+            [new ParameterExpression(ParameterMode.Source, "src", "Patient"), new ParameterExpression(ParameterMode.Target, "tgt", "Bundle")],
+            new RuleExpression(name: "createMany", sources: [SourceOf("src")], targets: targets, dependent: null),
+            AfterRule());
+        var evaluator = new MappingEvaluator(new MappingEvaluatorOptions { ErrorMode = ErrorMode.Lenient, MaxElementsCreated = 3 });
+        var context = RecordingLenientContext(evaluated);
+        context.SetSource("src", new TestElement("Patient", "src"));
+        context.SetTarget("tgt", new TestElement("Bundle", "tgt"));
+
+        // Act
+        var act = () => evaluator.ExecuteGroup(map, "Main", context);
+
+        // Assert
+        Should.Throw<MappingExecutionException>(act).Code.ShouldBe("MAX_ELEMENTS_EXCEEDED");
+        context.Errors.ShouldBeEmpty();
+        evaluated.ShouldNotContain("after");
+    }
+
+    [Fact]
+    public void GivenDistinctTargetExpressionFailures_WhenExecutedInLenientMode_ThenTheErrorListStopsAtItsLimit()
+    {
+        // Arrange
+        var evaluated = new List<string>();
+        var rules = Enumerable.Range(0, 10)
+            .Select(i => new RuleExpression(
+                name: $"failingTarget{i}",
+                sources: [SourceOf("src")],
+                targets: [new TargetExpression(new IdentifierExpression("tgt"), $"var{i}", new FhirPathExpression($"fail{i}"), listMode: null)],
+                dependent: null))
+            .ToArray();
+        var map = SingleGroupMap(
+            [new ParameterExpression(ParameterMode.Source, "src", "Patient"), new ParameterExpression(ParameterMode.Target, "tgt", "Bundle")],
+            rules);
+        var evaluator = new MappingEvaluator(new MappingEvaluatorOptions { ErrorMode = ErrorMode.Lenient, MaxErrorsCollected = 3 });
+        var context = new MappingContext { ErrorMode = ErrorMode.Lenient };
+        context.FhirPathEvaluator = (expression, _) =>
+        {
+            evaluated.Add(expression);
+            throw new InvalidOperationException($"cannot evaluate {expression}");
+        };
+        context.SetSource("src", new TestElement("Patient", "src"));
+        context.SetTarget("tgt", new TestElement("Bundle", "tgt"));
+
+        // Act
+        var act = () => evaluator.ExecuteGroup(map, "Main", context);
+
+        // Assert
+        Should.Throw<MappingExecutionException>(act).Code.ShouldBe("MAX_ERRORS_EXCEEDED");
+        context.Errors.Count.ShouldBe(3);
+        context.Errors.Select(e => e.RuleName).ShouldBe(["failingTarget0", "failingTarget1", "failingTarget2"]);
+        evaluated.Count.ShouldBe(4);
+    }
+
+    [Fact]
+    public void GivenAFullErrorList_WhenTheSameFailureRecurs_ThenItIsDeduplicatedAndTheLimitEndsWithTheCall()
+    {
+        // Arrange
+        var evaluator = new MappingEvaluator(new MappingEvaluatorOptions { ErrorMode = ErrorMode.Lenient, MaxErrorsCollected = 1 });
+        var context = new MappingContext { ErrorMode = ErrorMode.Lenient };
+        context.SetSource("src", new TestElement("Patient", "src"));
+        context.FhirPathEvaluator = (_, _) =>
+        {
+            context.AddError("duplicate");
+            context.AddError("duplicate");
+            return [];
+        };
+        var map = SingleGroupMap([new ParameterExpression(ParameterMode.Source, "src", "Patient")], AfterRule());
+
+        // Act
+        evaluator.ExecuteGroup(map, "Main", context);
+        context.AddError("outside evaluation");
+
+        // Assert
+        context.Errors.Select(error => error.Message).ShouldBe(["duplicate", "outside evaluation"]);
+    }
+
+    private static MapExpression SingleGroupMap(List<ParameterExpression> parameters, params RuleExpression[] rules) =>
+        new(
+            url: "http://example.org/map",
+            identifier: "TestMap",
+            uses: [],
+            imports: [],
+            groups: [new GroupExpression(name: "Main", parameters: parameters, extends: null, rules: rules)]);
+
+    private static SourceExpression SourceOf(string name, Expression? context = null) =>
+        new(
+            context: context ?? new IdentifierExpression(name),
+            variable: "s",
+            type: null,
+            condition: null,
+            check: null,
+            log: null,
+            defaultValue: null,
+            cardinality: null);
+
+    // Its source is a FHIRPath expression the recording evaluator logs, so a test can tell whether it ran.
+    private static RuleExpression AfterRule() =>
+        new(name: "after", sources: [SourceOf("after", new FhirPathExpression("after"))], targets: [], dependent: null);
+
+    private static MappingContext RecordingLenientContext(List<string> evaluated) =>
+        new()
+        {
+            ErrorMode = ErrorMode.Lenient,
+            FhirPathEvaluator = (expression, _) =>
+            {
+                evaluated.Add(expression);
+                return [];
+            },
+        };
+
     #endregion
 
     #region Helper Classes

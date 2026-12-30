@@ -597,10 +597,32 @@ internal static class StringFunctions
         if (delimiterResult?.Value is not string delimiter)
             return [];
 
+        // Counted and charged before splitting, so a result over the limit or a cancelled scan stops without building it.
+        EnsureSplitFits(str, delimiter, context.Budget);
         var parts = str.Split(delimiter, StringSplitOptions.None);
-        context.Budget.EnsureCollectionSize(parts.Length, "split()");
-        context.Budget.Charge(parts.Length);
         return parts.Select(p => FunctionHelpers.CreateString(p));
+    }
+
+    /// <summary>
+    /// Counts the parts <see cref="string.Split(string?, StringSplitOptions)"/> would return, charging each part
+    /// during the scan so cancellation, the deadline, the step budget, and the collection limit are enforced before
+    /// the array is allocated.
+    /// </summary>
+    internal static void EnsureSplitFits(string text, string delimiter, EvaluationBudget budget)
+    {
+        long parts = 1;
+        budget.Step();
+
+        if (delimiter.Length == 0)
+            return;
+
+        var index = 0;
+        while ((index = text.IndexOf(delimiter, index, StringComparison.Ordinal)) >= 0)
+        {
+            budget.EnsureCollectionSize(++parts, "split()");
+            budget.Step();
+            index += delimiter.Length;
+        }
     }
 
     /// <summary>

@@ -33,10 +33,11 @@ namespace Ignixa.FhirPath.Evaluation.Functions;
 /// </para>
 /// <para>
 /// Regex work is charged to the evaluation by the clock, at <see cref="EvaluationBudget.NanosecondsPerStep"/>:
-/// building a regex, matching, and replacing. Each call's match timeout is the lesser of <see cref="MatchTimeout"/>
-/// and the time the evaluation's remaining steps stand for (rounded down to one of a few fixed fractions of
-/// <see cref="MatchTimeout"/>, so the cache holds a handful of timeouts per pattern), so the regex time of one
-/// evaluation is bounded by its step budget rather than by the number of calls. A pattern longer than
+/// building a regex, matching, and replacing. Each call's match timeout is the least of <see cref="MatchTimeout"/>,
+/// the time the evaluation's remaining steps stand for and the evaluation's remaining wall-clock time (rounded down to
+/// one of a few fixed values, so the cache holds a handful of timeouts per pattern), so the regex time of one
+/// evaluation is bounded by its step budget and its deadline rather than by the number of calls. A regex call is
+/// synchronous: a match cannot observe cancellation mid-call. A pattern longer than
 /// <see cref="MaxPatternLength"/> is refused before it is built: construction cost grows with the pattern, which a
 /// FHIRPath expression can compute at runtime.
 /// </para>
@@ -60,15 +61,14 @@ internal static class FhirPathRegex
     private const int CacheCapacity = 256;
 
     /// <summary>
-    /// The fractions of <see cref="MatchTimeout"/> a call's timeout is rounded down to. The smallest is also the
-    /// floor: an evaluation with less time left than that still gets it, so a call can overrun the budget by at most
-    /// that much before the next charge stops the evaluation.
+    /// Fixed fractions bound the number of cache keys per pattern, down to a millisecond in production.
     /// </summary>
-    private static readonly int[] TimeoutDivisors = [1, 4, 16, 64];
+    private static readonly int[] TimeoutDivisors = [1, 4, 16, 64, 250, 1000];
 
     /// <summary>
-    /// The production match timeout. Fixed for now; a per-evaluation budget, when one exists, would pass its
-    /// remaining time where <see cref="MatchTimeout"/> is read.
+    /// The production match timeout: the most any one regex call may run. A call is synchronous and observes neither
+    /// cancellation nor the evaluation's deadline while it runs, so each call's timeout is also bounded by the
+    /// evaluation's remaining steps and wall-clock time (see <see cref="TimeoutFor"/>), and both are checked before it starts.
     /// </summary>
     private static readonly TimeSpan DefaultMatchTimeout = TimeSpan.FromSeconds(1);
 
@@ -134,12 +134,17 @@ internal static class FhirPathRegex
     /// <param name="functionName">The calling function, for the error message.</param>
     /// <param name="budget">Charged the time the match takes.</param>
     /// <exception cref="FhirPathResourceLimitExceededException">The match exceeded the regex's timeout or the budget.</exception>
+    /// <exception cref="OperationCanceledException">The evaluation was cancelled.</exception>
     public static bool IsMatch(Regex regex, string pattern, string input, string functionName, EvaluationBudget budget)
     {
+        budget.CheckCancellationAndDeadline();
         var start = Stopwatch.GetTimestamp();
+        var completed = false;
         try
         {
-            return regex.IsMatch(input);
+            var isMatch = regex.IsMatch(input);
+            completed = true;
+            return isMatch;
         }
         catch (RegexMatchTimeoutException ex)
         {
@@ -147,7 +152,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeUnlessExhausted(budget, start);
+            ChargeElapsed(budget, start, completed);
         }
     }
 
@@ -159,20 +164,27 @@ internal static class FhirPathRegex
     /// <para>
     /// The output length is bounded before anything is built, by walking the matches with
     /// <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> - which finds match bounds only, never captures,
-    /// and is under the same timeout - and summing an upper bound on each expansion
-    /// (<see cref="RegexSubstitution"/>). A pattern that matches the empty string at every position multiplies
-    /// the input by the substitution, the regex analogue of <c>replace('', s)</c>, and this is what stops it.
-    /// Each match is also a step, so many matches drain the budget and observe cancellation.
+    /// and is under the same timeout - and counting an upper bound on each expansion
+    /// (<see cref="RegexSubstitution"/>). A pattern that matches the empty string at every position multiplies the
+    /// input by the substitution, the regex analogue of <c>replace('', s)</c>, and this is what stops it before
+    /// anything is allocated.
     /// </para>
     /// <para>
     /// A group can only be as long as the match on the linear engine, which has no lookarounds; the backtracking
     /// engine can capture inside a lookbehind or lookahead outside the match, so there a group is bounded by the
     /// input instead.
     /// </para>
+    /// <para>
+    /// Matching happens twice: the first pass charges elapsed time and checks cancellation and the deadline between
+    /// matches (because <see cref="Regex.EnumerateMatches(ReadOnlySpan{char})"/> restarts the per-match timeout on
+    /// each match), and the second pass runs a single <see cref="Regex.Replace(string, string)"/> call under the
+    /// deadline-capped timeout.
+    /// </para>
     /// </remarks>
     /// <exception cref="FhirPathResourceLimitExceededException">
     /// The match exceeded the regex's timeout, or the result would exceed the evaluation's string or step limit.
     /// </exception>
+    /// <exception cref="OperationCanceledException">The evaluation was cancelled.</exception>
     public static string Replace(Regex regex, string pattern, string input, string substitution, string functionName, EvaluationBudget budget)
     {
         ArgumentNullException.ThrowIfNull(regex);
@@ -180,21 +192,38 @@ internal static class FhirPathRegex
 
         var shape = RegexSubstitution.Parse(substitution);
         var linear = (regex.Options & RegexOptions.NonBacktracking) != 0;
-        var start = Stopwatch.GetTimestamp();
+        budget.CheckCancellationAndDeadline();
+
+        long length = input.Length;
+        var matched = false;
+        var mark = Stopwatch.GetTimestamp();
+        var completed = false;
 
         try
         {
-            long length = input.Length;
             foreach (var match in regex.EnumerateMatches(input))
             {
-                budget.Step();
+                var checkpoint = mark;
+                mark = Stopwatch.GetTimestamp();
+                budget.ChargeElapsed(checkpoint);
+                budget.CheckCancellationAndDeadline();
+
                 var groupBound = linear ? match.Length : input.Length;
-                length += shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound) - match.Length;
+                var delta = shape.MaxExpansionLength(match.Index, match.Length, input.Length, groupBound) - match.Length;
+                length = SaturatingAdd(length, delta);
+                matched = true;
             }
+
+            var tailCheckpoint = mark;
+            mark = Stopwatch.GetTimestamp();
+            budget.ChargeElapsed(tailCheckpoint);
+            budget.CheckCancellationAndDeadline();
 
             budget.EnsureStringLength(length, functionName + "()");
 
-            return regex.Replace(input, substitution);
+            var replaced = matched ? regex.Replace(input, substitution) : input;
+            completed = true;
+            return replaced;
         }
         catch (RegexMatchTimeoutException ex)
         {
@@ -202,7 +231,7 @@ internal static class FhirPathRegex
         }
         finally
         {
-            ChargeUnlessExhausted(budget, start);
+            ChargeElapsed(budget, mark, completed);
         }
     }
 
@@ -223,39 +252,60 @@ internal static class FhirPathRegex
     }
 
     /// <summary>
-    /// The match timeout for a call: <see cref="MatchTimeout"/>, or the largest of its fixed fractions that fits in the
-    /// time the budget's remaining steps stand for.
+    /// The match timeout for a call: <see cref="MatchTimeout"/>, or the largest of its fixed fractions that fits in both
+    /// the time the budget's remaining steps stand for and the evaluation's remaining wall-clock time.
     /// </summary>
     private static TimeSpan TimeoutFor(EvaluationBudget budget)
     {
+        budget.CheckCancellationAndDeadline();
         var cap = MatchTimeout;
         var remainingSteps = Math.Max(0, budget.Limits.MaxSteps - budget.StepsTaken);
-        var remaining = TimeSpan.FromTicks(
-            (long)Math.Min(TimeSpan.MaxValue.Ticks, remainingSteps * (double)EvaluationBudget.NanosecondsPerStep / 100d));
+        var stepTime = remainingSteps * (double)EvaluationBudget.NanosecondsPerStep;
+        var remaining = Math.Min(stepTime, (budget.RemainingTime ?? cap).TotalNanoseconds);
 
         foreach (var divisor in TimeoutDivisors)
         {
             var candidate = cap / divisor;
-            if (candidate <= remaining)
+            if (candidate < TimeSpan.FromMilliseconds(1))
+            {
+                break;
+            }
+
+            if (candidate.TotalNanoseconds <= remaining)
             {
                 return candidate;
             }
         }
 
-        return cap / TimeoutDivisors[^1];
+        return cap < TimeSpan.FromMilliseconds(1) ? cap : TimeSpan.FromMilliseconds(1);
     }
 
     /// <summary>
-    /// Charges the elapsed time of a regex call, from a <c>finally</c>: a timed-out call is charged too, but a charge
-    /// must not replace an exception already propagating, so a budget that is already exhausted is left to the
-    /// exception in flight or to the next step.
+    /// Charges the elapsed time of a regex call from its <c>finally</c>. A call that completed is charged and the
+    /// limits are enforced on it; one that is ending in an exception - a timeout, cancellation, an exhausted limit -
+    /// only has its time recorded, so the charge cannot replace the exception in flight.
     /// </summary>
-    private static void ChargeUnlessExhausted(EvaluationBudget budget, long start)
+    private static void ChargeElapsed(EvaluationBudget budget, long startTimestamp, bool completed)
     {
-        if (budget.StepsTaken < budget.Limits.MaxSteps)
+        if (completed)
         {
-            budget.ChargeElapsed(start);
+            budget.ChargeElapsed(startTimestamp);
+            budget.CheckCancellationAndDeadline();
         }
+        else
+        {
+            budget.RecordElapsed(startTimestamp);
+        }
+    }
+
+    private static long SaturatingAdd(long total, long delta)
+    {
+        if (delta >= 0)
+        {
+            return total > long.MaxValue - delta ? long.MaxValue : total + delta;
+        }
+
+        return total == long.MaxValue ? long.MaxValue : total + delta;
     }
 
     private static string Key(char kind, RegexOptions options, TimeSpan timeout, string pattern) =>

@@ -167,18 +167,36 @@ public class TransformResourceHandler(
         catch (FhirPathResourceLimitExceededException ex)
         {
             // An expression in the map asked for more than an evaluation allows: too costly, like a timeout.
+            // A regex timeout message can quote a pattern read from the source resource, so the response uses a fixed message.
             logger.LogWarning("A FHIRPath expression in the map exceeded an evaluation limit");
 
-            throw new Domain.Exceptions.RequestTooCostlyException(LogSafeText.Sanitize(ex.Message)!, ex);
+            throw new Domain.Exceptions.RequestTooCostlyException(
+                "StructureMap transformation failed: a FHIRPath expression in the map exceeded an evaluation limit.",
+                ex);
+        }
+        catch (FhirPathEvaluationException ex)
+        {
+            // An expression in the map failed at runtime, e.g. matches() given a pattern read from the source. The
+            // message can quote source values, so neither the log nor the response carries it.
+            logger.LogWarning(
+                "StructureMap transformation failed evaluating a FHIRPath expression ({ExceptionType})",
+                ex.GetType().Name);
+
+            throw new Domain.Exceptions.BadRequestException(
+                "StructureMap transformation failed: a FHIRPath expression in the map could not be evaluated.",
+                ex);
         }
         catch (FormatException ex)
         {
-            // The FHIRPath parser's contract for an expression it cannot parse or that exceeds its size limits: the
-            // map the request supplied is invalid.
-            logger.LogWarning("A FHIRPath expression in the map is not valid FHIRPath");
+            // A transform (cast(), dateOp(), qty()) received a value it cannot convert, or a map target path failed
+            // to parse. The exception message can quote source values or map text, so neither the log nor the response
+            // carries it.
+            logger.LogWarning(
+                "StructureMap transformation failed due to an invalid value or path format ({ExceptionType})",
+                ex.GetType().Name);
 
             throw new Domain.Exceptions.BadRequestException(
-                $"A FHIRPath expression in the map is not valid: {LogSafeText.Sanitize(ex.Message)}",
+                "StructureMap transformation failed: a value or path in the map is not in the format it requires.",
                 ex);
         }
         catch (MappingExecutionException ex) when (ex.Code == "TRANSFORM_TIMEOUT")

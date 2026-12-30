@@ -186,6 +186,11 @@ public class QuantityUnitConverter : IQuantityUnitConverter
             return null;
         }
 
+        // One of a target such as fm2, pm3 or b is too small for UCUM's decimal arithmetic and reads as zero, so
+        // there is nothing to divide by: zero is exact in any such linear unit, while a nonzero conversion fails.
+        if (HasZeroMagnitude(to.CanonicalOne))
+            return value == 0m ? 0m : null;
+
         try
         {
             // The source is canonicalised at its own value, not scaled from a cached one-unit reading: the two
@@ -195,19 +200,25 @@ public class QuantityUnitConverter : IQuantityUnitConverter
                 ? null
                 : _ucum.Canonical(new Fhir.Metrics.Quantity(new Exponential((decimal)value), fromMetric));
 
-            if (canonical == null)
-                return null;
+            // A nonzero source too small for UCUM's decimal arithmetic reads as zero too, and converting it would
+            // answer 0: comparisons would then depend on which operand is converted.
+            if (canonical == null || (value != 0m && HasZeroMagnitude(canonical)))
+                return value == 0m ? 0m : null;
 
             // (source in canonical units) / (one target unit in canonical units) = source in target units
             var ratio = canonical.Value / to.CanonicalOne.Value;
 
-            // Exponential has explicit conversion to decimal
-            return (decimal)ratio;
+            // Reject nonzero conversions whose ratio underflows decimal's 28-digit scale to zero (e.g. 1 'pm2' -> 'Mm2').
+            var converted = (decimal)ratio;
+            if (value != 0m && converted == 0m)
+                return null;
+
+            return converted;
         }
-        catch (Exception ex) when (IsUnitAlgebraFailure(ex))
+        catch (Exception ex) when (IsUnitAlgebraFailure(ex) || ex is DivideByZeroException)
         {
-            // Conversion failed (incompatible units or invalid unit codes)
-            return null;
+            // Compatible linear units always map exact zero to zero even when their scale ratio overflows decimal.
+            return value == 0m ? 0m : null;
         }
     }
 
@@ -340,6 +351,10 @@ public class QuantityUnitConverter : IQuantityUnitConverter
             if (leftCanonical == null || rightCanonical == null)
                 return null;
 
+            // A non-zero divisor in a unit as small as fm2 canonicalises to zero: no representable quotient.
+            if (HasZeroMagnitude(rightCanonical))
+                return null;
+
             // Divide the canonical forms
             var result = Fhir.Metrics.Quantity.Divide(leftCanonical, rightCanonical);
 
@@ -355,11 +370,17 @@ public class QuantityUnitConverter : IQuantityUnitConverter
 
             return new FhirQuantity(value, unit);
         }
-        catch (Exception ex) when (IsUnitAlgebraFailure(ex))
+        catch (Exception ex) when (IsUnitAlgebraFailure(ex) || ex is DivideByZeroException)
         {
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether a canonical value lost its magnitude to <see cref="decimal"/> underflow, which makes it unusable
+    /// as a divisor: <c>Exponential.Divide</c> throws <see cref="DivideByZeroException"/> for it.
+    /// </summary>
+    private static bool HasZeroMagnitude(Fhir.Metrics.Quantity canonical) => canonical.Value.Significand == 0m;
 
     /// <summary>
     /// The exceptions Fhir.Metrics 1.3.1 raises for a unit it cannot parse or a value it cannot represent,
@@ -377,6 +398,8 @@ public class QuantityUnitConverter : IQuantityUnitConverter
     /// <item><see cref="OverflowException"/>: an exponent beyond <see cref="short"/> (<c>m40000</c>), or a magnitude
     /// beyond <see cref="decimal"/> (<c>km30000</c>, or multiplying two large canonical values).</item>
     /// </list>
+    /// <see cref="DivideByZeroException"/> is not in this list: only the two sites that divide canonical values,
+    /// <see cref="Convert"/> and <see cref="Divide"/>, can meet it, and they name it themselves.
     /// <see cref="ArgumentNullException"/> and <see cref="ArgumentOutOfRangeException"/> are excluded: the package
     /// throws neither for a bad unit (no explicit throw in the decompiled source, and none in 20,000 fuzzed
     /// unit strings), so either one here is a defect. Anything else - cancellation, memory or stack

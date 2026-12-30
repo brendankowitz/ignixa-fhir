@@ -173,7 +173,7 @@ public class FhirPathEvaluatorWithTimeoutTests
     }
 
     [Fact]
-    public void GivenFailingExpressionWithLineBreaksAndLongText_WhenEvaluate_ThenLogCarriesSingleLineTruncatedText()
+    public void GivenFailingExpressionWithLineBreaksAndLongText_WhenEvaluate_ThenLogDoesNotIncludeExpressionText()
     {
         // Arrange
         var logger = new CapturingLogger<FhirPathEvaluatorWithTimeout>();
@@ -189,6 +189,6 @@ public class FhirPathEvaluatorWithTimeoutTests
 
         // Assert
         logger.Messages.ShouldNotBeEmpty();
-        logger.Messages.ShouldAllBe(m => m.Length < 600 && !m.Contains('\r') && !m.Contains('\n'));
+        logger.Messages.ShouldAllBe(m => m.Length < 600 && !m.Contains('\r') && !m.Contains('\n') && !m.Contains("xxxx", StringComparison.Ordinal));
     }
 }

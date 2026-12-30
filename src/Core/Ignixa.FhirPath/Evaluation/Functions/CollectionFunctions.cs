@@ -10,6 +10,7 @@
  * Uses immutable EvaluationContext pattern - no save/restore needed for $this binding.
  */
 
+using System.Runtime.CompilerServices;
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Attributes;
 using Ignixa.FhirPath.Expressions;
@@ -1200,7 +1201,8 @@ internal static class CollectionFunctions
     /// in the engine - so <c>FhirPathInvariantCheck</c> and every other caller filtering on the type would
     /// classify a mixed-type <c>sort()</c> as an internal fault. Ordering is eager regardless of when it
     /// is enumerated, so materialising here costs nothing but brings the failure back inside a frame that
-    /// can unwrap it.
+    /// can unwrap it. The same wrapper would hide cancellation and memory or stack exhaustion from callers that
+    /// must let those propagate, so they are rethrown as themselves, with their original stack trace.
     /// </remarks>
     private static IEnumerable<IElement> RunSort(IOrderedEnumerable<IElement> ordered)
     {
@@ -1208,15 +1210,16 @@ internal static class CollectionFunctions
         {
             return ordered.ToList();
         }
-        catch (InvalidOperationException ex) when (ex.InnerException is OperationCanceledException cancelled)
-        {
-            // Cancellation inside a sort key surfaces as itself, not as a failed comparison.
-            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cancelled);
-            throw;
-        }
         catch (InvalidOperationException ex) when (ex.InnerException is FhirPathResourceLimitExceededException inner)
         {
             throw new FhirPathResourceLimitExceededException(inner.Message, ex);
+        }
+        catch (InvalidOperationException ex) when (ex.InnerException is { } critical && ExceptionFilters.IsCritical(critical))
+        {
+            // Cancellation, memory or stack exhaustion while a comparison read a key's properties. A host tells these
+            // from an ordinary failure by type (ExceptionFilters.IsCritical), which the wrapper would hide.
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(critical);
+            throw;
         }
         catch (InvalidOperationException ex) when (ex.InnerException is FhirPathEvaluationException inner)
         {
@@ -1316,15 +1319,17 @@ internal static class CollectionFunctions
     /// <summary>
     /// Performs deep structural comparison of two complex elements by recursively comparing all children.
     /// </summary>
+    /// <remarks>
+    /// Every child of both elements is charged as it is read, before any early return: a mismatch found after reading
+    /// two wide elements still cost the read. The recursion follows the elements' depth, which a host can make
+    /// arbitrarily deep, so it fails catchably instead of overflowing the stack.
+    /// </remarks>
     private static bool AreElementsStructurallyEqual(IElement left, IElement right, EvaluationBudget budget)
     {
-        // Get all named children
-        var leftChildren = left.Children().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
-        var rightChildren = right.Children().Where(c => !string.IsNullOrEmpty(c.Name)).ToList();
+        RuntimeHelpers.EnsureSufficientExecutionStack();
 
-        // Group by name
-        var leftByName = leftChildren.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.ToList());
-        var rightByName = rightChildren.GroupBy(c => c.Name).ToDictionary(g => g.Key, g => g.ToList());
+        var leftByName = NamedChildren(left, budget);
+        var rightByName = NamedChildren(right, budget);
 
         // Must have same set of child names
         if (leftByName.Count != rightByName.Count)
@@ -1342,7 +1347,6 @@ internal static class CollectionFunctions
                 return false;
 
             // Order matters for repeating elements - compare positionally
-            budget.Charge(leftList.Count);
             for (var i = 0; i < leftList.Count; i++)
             {
                 if (!AreElementsEqual(leftList[i], rightList[i], budget))
@@ -1351,5 +1355,29 @@ internal static class CollectionFunctions
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// The named children of <paramref name="element"/>, grouped by name in document order, charging a step for each.
+    /// </summary>
+    private static Dictionary<string, List<IElement>> NamedChildren(IElement element, EvaluationBudget budget)
+    {
+        var byName = new Dictionary<string, List<IElement>>(StringComparer.Ordinal);
+        foreach (var child in element.Children())
+        {
+            budget.Step();
+            if (string.IsNullOrEmpty(child.Name))
+                continue;
+
+            if (!byName.TryGetValue(child.Name, out var list))
+            {
+                list = [];
+                byName.Add(child.Name, list);
+            }
+
+            list.Add(child);
+        }
+
+        return byName;
     }
 }

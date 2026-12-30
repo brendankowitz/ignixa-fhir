@@ -9,6 +9,7 @@ using Ignixa.Application.Infrastructure;
 using Ignixa.Domain.Abstractions;
 using Ignixa.Domain.Exceptions;
 using Ignixa.Domain.Models;
+using Ignixa.FhirPath;
 using Ignixa.Serialization;
 
 namespace Ignixa.Application.Features.Experimental.Mcp.Tools;
@@ -172,12 +173,9 @@ public abstract class TenantAwareMcpTool
 
         return canonical is null
             ? throw new BadRequestException(
-                $"Resource type '{Truncate(resourceType)}' is not supported by this server (FHIR {tenantConfig.FhirVersion})")
+                $"Resource type '{LogSafeText.Sanitize(resourceType, MaxEchoedValueLength)}' is not supported by this server (FHIR {tenantConfig.FhirVersion})")
             : new KnownResourceType(canonical, fhirVersion);
     }
-
-    private static string Truncate(string value) =>
-        value.Length <= MaxEchoedValueLength ? value : value[..MaxEchoedValueLength] + "...";
 
     /// <summary>
     /// Validates that the tenant exists and is active.

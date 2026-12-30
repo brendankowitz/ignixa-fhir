@@ -13,11 +13,13 @@ using Ignixa.Application.Features.Experimental.Transform;
 using Ignixa.Domain.Abstractions;
 using Ignixa.FhirMappingLanguage.Parser;
 using Ignixa.FhirMappingLanguage.Registry;
+using Ignixa.FhirPath.Evaluation;
 using Ignixa.Models;
 using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
 using Ignixa.Validation.Abstractions;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using NSubstitute;
 using Xunit;
@@ -78,13 +80,15 @@ public class TransformResourceHandlerTests
         _handler = CreateHandler(TimeSpan.FromSeconds(30));
     }
 
-    private TransformResourceHandler CreateHandler(TimeSpan timeout)
+    private TransformResourceHandler CreateHandler(
+        TimeSpan timeout,
+        ILogger<FhirPathExpressionCache> cacheLogger = null)
     {
         // FhirPathEvaluatorWithTimeout needs real instances (can't mock due to constructor)
         var fhirPathParser = new Ignixa.FhirPath.Parser.FhirPathParser();
         var expressionCache = new FhirPathExpressionCache(
             fhirPathParser,
-            NullLogger<FhirPathExpressionCache>.Instance);
+            cacheLogger ?? NullLogger<FhirPathExpressionCache>.Instance);
         var fhirPathEvaluator = new Ignixa.FhirPath.Evaluation.FhirPathEvaluator();
         var fhirPathEvaluatorWithTimeout = new FhirPathEvaluatorWithTimeout(
             expressionCache,
@@ -181,6 +185,93 @@ public class TransformResourceHandlerTests
 
         // Assert
         exception.InnerException.ShouldBeOfType<FormatException>();
+        exception.Message.ShouldBe("A FHIRPath expression in the map is not valid.");
+    }
+
+    [Fact]
+    public async Task GivenAMapWithAShortOutOfRangeLiteral_WhenTransforming_ThenNoDiagnosticEchoesTheLiteral()
+    {
+        // Arrange - shorter than LogSafeText.DefaultMaxLength, so truncation alone cannot hide it.
+        const string Literal = "123456789012";
+        var fml = $$"""
+            map 'http://example.org/OutOfRange' = 'OutOfRange'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.id as v where (a = {{Literal}}) -> tgt.id = v;
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient("patient-123", "Doe", "John", "male", "1990-01-15"));
+        var cacheLogger = new RecordingLogger<FhirPathExpressionCache>();
+        var handler = CreateHandler(TimeSpan.FromSeconds(30), cacheLogger);
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FormatException>();
+        exception.Message.ShouldBe("A FHIRPath expression in the map is not valid.");
+        exception.Message.ShouldNotContain(Literal);
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(Literal, StringComparison.Ordinal));
+        cacheLogger.Entries.ShouldNotBeEmpty();
+        cacheLogger.Entries.ShouldAllBe(entry => !entry.Contains(Literal, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task GivenAValidMapAndASourceValueItsCastCannotConvert_WhenTransforming_ThenTheFailureBlamesNeitherFhirPathNorQuotesTheValue()
+    {
+        // Arrange - a regression: every expression in the map parses; cast() fails on the source's id with a
+        // FormatException that quotes it, which used to be reported as an invalid FHIRPath expression, value included.
+        const string SourceValue = "zq-private-9731";
+        var fml = """
+            map 'http://example.org/Cast' = 'Cast'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.id as v -> tgt.multipleBirthInteger = cast(v, 'integer');
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient(SourceValue, "Doe", "John", "male", "1990-01-15"));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FormatException>().Message.ShouldContain(SourceValue);
+        exception.Message.ShouldNotContain("FHIRPath");
+        exception.Message.ShouldNotContain(SourceValue);
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue) && !issue.Diagnostics.Contains("FHIRPath"));
+    }
+
+    [Fact]
+    public async Task GivenAMapConditionWhoseEvaluationQuotesASourceValue_WhenTransforming_ThenTheRequestIsBadAndNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - every expression parses; matches() compiles the source's family as a pattern and fails at runtime
+        // with a FhirPathEvaluationException that quotes it.
+        const string SourceValue = "private[";
+        var fml = """
+            map 'http://example.org/Matches' = 'Matches'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.name as vn where (family.matches(family)) -> tgt.name = vn;
+            }
+            """;
+        var command = new TransformResourceCommand(SrcMaps: [fml], Content: CreatePatient("patient-123", SourceValue, "John", "male", "1990-01-15"));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.BadRequestException>(
+            async () => await _handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.InnerException.ShouldBeOfType<FhirPathEvaluationException>().Message.ShouldContain(SourceValue);
+        exception.Message.ShouldNotContain(SourceValue);
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains(SourceValue, StringComparison.Ordinal));
     }
 
     // A client that disconnects cancels the request: the transform stops at its next rule and the cancellation surfaces as itself,
@@ -226,6 +317,34 @@ public class TransformResourceHandlerTests
         // Act & Assert
         await Should.ThrowAsync<Ignixa.Domain.Exceptions.RequestTooCostlyException>(
             async () => await handler.HandleAsync(command, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task GivenAMapRegexTimeoutReadingAPatternFromSource_WhenTransforming_ThenNoDiagnosticEchoesTheValue()
+    {
+        // Arrange - lookahead forces backtracking; timeout message quotes the pattern read from the source field.
+        const string Pattern = "(?=(a+)+b)|private";
+        var fml = """
+            map 'http://example.org/RegexTimeout' = 'RegexTimeout'
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as source
+            uses 'http://hl7.org/fhir/StructureDefinition/Patient' alias Patient as target
+            group Transform(source src : Patient, target tgt : Patient) {
+              src.name as vn where (given.first().matches(family)) -> tgt.name = vn;
+            }
+            """;
+        var command = new TransformResourceCommand(
+            SrcMaps: [fml],
+            Content: CreatePatient("patient-123", Pattern, new string('a', 40) + "!", "male", "1990-01-15"));
+        var handler = CreateHandler(TimeSpan.FromMilliseconds(100));
+
+        // Act
+        var exception = await Should.ThrowAsync<Ignixa.Domain.Exceptions.RequestTooCostlyException>(
+            async () => await handler.HandleAsync(command, CancellationToken.None));
+
+        // Assert
+        exception.Message.ShouldNotContain("private");
+        exception.Issues.ShouldNotBeEmpty();
+        exception.Issues.ShouldAllBe(issue => !issue.Diagnostics.Contains("private", StringComparison.Ordinal));
     }
 
     #endregion
@@ -543,6 +662,18 @@ public class TransformResourceHandlerTests
             """;
 
         return JsonSourceNodeFactory.Parse<ResourceJsonNode>(patientJson);
+    }
+
+    private sealed class RecordingLogger<T> : ILogger<T>
+    {
+        public List<string> Entries { get; } = [];
+
+        public IDisposable BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception exception, Func<TState, Exception, string> formatter) =>
+            Entries.Add(formatter(state, exception));
     }
 
     #endregion

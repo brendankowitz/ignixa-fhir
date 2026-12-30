@@ -5,6 +5,7 @@
 
 using System.Collections.Frozen;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Ignixa.Abstractions;
 
 namespace Ignixa.FhirPath.Evaluation.Functions;
@@ -105,7 +106,7 @@ internal static class ElementEqualityKey
         switch (element.Value)
         {
             case null:
-                return TryHashChildren(element, depth: 0, budget, out key);
+                return TryHashChildren(element, depth: 0, budget, out key, out _);
             case int or long or decimal:
                 FunctionHelpers.TryConvertToDecimal(element.Value, out var number);
                 key = NumberKey(number);
@@ -156,9 +157,20 @@ internal static class ElementEqualityKey
     /// The contribution of a child to its parent's key; see the remarks on this type for why it differs from the
     /// top-level key.
     /// </summary>
+    /// <remarks>
+    /// A child <see cref="MaxHashDepth"/> levels down contributes <see cref="DeepTag"/> whatever it is, before anything
+    /// classifies it: two elements are compared child by child, so the children of equal elements sit at the same depth
+    /// and share the constant.
+    /// </remarks>
     private static bool TryGetContribution(IElement child, int depth, EvaluationBudget budget, out int contribution)
     {
         contribution = 0;
+
+        if (depth >= MaxHashDepth)
+        {
+            contribution = DeepTag;
+            return true;
+        }
 
         if (child.Value is FhirQuantity || IsNumber(child.Value))
         {
@@ -203,56 +215,35 @@ internal static class ElementEqualityKey
     /// One test decides for a quantity and for its untyped twin, which is what keeps their contributions equal: a
     /// readable quantity always passes it, and an unreadable one is compared only child by child, exactly as its
     /// twin is. A readable quantity with a child no quantity has would escape that recognition, so it goes unkeyed;
-    /// no real quantity has one.
+    /// no real quantity has one. The test is answered by the same walk that hashes the children, so no subtree is
+    /// visited twice.
     /// </remarks>
     private static bool TryGetComplexContribution(IElement element, int depth, EvaluationBudget budget, out int contribution)
     {
         contribution = 0;
 
-        if (ValueOrdering.IsQuantity(element)
-            && ValueOrdering.AsQuantity(element) is not null
-            && !HasOnlyQuantityChildNames(element, budget))
+        if (!TryHashChildren(element, depth, budget, out var structural, out var shape))
         {
             return false;
         }
 
-        if (!TryHashChildren(element, depth, budget, out var structural))
+        if (!shape.HasOnlyQuantityChildNames && ValueOrdering.IsQuantity(element) && ValueOrdering.AsQuantity(element) is not null)
         {
             return false;
         }
 
-        contribution = LooksLikeAQuantity(element, depth, budget) ? QuantityLikeTag : structural;
+        contribution = shape.HasOnlyQuantityChildNames && shape.HasMagnitudeLikeValue ? QuantityLikeTag : structural;
         return true;
-    }
-
-    private static bool LooksLikeAQuantity(IElement element, int depth, EvaluationBudget budget)
-    {
-        var hasQuantityLikeValue = false;
-        foreach (var child in element.Children())
-        {
-            budget.Step();
-            if (!QuantityChildNames.Contains(child.Name))
-            {
-                return false;
-            }
-
-            if (child.Name == "value" && CouldEqualAMagnitude(child, depth, budget))
-            {
-                hasQuantityLikeValue = true;
-            }
-        }
-
-        return hasQuantityLikeValue;
     }
 
     /// <summary>
     /// Whether a <c>value</c> child could equal the child a quantity reads its magnitude from: a number or a String
     /// that parses as one, or something quantity-like, which a bare number equals.
     /// </summary>
-    private static bool CouldEqualAMagnitude(IElement value, int depth, EvaluationBudget budget) => value.Value switch
+    private static bool CouldEqualAMagnitude(IElement value, int contribution, EvaluationBudget budget) => value.Value switch
     {
         FhirQuantity => true,
-        null => TryGetContribution(value, depth + 1, budget, out var contribution) && contribution == QuantityLikeTag,
+        null => contribution == QuantityLikeTag,
         var other when WireValue.AsWireString(other) is { } text => ParsesAsMagnitude(text, budget),
         var other => IsNumber(other),
     };
@@ -263,15 +254,17 @@ internal static class ElementEqualityKey
         return ValueOrdering.TryParseNumericText(text, out _);
     }
 
-    private static bool TryHashChildren(IElement element, int depth, EvaluationBudget budget, out int hash)
+    /// <summary>
+    /// Hashes the children of an element <paramref name="depth"/> levels down, noting as it goes whether they have a
+    /// quantity's shape.
+    /// </summary>
+    private static bool TryHashChildren(IElement element, int depth, EvaluationBudget budget, out int hash, out QuantityShape shape)
     {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
         hash = 0;
-
-        if (depth >= MaxHashDepth)
-        {
-            hash = DeepTag;
-            return true;
-        }
+        var onlyQuantityNames = true;
+        var magnitudeLikeValue = false;
+        shape = default;
 
         var combined = new HashCode();
         combined.Add(ComplexTag);
@@ -285,13 +278,27 @@ internal static class ElementEqualityKey
                 return false;
             }
 
+            if (!QuantityChildNames.Contains(child.Name))
+            {
+                onlyQuantityNames = false;
+            }
+            else if (onlyQuantityNames && !magnitudeLikeValue && child.Name == "value")
+            {
+                // At the cutoff no value is inspected, even for quantity classification.
+                magnitudeLikeValue = depth + 1 >= MaxHashDepth || CouldEqualAMagnitude(child, childHash, budget);
+            }
+
             combined.Add(string.GetHashCode(child.Name, StringComparison.Ordinal));
             combined.Add(childHash);
         }
 
         hash = combined.ToHashCode();
+        shape = new QuantityShape(onlyQuantityNames, magnitudeLikeValue);
         return true;
     }
+
+    /// <summary>What hashing an element's children found out about whether it could equal a quantity.</summary>
+    private readonly record struct QuantityShape(bool HasOnlyQuantityChildNames, bool HasMagnitudeLikeValue);
 
     private static bool IsNumber(object? value) =>
         value is int or long or decimal or double or float or short or byte or sbyte or ushort or uint or ulong;

@@ -394,11 +394,6 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
             return EvaluateArithmetic(operatorName, leftResult, rightResult, context.Budget);
         }
 
-        if (operatorName is "=" or "!=" or "~" or "!~" or ">" or ">=" or "<" or "<=")
-        {
-            ChargeOperandText(leftResult, rightResult, context.Budget);
-        }
-
         return operatorName switch
         {
             "&" => EvaluateStringConcatenation(leftResult, rightResult, context.Budget),
@@ -1014,6 +1009,7 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
 
     private bool? CompareEquivalence(List<IElement> left, List<IElement> right, bool equivalent, EvaluationBudget budget)
     {
+        ChargeOperandText(left, right, budget);
         return AreCollectionsEquivalent(left, right, matchNames: false, budget) == equivalent;
     }
 
@@ -1632,6 +1628,8 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
     /// </remarks>
     internal bool? CompareEquality(List<IElement> left, List<IElement> right, bool equals, EvaluationBudget budget)
     {
+        ChargeOperandText(left, right, budget);
+
         // Per FHIRPath official tests: {} = {} and {} != {} both return empty
         // Any comparison involving empty collection returns empty (three-valued logic)
         if (left.Count == 0 || right.Count == 0)
@@ -1879,6 +1877,8 @@ public partial class FhirPathEvaluator : IFhirPathExpressionVisitor<EvaluationCo
         /// </remarks>
         internal bool? CompareOrder(List<IElement> left, List<IElement> right, bool greater, bool orEqual, EvaluationBudget budget)
         {
+            ChargeOperandText(left, right, budget);
+
             if (left.Count == 0 || right.Count == 0)
                 return null;
     

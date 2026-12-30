@@ -145,6 +145,8 @@ public class MappingContext : ITransformContext
 
     private readonly List<ExecutionError> _errors = [];
 
+    internal int? MaxErrorsCollected { get; set; }
+
     /// <summary>
     /// Gets the collection of execution errors (populated in Lenient mode).
     /// </summary>
@@ -187,12 +189,7 @@ public class MappingContext : ITransformContext
 
         if (!isDuplicate)
         {
-            _errors.Add(error);
-        }
-
-        if (ErrorMode == ErrorMode.Strict && !isDuplicate)
-        {
-            throw new MappingExecutionException(message, location, code, exception);
+            AddError(error);
         }
     }
 
@@ -203,6 +200,16 @@ public class MappingContext : ITransformContext
     /// </summary>
     public void AddError(ExecutionError error)
     {
+        ArgumentNullException.ThrowIfNull(error);
+        if (ErrorMode == ErrorMode.Lenient && MaxErrorsCollected is { } limit && _errors.Count >= limit)
+        {
+            throw new MappingExecutionException(
+                $"Maximum errors collected ({limit}). Stopping evaluation to prevent memory exhaustion.",
+                error.Location,
+                "MAX_ERRORS_EXCEEDED",
+                error.Exception);
+        }
+
         _errors.Add(error);
 
         if (ErrorMode == ErrorMode.Strict)
