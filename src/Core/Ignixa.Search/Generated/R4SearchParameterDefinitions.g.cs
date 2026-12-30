@@ -12613,7 +12613,7 @@ public static class R4SearchParameterDefinitions
                 searchParamType: SearchParamType.Reference,
                 url: new Uri("http://hl7.org/fhir/SearchParameter/questionnaireresponse-extensions-QuestionnaireResponse-item-subject"),
                 components: null,
-                expression: "QuestionnaireResponse.item.where(hasExtension('http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject')).answer.value.ofType(Reference)",
+                expression: "QuestionnaireResponse.item.where(extension('http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject').exists()).answer.value.ofType(Reference)",
                 targetResourceTypes: null,
                 baseResourceTypes: new[] { "QuestionnaireResponse" },
                 description: "Allows searching for QuestionnaireResponses by item value where the item has isSubject=true")

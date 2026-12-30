@@ -169,10 +169,7 @@ internal static class FirelyParityFixture
     ];
 
     /// <summary>
-    /// Present for exactly one expression. <c>QuestionnaireResponse-item-subject</c> is the only
-    /// shipped R4 search parameter that calls <c>hasExtension()</c>, and against any other resource
-    /// its leading path is empty, so the call never runs and the engines' disagreement about it stays
-    /// hidden. This resource is what makes that reachable case observable.
+    /// Exercises the R4 item-subject predicate with both a marked and an unmarked item.
     /// </summary>
     private const string QuestionnaireResponseJson = """
     {

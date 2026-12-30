@@ -47,18 +47,9 @@ internal static class ResourceBackedKnownDivergences
     /// about two engines. Everything in the other dictionary is Ignixa's own code reached from both
     /// sides, where agreement establishes nothing.
     /// </para>
-    /// <para>
-    /// The single entry is the <c>NotSupportedException</c> Ignixa raises for <c>hasExtension()</c>,
-    /// which <see cref="KnownDivergences"/> already pins on the Select side - Firely refuses the same
-    /// parameter at compile time, so the expression is outside the compared set and neither engine
-    /// indexes it.
-    /// </para>
     /// </remarks>
     public static IReadOnlyDictionary<string, int> ExpectedIgnixaEvaluationFailures { get; } =
-        new Dictionary<string, int>(StringComparer.Ordinal)
-        {
-            ["FailedToExtractValues :: http://hl7.org/fhir/SearchParameter/questionnaireresponse-extensions-QuestionnaireResponse-item-subject :: QuestionnaireResponse :: NotSupportedException"] = 1,
-        };
+        new Dictionary<string, int>(StringComparer.Ordinal);
 
     /// <summary>
     /// The elements production <c>ElementSearchIndexer</c> classified as unindexable and skipped,
@@ -318,12 +309,12 @@ internal static class ResourceBackedKnownDivergences
     /// <para>
     /// Legitimate agreement, but agreement on absence: much weaker evidence than a matched value, and
     /// invisible to every divergence-based assertion. Pinned exactly so the composition of the sweep cannot
-    /// drift silently - 9,453 of 19,647 evaluations agree on empty; the remaining 10,194 compare real
+    /// drift silently - 9,454 of 19,648 evaluations agree on empty; the remaining 10,194 compare real
     /// values, of which 10,074 agree and 120 are the pinned divergences.
     /// </para>
     /// <para>
-    /// Most of what this measures is the corpus, not either engine: 5,888 of the 9,453 come from 311
-    /// expressions that are never non-empty anywhere in the sweep (<c>Resource.meta.profile</c>,
+    /// Most of what this measures is the corpus, not either engine. Many expressions are
+    /// never non-empty anywhere in the sweep (<c>Resource.meta.profile</c>,
     /// <c>.security</c> and <c>.tag</c> at 788 each, <c>.source</c> at 658, <c>Resource.language</c> at
     /// 345). A corpus or <c>SchemaBasedFhirResourceFaker</c> density change is therefore the likeliest
     /// cause of this number moving, and says nothing about conformance - check that direction first and
@@ -331,7 +322,7 @@ internal static class ResourceBackedKnownDivergences
     /// carries the conformance claim, not this.
     /// </para>
     /// </remarks>
-    public const int ExpectedBothEmpty = 9453;
+    public const int ExpectedBothEmpty = 9454;
 
     /// <summary>
     /// Lower bound on evaluations where both engines returned the same non-empty results - the only
@@ -351,7 +342,7 @@ internal static class ResourceBackedKnownDivergences
     /// Lower bounds on sweep size, so a corpus that stopped generating resources or expressions fails
     /// instead of trivially satisfying the divergence counts with nothing to compare.
     /// </summary>
-    public const int MinimumSelectEvaluationsPerEngine = 19647;
+    public const int MinimumSelectEvaluationsPerEngine = 19648;
 
     public const int MinimumResourceCount = 788;
 

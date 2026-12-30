@@ -172,7 +172,7 @@ public sealed class CSharpSearchParameterLanguage : ILanguage
                 continue;
             }
 
-            GenerateSearchParameterInfoFromObject(sb, searchParam, count == 0);
+            GenerateSearchParameterInfoFromObject(sb, searchParam, fhirVersion, count == 0);
             count++;
         }
 
@@ -214,7 +214,7 @@ public sealed class CSharpSearchParameterLanguage : ILanguage
         return Path.Combine(baseDir, versionDir, "search-parameters.json");
     }
 
-    private void GenerateSearchParameterInfoFromObject(StringBuilder sb, Hl7.Fhir.Model.SearchParameter searchParam, bool isFirst)
+    private void GenerateSearchParameterInfoFromObject(StringBuilder sb, Hl7.Fhir.Model.SearchParameter searchParam, string fhirVersion, bool isFirst)
     {
         if (!isFirst)
         {
@@ -228,6 +228,15 @@ public sealed class CSharpSearchParameterLanguage : ILanguage
         string? type = searchParam.Type?.ToString();
         string? expression = searchParam.Expression;
         string? description = searchParam.Description;
+
+        // R4B spells this predicate with standard functions supported by both Ignixa and Firely.
+        const string SubjectExtension = "'http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject'";
+        if (fhirVersion == "R4"
+            && url == "http://hl7.org/fhir/SearchParameter/questionnaireresponse-extensions-QuestionnaireResponse-item-subject"
+            && expression == $"QuestionnaireResponse.item.where(hasExtension({SubjectExtension})).answer.value.ofType(Reference)")
+        {
+            expression = $"QuestionnaireResponse.item.where(extension({SubjectExtension}).exists()).answer.value.ofType(Reference)";
+        }
 
         // Extract base (list of resource types)
         var baseTypes = searchParam.Base?.Select(r => r.ToString()).Where(r => r != null && !string.IsNullOrEmpty(r)).Select(r => r!).ToList() ?? new List<string>();

@@ -127,9 +127,8 @@ public class ResourceBackedParityCorpusTests(ITestOutputHelper output)
         report.BothEmpty.ShouldBe(
             ResourceBackedKnownDivergences.ExpectedBothEmpty,
             """
-            The both-empty count moved. Roughly 62% of this number is corpus shape and 38% is
-            engine behaviour: 5,888 of 9,453 come from expressions that are never non-empty
-            anywhere in the corpus, so the faker's density decides them, not either engine.
+            The both-empty count moved. Many expressions are empty everywhere in the corpus
+            because of the faker's density, not either engine.
             Check whether the corpus, the resource type list, or SchemaBasedFhirResourceFaker
             changed before concluding an engine improved. Re-pin only once you can say which of
             the two moved, and say so in the commit message.
