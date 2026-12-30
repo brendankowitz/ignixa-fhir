@@ -264,8 +264,8 @@ internal static class ResourceBackedKnownDivergences
     /// says how much was compared, so halving the entries every parameter produced satisfied both. A
     /// floor rather than an exact pin, for the reason on <see cref="MinimumAgreementsOnValues"/>. Applied
     /// per engine rather than to the total, because a total is satisfied by one side growing while the
-    /// other collapses: the two sit at 10,777 Firely and 10,788 Ignixa - the gap is the 11 divergent
-    /// resources - so the floor is the lower. Raised from 10,745 by issue #454's
+    /// other collapses: the two sit at 10,796 Firely and 10,807 Ignixa - the gap is the 11 divergent
+    /// resources - so the floor is the lower. Previously raised from 10,745 to 10,777 by issue #454's
     /// <c>SchemaAwareElement</c> recursion-heuristic fix: both engines gained exactly the same 32
     /// entries, because both indexers share the one production element model the fix corrected -
     /// <c>Encounter.location.location</c> and its false-positive siblings now arrive typed as their
@@ -287,7 +287,7 @@ internal static class ResourceBackedKnownDivergences
     /// 10,743 when repairing the STU3 Observation composite component references let both indexers emit
     /// composites they had both been dropping.
     /// </remarks>
-    public const int MinimumIndexEntriesComparedPerEngine = 10777;
+    public const int MinimumIndexEntriesComparedPerEngine = 10796;
 
     /// <summary>
     /// Lower bound on resources reaching the index sweep, so a corpus that stopped generating them
