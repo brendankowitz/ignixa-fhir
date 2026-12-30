@@ -42,4 +42,11 @@ internal static class ExceptionFilters
     public static bool IsHostFailure(Exception ex) => ex is AggregateException aggregate
         ? aggregate.Flatten().InnerExceptions.Any(IsHostFailure)
         : ex is OperationCanceledException or OutOfMemoryException or InsufficientExecutionStackException;
+
+    /// <summary>
+    /// True when <paramref name="ex"/> is a cancellation, or an <see cref="AggregateException"/> holding one.
+    /// </summary>
+    public static bool IsCancellation(Exception ex) => ex is AggregateException aggregate
+        ? aggregate.Flatten().InnerExceptions.Any(IsCancellation)
+        : ex is OperationCanceledException;
 }

@@ -207,7 +207,7 @@ public class CreateOrUpdateResourceHandler : IRequestHandler<CreateOrUpdateResou
                         repository,
                         cancellationToken);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (!ExceptionFilters.IsCancellation(ex) || !cancellationToken.IsCancellationRequested)
                 {
                     ProvenanceWriteMetrics.RecordFailure();
                     _logger.LogError(

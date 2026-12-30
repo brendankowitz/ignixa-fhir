@@ -44,11 +44,17 @@ public class CreateOrUpdateResourceIndexingFailureTests
         thrown.InnerException.ShouldBeSameAs(failure);
     }
 
-    [Fact]
-    public async Task GivenTheRequestIsCancelledWhileIndexingTheProvenance_WhenHandlingTheRequest_ThenTheCancellationPropagates()
+    public static TheoryData<Exception> Cancellations =>
+    [
+        new OperationCanceledException(),
+        new AggregateException(new OperationCanceledException()),
+    ];
+
+    [Theory]
+    [MemberData(nameof(Cancellations))]
+    public async Task GivenTheRequestIsCancelledWhileIndexingTheProvenance_WhenHandlingTheRequest_ThenTheCancellationPropagates(Exception failure)
     {
         using var cancellation = new CancellationTokenSource();
-        var failure = new OperationCanceledException(cancellation.Token);
 
         var thrown = await Record.ExceptionAsync(() => HandleAsync(
             IndexPatientThen(() =>
@@ -62,10 +68,43 @@ public class CreateOrUpdateResourceIndexingFailureTests
         thrown.ShouldBeSameAs(failure);
     }
 
+    [Theory]
+    [MemberData(nameof(Cancellations))]
+    public async Task GivenACancellationThatIsNotTheRequests_WhenIndexingTheProvenance_ThenThePrimaryWriteSucceedsWithAWarning(Exception failure)
+    {
+        var result = await HandleAsync(IndexPatientThen(() => throw failure), new Provenance());
+
+        result.OperationOutcomeBytes.ShouldNotBeNull();
+    }
+
     [Fact]
     public async Task GivenTheProvenanceCannotBeIndexed_WhenHandlingTheRequest_ThenThePrimaryWriteSucceedsWithAWarning()
     {
         var result = await HandleAsync(IndexPatientThen(() => throw new FormatException()), new Provenance());
+
+        result.OperationOutcomeBytes.ShouldNotBeNull();
+    }
+
+    public static TheoryData<Exception> ProvenanceFailures =>
+    [
+        new FormatException(),
+        new OutOfMemoryException(),
+    ];
+
+    [Theory]
+    [MemberData(nameof(ProvenanceFailures))]
+    public async Task GivenTheProvenanceCannotBeIndexedAfterTheRequestIsCancelled_WhenHandlingTheRequest_ThenThePrimaryWriteSucceedsWithAWarning(Exception failure)
+    {
+        using var cancellation = new CancellationTokenSource();
+
+        var result = await HandleAsync(
+            IndexPatientThen(() =>
+            {
+                cancellation.Cancel();
+                throw failure;
+            }),
+            new Provenance(),
+            cancellation.Token);
 
         result.OperationOutcomeBytes.ShouldNotBeNull();
     }
