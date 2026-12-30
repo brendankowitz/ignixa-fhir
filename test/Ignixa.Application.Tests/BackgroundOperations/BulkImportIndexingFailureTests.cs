@@ -91,6 +91,55 @@ public class BulkImportIndexingFailureTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task GivenAnotherPublicationDuringRetry_WhenTheRetryRejectsEveryRow_ThenTheLatestDefinitionsAreUsed(bool barrierRetry)
+    {
+        var rejecting = TestWritePath.Indexer();
+        rejecting.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict).Returns(_ => throw IndexingFailure());
+        var first = barrierRetry ? TestWritePath.Indexer() : rejecting;
+        var latest = TestWritePath.Indexer();
+        var versions = TestWritePath.Versions(72, first);
+        var schema = new R4CoreSchemaProvider();
+        versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(
+            new DefinitionsHandle(first, schema, 72, 1),
+            new DefinitionsHandle(rejecting, schema, 73, 2),
+            new DefinitionsHandle(latest, schema, 73, 3));
+        var repository = WritingRepository();
+        if (barrierRetry)
+        {
+            repository.GetNextTransactionIdAsync(72, Arg.Any<CancellationToken>())
+                .Returns<ValueTask<TransactionId>>(_ => throw new StaleConformanceDefinitionsException(101, 72, 73));
+        }
+
+        var result = await RunAsync(versions, repository);
+
+        result.Errors.ShouldBeEmpty();
+        result.SuccessCount.ShouldBe(1);
+        latest.Received(1).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
+        await repository.Received(1).GetNextTransactionIdAsync(73, Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task GivenContinuouslyChangingDefinitions_WhenAllRowsAreRejected_ThenTheBatchFailsWithoutWriting()
+    {
+        var rejecting = TestWritePath.Indexer();
+        rejecting.Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict).Returns(_ => throw IndexingFailure());
+        var versions = TestWritePath.Versions(72, rejecting);
+        var initial = new DefinitionsHandle(rejecting, new R4CoreSchemaProvider(), 72, 1);
+        versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(initial,
+            initial with { PublicationSequence = 2 },
+            initial with { PublicationSequence = 3 },
+            initial with { PublicationSequence = 4 });
+        var repository = WritingRepository();
+
+        var failure = await Should.ThrowAsync<Exception>(() => RunAsync(versions, repository));
+
+        failure.ToString().ShouldContain("Conformance definitions changed");
+        await repository.DidNotReceiveWithAnyArgs().GetNextTransactionIdAsync(default, default);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task GivenAnInvalidBirthDate_WhenIndexingInitiallyOrAfterRefresh_ThenOnlyTheValidPatientIsWritten(bool refresh)
     {
         using var context = new FhirVersionContext(NullLoggerFactory.Instance,

@@ -10,7 +10,7 @@ public sealed class ConformanceBarrierRetryPolicy(
     ILogger<ConformanceBarrierRetryPolicy> logger)
 {
     // ConformanceTransitionOptionsValidator guarantees a positive sync interval.
-    private readonly TimeSpan _retryAfter = TimeSpan.FromSeconds(transitionOptions.Value.SyncIntervalSeconds);
+    public TimeSpan RetryAfter { get; } = TimeSpan.FromSeconds(transitionOptions.Value.SyncIntervalSeconds);
 
     /// <summary>Catch up before rejecting a write that failed extraction and cannot reach the allocation barrier.</summary>
     public Task<long> SynchronizeAsync(CancellationToken cancellationToken) =>
@@ -48,7 +48,7 @@ public sealed class ConformanceBarrierRetryPolicy(
                 secondRejection,
                 "Write transaction {TransactionId} remained behind the conformance barrier after one refresh",
                 secondRejection.TransactionId);
-            throw new ConformanceStaleException(_retryAfter, secondRejection);
+            throw new ConformanceStaleException(RetryAfter, secondRejection);
         }
         catch
         {

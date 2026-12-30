@@ -47,6 +47,7 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
 {
     // GetNextTransactionIdAsync reserves 1,000 surrogate IDs in the SQL repository.
     private const int MaxBatchSize = 1000;
+    private const int MaxIndexingAttempts = 3;
     private readonly IFhirRepositoryFactory _repositoryFactory;
     private readonly IFhirVersionContext _fhirVersionContext;
     private readonly ITenantConfigurationStore _tenantConfigurationStore;
@@ -351,27 +352,10 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
         CancellationToken cancellationToken)
     {
         var attemptErrors = new List<ImportErrorLogEntry>();
-        var firstAttempt = true;
         int written = await _barrierRetryPolicy.ExecuteAsync(
             async ct =>
             {
-                var handle = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
-                var operations = IndexBatch(resources, handle, attemptErrors);
-
-                // Rejected rows may never reach the SQL barrier. Check the snapshot once per failing
-                // batch, not once per row. A barrier retry has already synchronized definitions.
-                if (firstAttempt && attemptErrors.Count > 0)
-                {
-                    await _barrierRetryPolicy.SynchronizeAsync(ct);
-                    var current = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
-                    if (current.DefinitionsEventId != handle.DefinitionsEventId || current.PublicationSequence != handle.PublicationSequence)
-                    {
-                        handle = current;
-                        operations = IndexBatch(resources, handle, attemptErrors);
-                    }
-                }
-                firstAttempt = false;
-
+                var (handle, operations) = await IndexWithCurrentDefinitionsAsync(resources, fhirVersion, tenantId, attemptErrors, ct);
                 if (operations.Count == 0)
                 {
                     return 0;
@@ -402,6 +386,38 @@ public class StreamingImportFileActivity : AsyncTaskActivity<StreamingImportFile
             cancellationToken);
         errors.AddRange(attemptErrors);
         return written;
+    }
+
+    private async ValueTask<(DefinitionsHandle Handle, List<WriteOperation> Operations)> IndexWithCurrentDefinitionsAsync(
+        IReadOnlyList<ParsedResource> resources,
+        FhirVersion fhirVersion,
+        int tenantId,
+        List<ImportErrorLogEntry> attemptErrors,
+        CancellationToken cancellationToken)
+    {
+        var handle = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
+        for (int attempt = 0; attempt < MaxIndexingAttempts; attempt++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var operations = IndexBatch(resources, handle, attemptErrors);
+            if (attemptErrors.Count == 0)
+            {
+                return (handle, operations);
+            }
+
+            // An all-rejected batch never reaches the SQL barrier, even on a barrier retry.
+            await _barrierRetryPolicy.SynchronizeAsync(cancellationToken);
+            var current = _fhirVersionContext.GetDefinitionsHandle(fhirVersion, tenantId);
+            if (current.DefinitionsEventId == handle.DefinitionsEventId && current.PublicationSequence == handle.PublicationSequence)
+            {
+                return (handle, operations);
+            }
+
+            handle = current;
+        }
+
+        throw new ConformanceStaleException(_barrierRetryPolicy.RetryAfter,
+            new InvalidOperationException($"Import definitions changed during all {MaxIndexingAttempts} indexing attempts."));
     }
 
     /// <summary>
