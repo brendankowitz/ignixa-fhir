@@ -177,8 +177,9 @@ var entries = indexer.Extract(resource, SearchExtractionOptions.Strict);
 ```
 
 The indexer throws `SearchIndexingException` on the first evaluation or conversion
-failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. The inner
-exception may contain resource values. Do not return it to clients or log it verbatim.
+failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. For a local
+parameter or component without a canonical URL, `SearchParameterUrl` reports its code.
+The inner exception may contain resource values. Do not return it to clients or log it verbatim.
 Cancellation propagates unchanged. An indexer that does not implement `IPolicySearchIndexer`
 rejects strict extraction with `NotSupportedException`.
 

@@ -3,7 +3,6 @@
 // Licensed under the MIT License (MIT).See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Collections.Concurrent;
 using System.Diagnostics;
 using EnsureThat;
 using Ignixa.FhirPath;
@@ -27,7 +26,6 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     private readonly ILogger<ElementSearchIndexer> _logger;
     private readonly IReferenceToElementResolver _referenceToElementResolver;
     private readonly ISupportedSearchParameterDefinitionManager _searchParameterDefinitionManager;
-    private readonly ConcurrentDictionary<string, List<string>> _targetTypesLookup = new();
 
     /// <summary>
     /// Initializes a new instance of the <see cref="ElementSearchIndexer"/> class.
@@ -121,8 +119,9 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     /// </summary>
     internal static void MarkMinMaxValues(IReadOnlyCollection<SearchIndexEntry> searchIndices)
     {
-        var minValues = new Dictionary<Uri, ISupportSortSearchValue>();
-        var maxValues = new Dictionary<Uri, ISupportSortSearchValue>();
+        // SearchParameterInfo groups by canonical URL, or by code, type and expression for local definitions.
+        var minValues = new Dictionary<SearchParameterInfo, ISupportSortSearchValue>();
+        var maxValues = new Dictionary<SearchParameterInfo, ISupportSortSearchValue>();
 
         foreach (SearchIndexEntry currentEntry in searchIndices)
         {
@@ -131,44 +130,33 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 continue;
             }
 
-            if (currentEntry.SearchParameter.SortStatus == SortParameterStatus.Disabled)
+            SearchParameterInfo parameter = currentEntry.SearchParameter;
+            if (parameter.SortStatus == SortParameterStatus.Disabled)
             {
                 continue;
             }
 
-            if (minValues.TryGetValue(currentEntry.SearchParameter.Url, out ISupportSortSearchValue existingMinValue))
+            if (!minValues.TryGetValue(parameter, out ISupportSortSearchValue existingMinValue) ||
+                currentValue.CompareTo(existingMinValue, ComparisonRange.Min) < 0)
             {
-                if (currentValue.CompareTo(existingMinValue, ComparisonRange.Min) < 0)
-                {
-                    minValues[currentEntry.SearchParameter.Url] = currentValue;
-                }
-            }
-            else
-            {
-                minValues.Add(currentEntry.SearchParameter.Url, currentValue);
+                minValues[parameter] = currentValue;
             }
 
-            if (maxValues.TryGetValue(currentEntry.SearchParameter.Url, out ISupportSortSearchValue existingMaxValue))
+            if (!maxValues.TryGetValue(parameter, out ISupportSortSearchValue existingMaxValue) ||
+                currentValue.CompareTo(existingMaxValue, ComparisonRange.Max) > 0)
             {
-                if (currentValue.CompareTo(existingMaxValue, ComparisonRange.Max) > 0)
-                {
-                    maxValues[currentEntry.SearchParameter.Url] = currentValue;
-                }
-            }
-            else
-            {
-                maxValues.Add(currentEntry.SearchParameter.Url, currentValue);
+                maxValues[parameter] = currentValue;
             }
         }
 
-        foreach (KeyValuePair<Uri, ISupportSortSearchValue> kvp in minValues)
+        foreach (var (_, value) in minValues)
         {
-            kvp.Value.IsMin = true;
+            value.IsMin = true;
         }
 
-        foreach (KeyValuePair<Uri, ISupportSortSearchValue> kvp in maxValues)
+        foreach (var (_, value) in maxValues)
         {
-            kvp.Value.IsMax = true;
+            value.IsMax = true;
         }
     }
 
@@ -179,7 +167,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         SearchParameterInfo compositeSearchParameterInfo = searchParameter;
 
         IReadOnlyList<IElement> rootObjects = SelectOrLog(
-            resource, searchParameter.Expression, context, searchParameter.Url?.ToString() ?? searchParameter.Code, scope);
+            resource, searchParameter.Expression, context, searchParameter.DiagnosticIdentifier, scope);
 
         foreach (IElement rootObject in rootObjects)
         {
@@ -213,7 +201,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 }
 
                 IReadOnlyList<ISearchValue> extractedComponentValues = ExtractCompositeComponentSearchValues(
-                    componentSearchParameterDefinition.Url.ToString(),
+                    componentSearchParameterDefinition.DiagnosticIdentifier,
                     componentSearchParameterDefinition.Type,
                     componentSearchParameterDefinition.TargetResourceTypes,
                     rootObject,
@@ -257,7 +245,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         SearchParameterInfo searchParameterInfo = searchParameter;
 
         foreach (ISearchValue searchValue in ExtractSearchValues(
-                     searchParameter.Url.ToString(),
+                     searchParameter.DiagnosticIdentifier,
                      searchParameter.Type,
                      searchParameter.TargetResourceTypes,
                      resource,
@@ -374,11 +362,6 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         if (searchParameterType == SearchParamType.Reference &&
             allowedReferenceResourceTypes?.Count > 0)
         {
-            List<string> targetResourceTypes = _targetTypesLookup.GetOrAdd(searchParameterDefinitionUrl, _ =>
-            {
-                return allowedReferenceResourceTypes.Select(t => t.ToString()).ToList();
-            });
-
             // TODO: The expression for reference search parameters in Stu3 has issues.
             // The reference search parameter could be pointing to an element that can be multiple types. For example,
             // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
@@ -393,7 +376,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 if (ev.InstanceType != null &&
                     ev.InstanceType.Equals("ResourceReference", StringComparison.OrdinalIgnoreCase))
                 {
-                    return ev.Scalar("reference") is string rr && targetResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal));
+                    return ev.Scalar("reference") is string rr && allowedReferenceResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal));
                 }
 
                 return true;

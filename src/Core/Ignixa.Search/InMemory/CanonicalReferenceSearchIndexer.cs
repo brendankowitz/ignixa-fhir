@@ -102,7 +102,7 @@ public sealed class CanonicalReferenceSearchIndexer : IPolicySearchIndexer
             }
             catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && ex is not OperationCanceledException)
             {
-                throw new SearchIndexingException(parameter.Url?.ToString() ?? parameter.Code, resource.InstanceType, stage, ex);
+                throw new SearchIndexingException(parameter.DiagnosticIdentifier, resource.InstanceType, stage, ex);
             }
         }
 

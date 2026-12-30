@@ -359,20 +359,41 @@ public class SearchIndexerFailureContainmentTests
         exception.InnerException.ShouldNotBeNull();
     }
 
+    [Theory]
+    [InlineData(SearchParamType.Composite, BrokenRootExpression)]
+    [InlineData(SearchParamType.String, BrokenNonCompositeExpression)]
+    public void GivenAParameterWithoutACanonicalUrl_WhenItsExpressionFails_ThenStrictExtractionReportsItsCode(
+        SearchParamType type, string expression)
+    {
+        var parameter = new SearchParameterInfo("Local", "local", type, expression: expression);
+
+        AssertLocalEvaluationFailure(parameter, "local");
+    }
+
     [Fact]
-    public void GivenACompositeWithoutACanonicalUrl_WhenItsRootFails_ThenStrictExtractionReportsItsCode()
+    public void GivenAComponentWithoutACanonicalUrl_WhenItsExpressionFails_ThenStrictExtractionReportsTheComponentCode()
+    {
+        var component = new SearchParameterComponentInfo(expression: BrokenComponentExpression)
+        {
+            ResolvedSearchParameter = new SearchParameterInfo("Part", "part", SearchParamType.Token)
+        };
+        var composite = new SearchParameterInfo("Composite", "composite", SearchParamType.Composite,
+            new Uri(BrokenComponentCompositeUrl), [component], "Observation");
+
+        AssertLocalEvaluationFailure(composite, "part");
+    }
+
+    private void AssertLocalEvaluationFailure(SearchParameterInfo parameter, string expectedCode)
     {
         var definitions = Substitute.For<ISupportedSearchParameterDefinitionManager>();
-        definitions.GetSearchParameters("Observation").Returns([
-            new SearchParameterInfo("Local", "local", SearchParamType.Composite, expression: BrokenRootExpression)
-        ]);
+        definitions.GetSearchParameters("Observation").Returns([parameter]);
         var indexer = new ElementSearchIndexer(definitions, Substitute.For<IElementToSearchValueConverterManager>(),
             Substitute.For<IReferenceToElementResolver>(), NullLogger<ElementSearchIndexer>.Instance);
         var element = ObservationJson().ToElement(_schemaProvider);
 
         indexer.Extract(element).ShouldBeEmpty();
         var failure = Should.Throw<SearchIndexingException>(() => indexer.Extract(element, SearchExtractionOptions.Strict));
-        failure.SearchParameterUrl.ShouldBe("local");
+        failure.SearchParameterUrl.ShouldBe(expectedCode);
         failure.Stage.ShouldBe("Evaluation");
     }
 
