@@ -94,14 +94,15 @@ public sealed partial class LastUpdatedSearchIndexer : IPolicySearchIndexer
     private static bool TryParseInstant(object? value, [NotNullWhen(true)] out DateTimeSearchValue? instant)
     {
         instant = null;
-        if (value is not FhirTemporal { HasTimezone: true } temporal || temporal.Precision < FhirTemporalPrecision.Second)
+        string? literal = FhirPath.Evaluation.WireValue.AsWireString(value);
+        if (string.IsNullOrWhiteSpace(literal))
         {
             return false;
         }
 
         try
         {
-            instant = DateTimeSearchValue.Parse(temporal.Literal);
+            instant = DateTimeSearchValue.ParseInstant(literal);
             return true;
         }
         catch (FormatException)

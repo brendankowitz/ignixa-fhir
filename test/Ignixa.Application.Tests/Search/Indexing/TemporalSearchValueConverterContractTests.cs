@@ -14,6 +14,7 @@ using Ignixa.Serialization;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Serialization.Utilities;
 using Ignixa.Specification.Generated;
+using NSubstitute;
 using Shouldly;
 
 namespace Ignixa.Application.Tests.Search.Indexing;
@@ -174,11 +175,40 @@ public class TemporalSearchValueConverterContractTests
         actual.End.ShouldBe(expected);
     }
 
+    public static TheoryData<object> ClrInstants =>
+    [
+        new DateTimeOffset(2015, 2, 7, 15, 28, 17, TimeSpan.FromHours(2)),
+        new DateTime(2015, 2, 7, 13, 28, 17, DateTimeKind.Utc),
+    ];
+
+    [Theory]
+    [MemberData(nameof(ClrInstants))]
+    public void GivenAnInstantHeldAsAClrTemporal_WhenConverted_ThenItIndexesAsThatPoint(object value)
+    {
+        var actual = new InstantToDateTimeSearchValueConverter().ConvertTo(InstantHolding(value))
+            .ShouldHaveSingleItem().ShouldBeOfType<DateTimeSearchValue>();
+
+        var expected = new DateTimeOffset(2015, 2, 7, 13, 28, 17, TimeSpan.Zero);
+        actual.Start.ShouldBe(expected);
+        actual.End.ShouldBe(expected);
+    }
+
+    [Fact]
+    public void GivenAnInstantHeldAsAClrDateTimeWithoutAZone_WhenConverted_ThenItThrows()
+    {
+        var recorded = InstantHolding(new DateTime(2015, 2, 7, 13, 28, 17, DateTimeKind.Unspecified));
+
+        Should.Throw<FormatException>(() => new InstantToDateTimeSearchValueConverter().ConvertTo(recorded));
+    }
+
     [Theory]
     [InlineData("2016-12-31T23:59:60Z")]
     [InlineData("2015-02-07T13:28:17+0200")]
+    [InlineData("2015-02-07T13:28:17")]
+    [InlineData("2015-02-07T13:28Z")]
+    [InlineData("2015")]
     [InlineData("not-an-instant")]
-    public void GivenAnUnreadableInstant_WhenConverted_ThenItThrowsRatherThanIndexingAnotherInstant(string literal)
+    public void GivenAValueThatIsNotAnInstant_WhenConverted_ThenItThrowsRatherThanIndexingAnotherInstant(string literal)
     {
         var recorded = ParseSingle($$"""{"resourceType":"Provenance","id":"pr1","recorded":"{{literal}}"}""", "recorded");
 
@@ -190,5 +220,13 @@ public class TemporalSearchValueConverterContractTests
         var resource = JsonSourceNodeFactory.Parse(json).ToElement(_schemaProvider);
 
         return resource.Select(path).ShouldHaveSingleItem();
+    }
+
+    private static IElement InstantHolding(object value)
+    {
+        var element = Substitute.For<IElement>();
+        element.InstanceType.Returns("instant");
+        element.Value.Returns(value);
+        return element;
     }
 }

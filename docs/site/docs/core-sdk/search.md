@@ -197,7 +197,9 @@ at 100 ns precision; the extra digits are truncated, never rounded. SQL Server s
 before R5) and an instant outside the `DateTimeOffset` range, such as `9999-12-31T23:59:59-05:00`,
 are valid FHIR but cannot be indexed, so they are conversion failures. So is a value outside the
 FHIR grammar that .NET would otherwise reinterpret, such as an offset without a colon (`+0200`) or a
-lowercase `z`. A search or `$everything` bound using any of these values is rejected with 400.
+lowercase `z`. A search, or a `$everything` `start` or `end`, using any of these values is rejected
+with 400. An instant must also state seconds and a timezone; a shorter value such as `2024` is a
+conversion failure rather than the first moment of that year.
 Resources indexed by earlier builds keep their entries until rewritten or reindexed: those builds
 rounded an `instant` with eight or nine digits, indexed an unreadable `instant` as
 `0001-01-01T00:00:00Z`, read a colonless `dateTime` offset as UTC, and skipped other date values

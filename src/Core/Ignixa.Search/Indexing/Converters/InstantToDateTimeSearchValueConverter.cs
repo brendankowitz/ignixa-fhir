@@ -5,7 +5,6 @@
 
 using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Abstractions;
-using Ignixa.Search.Models;
 
 namespace Ignixa.Search.Indexing.Converters;
 
@@ -21,22 +20,11 @@ public class InstantToDateTimeSearchValueConverter : FhirElementToSearchValueCon
 
     protected override IEnumerable<ISearchValue> Convert(IElement value)
     {
-        string stringValue = value?.Value?.ToString();
+        string stringValue = FhirPath.Evaluation.WireValue.AsWireString(value?.Value);
 
         if (string.IsNullOrWhiteSpace(stringValue))
             yield break;
 
-        // Parsed like every other date value, so sub-tick digits truncate and an unreadable literal throws, but an
-        // instant still indexes as a point rather than a range (https://hl7.org/fhir/R4/search.html#date).
-        DateTimeOffset instant = PartialDateTime.Parse(stringValue).ToDateTimeOffset(
-            defaultMonth: 1,
-            defaultDaySelector: (_, _) => 1,
-            defaultHour: 0,
-            defaultMinute: 0,
-            defaultSecond: 0,
-            defaultFraction: 0m,
-            defaultUtcOffset: TimeSpan.Zero);
-
-        yield return new DateTimeSearchValue(instant);
+        yield return DateTimeSearchValue.ParseInstant(stringValue);
     }
 }

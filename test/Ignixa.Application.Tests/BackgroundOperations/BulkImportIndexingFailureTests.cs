@@ -204,6 +204,24 @@ public class BulkImportIndexingFailureTests
         error.ErrorMessage.ShouldContain("Conversion");
     }
 
+    [Theory]
+    [InlineData("Organization", """{"resourceType":"Organization","id":"r1","name":" "}""", "name")]
+    [InlineData("CodeSystem", """{"resourceType":"CodeSystem","id":"r1","status":"draft","content":"complete","version":" "}""", "version")]
+    [InlineData("ValueSet", """{"resourceType":"ValueSet","id":"r1","status":"draft","description":" "}""", "description")]
+    [InlineData("Patient", """{"resourceType":"Patient","id":"r1","managingOrganization":{"reference":" ","display":"Acme"}}""", "organization")]
+    public async Task GivenAWhitespaceOnlyString_WhenImported_ThenTheResourceIsWrittenWithoutThatEntry(string resourceType, string resource, string code)
+    {
+        using var context = new FhirVersionContext(NullLoggerFactory.Instance,
+            new SearchParameterResolutionOptions(), NullFhirBaseUriProvider.Instance);
+        var writes = new List<IReadOnlyList<WriteOperation>>();
+
+        var result = await RunBatchAsync(context, EchoingRepository(writes), [resource], resourceType);
+
+        result.Errors.ShouldBeEmpty();
+        writes.SelectMany(batch => batch).ShouldHaveSingleItem()
+            .searchIndexes.OfType<SearchIndexEntry>().ShouldNotContain(e => e.SearchParameter.Code == code);
+    }
+
     [Fact]
     public async Task GivenIndexExtractionFailure_WhenImportRuns_ThenResourceIsReportedAsAnError()
     {

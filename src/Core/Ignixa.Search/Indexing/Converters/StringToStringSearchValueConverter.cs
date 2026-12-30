@@ -17,6 +17,7 @@ public class StringToStringSearchValueConverter : FhirElementToSearchValueConver
 
     protected override IEnumerable<ISearchValue> Convert(IElement value)
     {
-        if (value?.Value is string stringValue) yield return new StringSearchValue(stringValue);
+        if (value?.Value is string stringValue && !string.IsNullOrWhiteSpace(stringValue))
+            yield return new StringSearchValue(stringValue);
     }
 }

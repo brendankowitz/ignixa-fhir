@@ -20,8 +20,10 @@ public class MarkdownToStringSearchValueConverter : FhirElementToSearchValueConv
 
     protected override IEnumerable<ISearchValue> Convert(IElement value)
     {
-        if (value?.Value == null) yield break;
+        string text = value?.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+            yield break;
 
-        yield return new StringSearchValue(value.Value.ToString());
+        yield return new StringSearchValue(text);
     }
 }
