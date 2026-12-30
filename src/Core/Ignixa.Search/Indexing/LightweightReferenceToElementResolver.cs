@@ -3,7 +3,6 @@
 // Licensed under the MIT License (MIT).See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
-using System.Text.Json.Nodes;
 using EnsureThat;
 using Ignixa.Abstractions;
 using Ignixa.Search.Indexing.SearchValues;
@@ -13,11 +12,7 @@ using Ignixa.Specification;
 namespace Ignixa.Search.Indexing;
 
 /// <summary>
-/// This class implements Resolve functionality that can be used in FHIR Path expressions such as
-/// Encounter.participant.individual.where(resolve() is Practitioner)
-/// In this case the "ResourceReference" is parsed into a type (the resolve)
-/// which can then be type checked against a FHIR Resource.
-/// Lightweight infers the types are created with minimal effort and with partial data.
+/// Provides a type and ID for FHIRPath <c>resolve()</c> during indexing without fetching the referenced resource.
 /// </summary>
 public class LightweightReferenceToElementResolver : IReferenceToElementResolver
 {
@@ -49,12 +44,10 @@ public class LightweightReferenceToElementResolver : IReferenceToElementResolver
             return null;
         }
 
-        var jsonObject = new JsonObject
+        return new ResourceJsonNode
         {
-            ["resourceType"] = parsed.ResourceType,
-            ["id"] = parsed.ResourceId,
-        };
-
-        return new ResourceJsonNode(jsonObject).ToElement(_schemaProvider);
+            ResourceType = parsed.ResourceType,
+            Id = parsed.ResourceId,
+        }.ToElement(_schemaProvider);
     }
 }
