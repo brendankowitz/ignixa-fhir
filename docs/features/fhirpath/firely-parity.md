@@ -25,20 +25,19 @@ FHIR values, and uses the production Ignixa indexer.
 **The inventory is short. Read what the population is before reading that as a finding.**
 
 Across the R4 search parameter corpus - **1,367 distinct expressions x 5 resources = 6,835
-evaluations per engine** - the two engines disagree on **6 outcomes arising from 2 root causes**.
-Neither cause changes an indexed *value*; one changes an element's declared type, the other changes
-*when* an already-broken parameter fails.
+evaluations per engine** - the two engines disagree on **2 outcomes**. Both differences concern
+the declared type of a backbone element, not its value.
 
 Those 6,835 evaluations decompose as follows, and the shape matters more than the divergence count:
 
 | Outcome | Count | What it establishes |
 |---|---:|---|
-| Both engines returned nothing | 6,752 | Agreement on absence. Weak evidence. |
-| Both engines returned the same values | **76** | The only positive evidence in this sweep. |
-| Both engines threw | 1 | No values compared. This is the `hasExtension()` subject that makes entry 1's count 4 and not 5. |
-| Divergent | 6 | The inventory below. |
+| Both engines returned nothing | 6,756 | Agreement on absence. Weak evidence. |
+| Both engines returned the same values | **77** | The only positive evidence in this sweep. |
+| Both engines threw | 0 | No mutual throws. |
+| Divergent | 2 | The inventory below. |
 
-**76 is the number of evaluations in this sweep that compared matching non-empty values.** The
+**77 is the number of evaluations in this sweep that compared matching non-empty values.** The
 corpus is every shipped R4 SearchParameter expression run against five subject resources, so almost
 every expression addresses a resource type the subject is not, and answers empty on both engines for
 reasons that have nothing to do with either engine. A short inventory over this corpus means "no new
@@ -117,28 +116,12 @@ Two normalisations, both deliberate:
 
 ## Tier 1 - reachable from a shipped SearchParameter
 
-### 1. `hasExtension()` is unimplemented in both engines, and they fail at different times
+### 1. R4 `QuestionnaireResponse.item-subject` — CLOSED for the shipped definition
 
-| | |
-|---|---|
-| **Repro** | `QuestionnaireResponse.item.where(hasExtension('http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject')).answer.value.ofType(Reference)` |
-| **Firely** | Throws `ArgumentException: Unknown symbol 'hasExtension'` - at **compile** time, for every input resource |
-| **Ignixa** | Returns **empty** for any resource whose `QuestionnaireResponse.item` path is empty; throws `NotSupportedException: Function 'hasExtension' is not yet implemented` once the filter actually runs |
-| **Spec** | Neither is correct. `hasExtension()` is a FHIR-defined FHIRPath function ([FHIR R4 FHIRPath, Additional Functions](https://hl7.org/fhir/R4/fhirpath.html#functions)) and both engines lack it. |
-| **Reachable** | **Yes.** `QuestionnaireResponse-item-subject`, the only R4 search parameter using `hasExtension`. |
-
-**Why it matters.** Today under Firely this parameter throws on *every* resource write and
-`TypedElementSearchIndexer` swallows it into an empty index entry set - so the parameter has never
-worked and nobody noticed. Under Ignixa it returns empty quietly for unrelated resources and throws
-only when a real `QuestionnaireResponse` with items is written. ADR 2608 states that in Ignixa mode
-evaluation failure is surfaced as a metric and is a bake-in gate rather than a swallowed warning, so
-**this parameter will light up that gate on the first QuestionnaireResponse write.** That is a
-correct alarm about a pre-existing gap, but it will look like a regression introduced by the
-migration.
-
-**Provider action:** implement `hasExtension()` in Ignixa (it is a trivial wrapper over `extension()`
-plus `exists()`), or allowlist this parameter in the bake-in gate with this note attached. Implementing
-it makes Ignixa strictly better than the engine it replaces.
+The published R4 predicate uses `hasExtension()`, which Firely rejects at compile time and
+Ignixa rejects when an item reaches the filter. The generator now uses R4B's equivalent
+`extension(url).exists()` for this exact R4 definition. Both engines select the marked reference.
+This does not add a general `hasExtension()` function or rewrite custom definitions.
 
 ### 2. Backbone elements are typed by path in Ignixa and as `BackboneElement` in Firely
 

@@ -117,6 +117,8 @@ public class SearchParameterInfo : IEquatable<SearchParameterInfo>
 
     public Uri Url { get; }
 
+    internal string DiagnosticIdentifier => Url?.ToString() ?? Code;
+
     public SearchParamType Type { get; }
 
     /// <summary>
@@ -177,9 +179,11 @@ public class SearchParameterInfo : IEquatable<SearchParameterInfo>
     /// split exactly -- both must agree, or a HashSet keeps two entries it considers equal.</summary>
     public bool Equals([AllowNull] SearchParameterInfo other)
     {
-        if (other == null) return false;
+        if (other == null)
+            return false;
 
-        if (Url != other.Url) return false;
+        if (Url != other.Url)
+            return false;
 
         if (Url == null)
             if (!Code.Equals(other.Code, StringComparison.OrdinalIgnoreCase) ||
@@ -201,7 +205,8 @@ public class SearchParameterInfo : IEquatable<SearchParameterInfo>
     /// different buckets, so a HashSet would retain both and a later ToDictionary on Code would throw.</summary>
     public override int GetHashCode()
     {
-        if (Url != null) return Url.GetHashCode();
+        if (Url != null)
+            return Url.GetHashCode();
 
         return HashCode.Combine(
             Code?.GetHashCode(StringComparison.OrdinalIgnoreCase),

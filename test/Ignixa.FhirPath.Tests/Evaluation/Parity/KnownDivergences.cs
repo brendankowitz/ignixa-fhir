@@ -28,13 +28,6 @@ internal static class KnownDivergences
     public static IReadOnlyDictionary<string, int> SearchParameterSignatures { get; } =
         new Dictionary<string, int>(StringComparer.Ordinal)
         {
-            // hasExtension() is unimplemented in both engines; they differ only in when they give up.
-            // Firely fails at compile time, so this parameter throws for every resource; Ignixa fails
-            // lazily, so it returns empty until a QuestionnaireResponse with items actually reaches
-            // the call. On the QuestionnaireResponse subject both throw, which is why the count is 4
-            // and not 5.
-            ["QuestionnaireResponse.item.where(hasExtension('http://hl7.org/fhir/StructureDefinition/questionnaireresponse-isSubject')).answer.value.ofType(Reference) :: firely=threw:ArgumentException ignixa=empty"] = 4,
-
             // Firely types every backbone element as "BackboneElement"; Ignixa names it after its path
             // ("Observation.Component"). Same elements, same count, same values - only InstanceType
             // differs, and any converter that switches on it needs to know.
@@ -47,15 +40,12 @@ internal static class KnownDivergences
     /// </summary>
     /// <remarks>
     /// <para>
-    /// The divergence pins above say what the two engines disagree on and nothing about what they
-    /// agreed on or how often. Mutual throws are live in this corpus - the single one counted here is
-    /// the <c>hasExtension()</c> subject that makes the pin above 4 and not 5 - so an evaluation that
-    /// stops comparing values and starts throwing on both sides leaves every pin above satisfied.
-    /// These four numbers are what makes that visible.
+    /// Both engines now evaluate R4 item-subject with the R4B predicate. The marked answer is a
+    /// non-empty agreement, not a mutual throw, and the other four subjects agree on empty.
     /// </para>
     /// <para>
     /// The shape they expose is worth reading before quoting this sweep as evidence: of 6,835
-    /// evaluations per engine, 6,752 agree on empty and only 76 compare matching non-empty values. The
+    /// evaluations per engine, 6,756 agree on empty and only 77 compare matching non-empty values. The
     /// corpus is the shipped R4 SearchParameter expressions run against five subject resources, so
     /// almost every expression addresses a resource type the subject is not. This sweep is a
     /// regression net over the expressions production evaluates on every write, not a broad
@@ -66,9 +56,9 @@ internal static class KnownDivergences
     public static ExpressionCorpusExpectations SearchParameterPopulation { get; } =
         new(
             MinimumEvaluationsPerEngine: 6835,
-            ExpectedBothThrew: 1,
-            ExpectedBothEmpty: 6752,
-            MinimumAgreementsOnValues: 76);
+            ExpectedBothThrew: 0,
+            ExpectedBothEmpty: 6756,
+            MinimumAgreementsOnValues: 77);
 
     /// <summary>
     /// The population the changed-construct sweep is expected to produce.

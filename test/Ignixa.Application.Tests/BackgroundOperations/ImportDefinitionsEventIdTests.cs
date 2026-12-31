@@ -29,8 +29,7 @@ public class ImportDefinitionsEventIdTests
     [Fact]
     public async Task GivenTheBarrierRejectsTheFirstAllocation_WhenImporting_ThenTheBatchIsReextractedWithFreshDefinitions()
     {
-        var indexer = Substitute.For<ISearchIndexer>();
-        indexer.Extract(Arg.Any<IElement>()).Returns(Array.Empty<SearchIndexEntry>());
+        var indexer = TestWritePath.Indexer();
         var versions = TestWritePath.Versions(72, indexer);
         versions.GetDefinitionsHandle(FhirVersion.R4, 1).Returns(
             new DefinitionsHandle(indexer, new R4CoreSchemaProvider(), 72),
@@ -43,6 +42,6 @@ public class ImportDefinitionsEventIdTests
 
         output.SuccessCount.ShouldBe(1);
         await repository.Received(1).GetNextTransactionIdAsync(73, Arg.Any<CancellationToken>());
-        indexer.Received(2).Extract(Arg.Any<IElement>());
+        indexer.Received(2).Extract(Arg.Any<IElement>(), SearchExtractionOptions.Strict);
     }
 }

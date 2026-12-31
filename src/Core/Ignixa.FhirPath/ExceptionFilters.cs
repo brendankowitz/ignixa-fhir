@@ -29,8 +29,24 @@ internal static class ExceptionFilters
     /// (<c>.Result</c> / <c>.Wait()</c>) wraps a cancelled or failed task's exception in one.
     /// </para>
     /// </remarks>
-    public static bool IsCritical(Exception ex) =>
-        ex is OperationCanceledException or OutOfMemoryException or InsufficientExecutionStackException
-            or Evaluation.FhirPathResourceLimitExceededException
-        || (ex is AggregateException aggregate && aggregate.Flatten().InnerExceptions.Any(IsCritical));
+    public static bool IsCritical(Exception ex) => ex is AggregateException aggregate
+        ? aggregate.Flatten().InnerExceptions.Any(IsCritical)
+        : IsHostFailure(ex) || ex is Evaluation.FhirPathResourceLimitExceededException;
+
+    /// <summary>
+    /// True when <paramref name="ex"/> comes from the host rather than from evaluating one input: cancellation,
+    /// memory exhaustion or stack exhaustion, or an <see cref="AggregateException"/> holding one. Unlike
+    /// <see cref="IsCritical"/>, an exhausted evaluation limit is not one, so a caller can reject the input that
+    /// spent it and continue with the next.
+    /// </summary>
+    public static bool IsHostFailure(Exception ex) => ex is AggregateException aggregate
+        ? aggregate.Flatten().InnerExceptions.Any(IsHostFailure)
+        : ex is OperationCanceledException or OutOfMemoryException or InsufficientExecutionStackException;
+
+    /// <summary>
+    /// True when <paramref name="ex"/> is a cancellation, or an <see cref="AggregateException"/> holding one.
+    /// </summary>
+    public static bool IsCancellation(Exception ex) => ex is AggregateException aggregate
+        ? aggregate.Flatten().InnerExceptions.Any(IsCancellation)
+        : ex is OperationCanceledException;
 }

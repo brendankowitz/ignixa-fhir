@@ -5,6 +5,8 @@
 
 #nullable disable
 
+using Ignixa.Api.Endpoints;
+using Ignixa.Domain.Exceptions;
 using Shouldly;
 using Xunit;
 
@@ -428,6 +430,14 @@ public class OperationEndpointsPatientEverythingTests
     }
 
     #endregion
+
+    [Theory]
+    [InlineData("2016-01-01T00:00:00+0200")]
+    [InlineData("not-a-date")]
+    public void GivenAnUnreadableDate_WhenParsingAnEverythingBound_ThenItIsABadRequest(string value)
+    {
+        Should.Throw<BadRequestException>(() => OperationEndpoints.ParseDateParameter("start", value));
+    }
 }
 
 /// <summary>

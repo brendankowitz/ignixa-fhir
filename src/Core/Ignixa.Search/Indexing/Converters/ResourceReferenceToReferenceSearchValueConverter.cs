@@ -38,7 +38,8 @@ public class ResourceReferenceToReferenceSearchValueConverter : FhirElementToSea
     {
         string reference = value.Scalar("reference") as string;
 
-        if (reference == null) yield break;
+        if (string.IsNullOrWhiteSpace(reference))
+            yield break;
 
         // Contained resources will not be searchable.
         if (reference.StartsWith("#", StringComparison.Ordinal))

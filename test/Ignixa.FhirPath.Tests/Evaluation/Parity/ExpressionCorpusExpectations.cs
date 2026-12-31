@@ -20,10 +20,8 @@ namespace Ignixa.FhirPath.Tests.Evaluation.Parity;
 /// instead of trivially satisfying the divergence pins with nothing to compare.
 /// </param>
 /// <param name="ExpectedBothThrew">
-/// Evaluations where both engines threw. Non-zero here by design: <see cref="KnownDivergences"/> pins
-/// the <c>hasExtension()</c> parameter at four subjects rather than five because the fifth is a mutual
-/// throw, and a mutual throw is agreement to <see cref="ParityOutcome.Matches"/> and so never appears
-/// in a divergence list.
+/// Evaluations where both engines threw. A mutual throw is agreement to
+/// <see cref="ParityOutcome.Matches"/> and so never appears in a divergence list.
 /// </param>
 /// <param name="ExpectedBothEmpty">Evaluations where both engines returned no results.</param>
 /// <param name="MinimumAgreementsOnValues">

@@ -297,8 +297,13 @@ were rejected, an `error` entry containing the rejected count and a URL for an N
 OperationOutcome log in the configured blob provider. Partial imports retain successful
 resources and report rejected records rather than silently dropping them.
 Writes commit in batches of at most 1,000 resources; input line numbers do not become
-database offsets. Index-extraction failures are reported as rejected records rather than
-writing resources without searchable indexes.
+database offsets. If a search expression or converter throws during indexing, the import
+rejects that resource and continues with the others. The error log reports `IndexingError`
+with the original file line number, including blank lines in the count. This also applies
+when a batch must be indexed again after search parameter definitions change. Before
+reporting any indexing errors, the importer checks for newer definitions and retries
+the whole batch if they changed. If definitions change during three consecutive failed
+indexing attempts, the import fails rather than reporting stale row errors.
 Allocation, write, and commit failures are fatal processing failures, not rejected resource
 rows. A failed commit may have persisted data: the job reports an indeterminate outcome
 instead of completing with those resources in its rejection count. Fatal result metadata

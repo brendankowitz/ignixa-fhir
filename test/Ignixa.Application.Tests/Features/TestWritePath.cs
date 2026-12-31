@@ -51,11 +51,12 @@ internal static class TestWritePath
         return versions;
     }
 
-    /// <summary>An indexer that extracts no entries, so a test can count extractions.</summary>
-    public static ISearchIndexer Indexer()
+    /// <summary>An indexer that extracts no entries under any failure mode, so a test can count extractions.</summary>
+    public static IPolicySearchIndexer Indexer()
     {
-        var indexer = Substitute.For<ISearchIndexer>();
+        var indexer = Substitute.For<IPolicySearchIndexer>();
         indexer.Extract(Arg.Any<IElement>()).Returns(Array.Empty<SearchIndexEntry>());
+        indexer.Extract(Arg.Any<IElement>(), Arg.Any<SearchExtractionOptions>()).Returns(Array.Empty<SearchIndexEntry>());
         return indexer;
     }
 
@@ -65,5 +66,6 @@ internal static class TestWritePath
     /// <summary>A PUT of Patient/<paramref name="id"/> extracted at <paramref name="definitionsEventId"/>.</summary>
     public static ResourceWrapper Patient(string id, long definitionsEventId) =>
         new("Patient", id, "1", DateTimeOffset.UtcNow, ResourceJsonNode.Parse($$"""{"resourceType":"Patient","id":"{{id}}"}"""),
-            new ResourceRequest("PUT", $"Patient/{id}")) { DefinitionsEventId = definitionsEventId };
+            new ResourceRequest("PUT", $"Patient/{id}"))
+        { DefinitionsEventId = definitionsEventId };
 }

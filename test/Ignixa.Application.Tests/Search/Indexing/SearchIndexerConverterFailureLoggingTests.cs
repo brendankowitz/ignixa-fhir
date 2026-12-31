@@ -15,6 +15,7 @@ using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification.Generated;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Shouldly;
 
 namespace Ignixa.Application.Tests.Search.Indexing;
@@ -222,6 +223,93 @@ public class SearchIndexerConverterFailureLoggingTests
         // Assert
         recordingLogger.Entries.ShouldContain(e => e.Message.Contains("more characters"));
         recordingLogger.Entries.ShouldAllBe(e => e.Message.Length < 700 && !e.Message.Contains('\r') && !e.Message.Contains('\n'));
+    }
+
+    [Fact]
+    public void GivenAConverterReturningADeferredReadOnlyList_WhenEnumeratingFails_ThenTheRequestedPolicyApplies()
+    {
+        static IEnumerator<ISearchValue> PartialResults()
+        {
+            yield return new TokenSearchValue(null, "first", null);
+            throw new FormatException("bad literal");
+        }
+
+        var values = Substitute.For<IReadOnlyList<ISearchValue>>();
+        values.GetEnumerator().Returns(_ => PartialResults());
+        var converter = Substitute.For<IElementToSearchValueConverter>();
+        converter.FhirTypes.Returns(["code"]);
+        converter.SearchValueType.Returns(typeof(TokenSearchValue));
+        converter.ConvertTo(Arg.Any<IElement>()).Returns(values);
+        var indexer = new ElementSearchIndexer(
+            new SupportedSearchParameterDefinitionManager(_searchParameterDefinitionManager),
+            new FhirElementToSearchValueConverterManager([converter]),
+            new NullReferenceToElementResolver(),
+            new RecordingLogger());
+        var patient = PatientJson().ToElement(_schemaProvider);
+
+        var failure = Should.Throw<SearchIndexingException>(() => indexer.Extract(patient, SearchExtractionOptions.Strict));
+
+        failure.Stage.ShouldBe("Conversion");
+        failure.InnerException.ShouldBeOfType<FormatException>();
+        indexer.Extract(patient).ShouldBeEmpty();
+    }
+
+    public static TheoryData<Exception> ConverterFailures =>
+    [
+        new FormatException("simulated unparseable literal"),
+        new FhirPathResourceLimitExceededException("simulated budget exhausted"),
+        new NullReferenceException("simulated converter bug"),
+    ];
+
+    [Theory]
+    [MemberData(nameof(ConverterFailures))]
+    public void GivenAConverterThatThrows_WhenIndexedStrictly_ThenItThrowsAConversionFailureWrappingTheCause(Exception failure)
+    {
+        var indexer = CreateIndexer(failure, new RecordingLogger());
+
+        var exception = Should.Throw<SearchIndexingException>(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), SearchExtractionOptions.Strict));
+
+        exception.Stage.ShouldBe("Conversion");
+        exception.ResourceType.ShouldBe("Patient");
+        exception.InnerException.ShouldBeSameAs(failure);
+        exception.Message.ShouldNotContain("simulated");
+    }
+
+    [Fact]
+    public void GivenAConverterThatThrows_WhenIndexedStrictly_ThenTheFailureIsStillLogged()
+    {
+        var recordingLogger = new RecordingLogger();
+        var indexer = CreateIndexer(new NullReferenceException("simulated converter bug"), recordingLogger);
+
+        Should.Throw<SearchIndexingException>(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), SearchExtractionOptions.Strict));
+
+        recordingLogger.Entries.ShouldHaveSingleItem().Level.ShouldBe(LogLevel.Error);
+    }
+
+    public static TheoryData<Exception, SearchIndexingFailureMode> OperationFailures => new()
+    {
+        { new OperationCanceledException(), SearchIndexingFailureMode.LogAndContinue },
+        { new OperationCanceledException(), SearchIndexingFailureMode.ThrowOnFailure },
+        { new AggregateException(new OperationCanceledException()), SearchIndexingFailureMode.LogAndContinue },
+        { new AggregateException(new OperationCanceledException()), SearchIndexingFailureMode.ThrowOnFailure },
+        { new OutOfMemoryException(), SearchIndexingFailureMode.LogAndContinue },
+        { new OutOfMemoryException(), SearchIndexingFailureMode.ThrowOnFailure },
+        { new InsufficientExecutionStackException(), SearchIndexingFailureMode.LogAndContinue },
+        { new InsufficientExecutionStackException(), SearchIndexingFailureMode.ThrowOnFailure },
+    };
+
+    [Theory]
+    [MemberData(nameof(OperationFailures))]
+    public void GivenAConverterFailureThatStopsTheOperation_WhenIndexed_ThenItPropagatesUnwrapped(Exception failure, SearchIndexingFailureMode mode)
+    {
+        var indexer = CreateIndexer(failure, new RecordingLogger());
+
+        var exception = Record.Exception(
+            () => indexer.Extract(PatientJson().ToElement(_schemaProvider), new SearchExtractionOptions { FailureMode = mode }));
+
+        exception.ShouldBeSameAs(failure);
     }
 
     /// <summary>

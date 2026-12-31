@@ -98,28 +98,28 @@ The split avoids running the entire corpus twice while preserving targeted check
 
 ## Findings
 
-The reverse corpus evaluated 19,647 expression/resource pairs per engine over 788 resources. It found 120 `Select` divergences and 11 resources with index divergences. The final verification measured 27.434 seconds in-process on .NET 9 and 29.506 seconds on .NET 10, with respective test-command wall times of 28.945 and 30.951 seconds. Those aggregate counts describe the reverse-bridge topology only.
+The reverse corpus evaluated 19,648 expression/resource pairs per engine over 788 resources. It found 120 `Select` divergences and 11 resources with index divergences. Those aggregate counts describe the reverse-bridge topology only.
 
-### What the 19,647 evaluations actually establish
+### What the 19,648 evaluations actually establish
 
 | Outcome | Count |
 |---|---:|
-| Both engines returned nothing | 9,453 |
+| Both engines returned nothing | 9,454 |
 | Both engines returned the same values | **10,074** |
 | Both engines threw | 0 |
 | Divergent | 120 |
 
-The 10,074 is the count the conformance claim rests on, and it is floored rather than pinned so it can only be satisfied by holding or gaining evidence. It used to be derived by subtracting the other three from the total, which meant a both-threw counter that stopped incrementing would have inflated it and made its own floor easier to satisfy; all four are now counted where they are observed. The index half compares 10,777 Firely and 10,788 Ignixa canonicalized entries, each floored per engine.
+The 10,074 is the count the conformance claim rests on, and it is floored rather than pinned so it can only be satisfied by holding or gaining evidence. It used to be derived by subtracting the other three from the total, which meant a both-threw counter that stopped incrementing would have inflated it and made its own floor easier to satisfy; all four are now counted where they are observed. The index half compares 10,796 Firely and 10,807 Ignixa canonicalized entries, each floored per engine.
 
 ### What the index half cannot see
 
 The index comparison runs Firely for `Select` only. Everything downstream - the search parameter definitions, `InferSearchParamTypeFromFhirType`, `GetSearchValueTypeForSearchParamType` and the converter manager - is a single set of Ignixa objects that `SearchIndexParityHarness` constructs once and hands to both indexers. When both sides skip an element, that is one object making one decision, not two implementations agreeing, so **no entry-list comparison over this corpus can detect a gap in the converter pipeline.**
 
-Capturing the production indexer's contained failures - it catches per search parameter, logs and continues, and the harness previously gave it a null logger - surfaces 233 of them per sweep, split by what the corpus can adjudicate:
+Capturing the production indexer's contained failures surfaces 232 per sweep, split by what the corpus can adjudicate:
 
 | Class | Count | Status |
 |---|---:|---|
-| Contained throws (`ExpectedIgnixaEvaluationFailures`) | 1 | Adjudicable. Ignixa's `NotSupportedException` for `hasExtension()`, already pinned on the `Select` side. |
+| Contained throws (`ExpectedIgnixaEvaluationFailures`) | 0 | The corrected R4 `item-subject` predicate is now evaluated by both engines. |
 | Classification skips (`ExpectedIgnixaConverterPipelineSkips`) | 232 | Recorded here, adjudicated by the census in `Ignixa.Search.Tests`. |
 
 These counts were 302 and 301 when the classification skips were first captured. Repairing the STU3 `Observation-code-value-*` component references (`CompositeComponentDefinitionRepairs`) removed 44 of them, because those composites now resolve their components instead of skipping, leaving 257. Fixing the `SchemaAwareElement` recursion heuristic (#454) then removed 28 more across nine signatures and added three back - `Ingredient-manufacturer`'s one surviving R4B site, plus a two-site composite-component gap the mistyping had been masking - for the 232 above. The paragraphs below describe the pre-repair population of 301.

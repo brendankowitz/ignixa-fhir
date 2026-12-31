@@ -67,6 +67,18 @@ public class CanonicalReferenceSearchTests
     }
 
     [Fact]
+    public void GivenAnEmptyCanonical_WhenIndexedStrictly_ThenTheFailureNamesTheReferenceParameter()
+    {
+        IElement patient = R5.Parse(Patient("p", " "));
+
+        var failure = Should.Throw<SearchIndexingException>(() => Indexer.Extract(patient, SearchExtractionOptions.Strict));
+
+        failure.Stage.ShouldBe("Conversion");
+        failure.SearchParameterUrl.ShouldEndWith("Resource-profile");
+        failure.ResourceType.ShouldBe("Patient");
+    }
+
+    [Fact]
     public void GivenAProfiledResource_WhenIndexed_ThenTheCanonicalIsAUriWithItsVersionSplit()
     {
         UriSearchValue profile = R5.Index(Indexer, Patient("p", "http://example.org/profiles/q|1.0")).Index

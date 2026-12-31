@@ -47,18 +47,9 @@ internal static class ResourceBackedKnownDivergences
     /// about two engines. Everything in the other dictionary is Ignixa's own code reached from both
     /// sides, where agreement establishes nothing.
     /// </para>
-    /// <para>
-    /// The single entry is the <c>NotSupportedException</c> Ignixa raises for <c>hasExtension()</c>,
-    /// which <see cref="KnownDivergences"/> already pins on the Select side - Firely refuses the same
-    /// parameter at compile time, so the expression is outside the compared set and neither engine
-    /// indexes it.
-    /// </para>
     /// </remarks>
     public static IReadOnlyDictionary<string, int> ExpectedIgnixaEvaluationFailures { get; } =
-        new Dictionary<string, int>(StringComparer.Ordinal)
-        {
-            ["FailedToExtractValues :: http://hl7.org/fhir/SearchParameter/questionnaireresponse-extensions-QuestionnaireResponse-item-subject :: QuestionnaireResponse :: NotSupportedException"] = 1,
-        };
+        new Dictionary<string, int>(StringComparer.Ordinal);
 
     /// <summary>
     /// The elements production <c>ElementSearchIndexer</c> classified as unindexable and skipped,
@@ -273,8 +264,8 @@ internal static class ResourceBackedKnownDivergences
     /// says how much was compared, so halving the entries every parameter produced satisfied both. A
     /// floor rather than an exact pin, for the reason on <see cref="MinimumAgreementsOnValues"/>. Applied
     /// per engine rather than to the total, because a total is satisfied by one side growing while the
-    /// other collapses: the two sit at 10,777 Firely and 10,788 Ignixa - the gap is the 11 divergent
-    /// resources - so the floor is the lower. Raised from 10,745 by issue #454's
+    /// other collapses: the two sit at 10,796 Firely and 10,807 Ignixa - the gap is the 11 divergent
+    /// resources - so the floor is the lower. Previously raised from 10,745 to 10,777 by issue #454's
     /// <c>SchemaAwareElement</c> recursion-heuristic fix: both engines gained exactly the same 32
     /// entries, because both indexers share the one production element model the fix corrected -
     /// <c>Encounter.location.location</c> and its false-positive siblings now arrive typed as their
@@ -296,7 +287,7 @@ internal static class ResourceBackedKnownDivergences
     /// 10,743 when repairing the STU3 Observation composite component references let both indexers emit
     /// composites they had both been dropping.
     /// </remarks>
-    public const int MinimumIndexEntriesComparedPerEngine = 10777;
+    public const int MinimumIndexEntriesComparedPerEngine = 10796;
 
     /// <summary>
     /// Lower bound on resources reaching the index sweep, so a corpus that stopped generating them
@@ -318,12 +309,12 @@ internal static class ResourceBackedKnownDivergences
     /// <para>
     /// Legitimate agreement, but agreement on absence: much weaker evidence than a matched value, and
     /// invisible to every divergence-based assertion. Pinned exactly so the composition of the sweep cannot
-    /// drift silently - 9,453 of 19,647 evaluations agree on empty; the remaining 10,194 compare real
+    /// drift silently - 9,454 of 19,648 evaluations agree on empty; the remaining 10,194 compare real
     /// values, of which 10,074 agree and 120 are the pinned divergences.
     /// </para>
     /// <para>
-    /// Most of what this measures is the corpus, not either engine: 5,888 of the 9,453 come from 311
-    /// expressions that are never non-empty anywhere in the sweep (<c>Resource.meta.profile</c>,
+    /// Most of what this measures is the corpus, not either engine. Many expressions are
+    /// never non-empty anywhere in the sweep (<c>Resource.meta.profile</c>,
     /// <c>.security</c> and <c>.tag</c> at 788 each, <c>.source</c> at 658, <c>Resource.language</c> at
     /// 345). A corpus or <c>SchemaBasedFhirResourceFaker</c> density change is therefore the likeliest
     /// cause of this number moving, and says nothing about conformance - check that direction first and
@@ -331,7 +322,7 @@ internal static class ResourceBackedKnownDivergences
     /// carries the conformance claim, not this.
     /// </para>
     /// </remarks>
-    public const int ExpectedBothEmpty = 9453;
+    public const int ExpectedBothEmpty = 9454;
 
     /// <summary>
     /// Lower bound on evaluations where both engines returned the same non-empty results - the only
@@ -351,7 +342,7 @@ internal static class ResourceBackedKnownDivergences
     /// Lower bounds on sweep size, so a corpus that stopped generating resources or expressions fails
     /// instead of trivially satisfying the divergence counts with nothing to compare.
     /// </summary>
-    public const int MinimumSelectEvaluationsPerEngine = 19647;
+    public const int MinimumSelectEvaluationsPerEngine = 19648;
 
     public const int MinimumResourceCount = 788;
 

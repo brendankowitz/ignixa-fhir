@@ -427,9 +427,7 @@ public class FirelyVersusIgnixaDifferentialTests(ITestOutputHelper output)
     /// <remarks>
     /// The divergence pins below are satisfied by a sweep in which every remaining evaluation became a
     /// mutual throw, because a mutual throw is agreement to <see cref="ParityOutcome.Matches"/> and
-    /// never reaches a divergence list. This is the containment that keeps that from passing - the same
-    /// containment <c>ResourceParityReport</c> already had and this sweep never received, even though
-    /// <see cref="KnownDivergences"/> records a live mutual throw in this very corpus.
+    /// never reaches a divergence list. The population pins guard against that loss of evidence.
     /// </remarks>
     private static void AssertPopulation(ExpressionParityReport report, ExpressionCorpusExpectations expected)
     {

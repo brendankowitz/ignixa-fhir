@@ -144,6 +144,28 @@ public class DateTimeSearchValue : ISearchValue, ISupportSortSearchValue, IRange
     }
 
     /// <summary>
+    /// Parses a FHIR instant, which must state seconds and a timezone, to a single point rather than a range.
+    /// </summary>
+    /// <exception cref="FormatException">The literal is not an instant.</exception>
+    internal static DateTimeSearchValue ParseInstant(string s)
+    {
+        PartialDateTime instant = PartialDateTime.Parse(s);
+
+        // Parse reads a time without a timezone as UTC, so the zone is checked on the literal, whose shape Parse verified.
+        if (instant.Second is null || !(s[^1] == 'Z' || s[^6] is '+' or '-'))
+            throw new FormatException(string.Format(Resources.DateTimeStringIsIncorrectlyFormatted, s));
+
+        return new DateTimeSearchValue(instant.ToDateTimeOffset(
+            defaultMonth: 1,
+            defaultDaySelector: (_, _) => 1,
+            defaultHour: 0,
+            defaultMinute: 0,
+            defaultSecond: 0,
+            defaultFraction: 0m,
+            defaultUtcOffset: TimeSpan.Zero));
+    }
+
+    /// <summary>
     /// Parses the string value to an instance of <see cref="DateTimeSearchValue"/>.
     /// </summary>
     /// <param name="startDateTime">The string to be parsed as start time.</param>

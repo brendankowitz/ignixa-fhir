@@ -5,7 +5,6 @@
 
 using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Abstractions;
-using Ignixa.Serialization.Utilities;
 
 namespace Ignixa.Search.Indexing.Converters;
 
@@ -21,12 +20,11 @@ public class InstantToDateTimeSearchValueConverter : FhirElementToSearchValueCon
 
     protected override IEnumerable<ISearchValue> Convert(IElement value)
     {
-        string stringValue = value?.Value?.ToString();
+        string stringValue = FhirPath.Evaluation.WireValue.AsWireString(value?.Value);
 
-        if (stringValue == null) yield break;
+        if (string.IsNullOrWhiteSpace(stringValue))
+            yield break;
 
-        DateTimeOffset val = PrimitiveTypeConverter.ConvertTo<DateTimeOffset>(stringValue);
-
-        yield return new DateTimeSearchValue(val);
+        yield return DateTimeSearchValue.ParseInstant(stringValue);
     }
 }

@@ -8,6 +8,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.Abstractions;
+using Ignixa.FhirPath;
 using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
@@ -32,6 +33,10 @@ namespace Ignixa.Search.InMemory;
 /// <c>Type/id</c> tail is parsed, so two profiles whose urls differ only after a resource-type-shaped segment stay distinct.
 /// </para>
 /// <para>
+/// Strict mode reports canonical evaluation and conversion failures as <see cref="SearchIndexingException"/>.
+/// Default mode preserves the original exception from this decorator's own canonical processing.
+/// </para>
+/// <para>
 /// Following such a value is not supported. A chain, <c>_has</c> or include through a parameter that selects only
 /// canonicals is refused with <see cref="SearchOperationNotSupportedException"/> when the query is compiled, whatever the
 /// data; one through a parameter that also selects references follows the references and skips the canonicals.
@@ -43,7 +48,7 @@ namespace Ignixa.Search.InMemory;
 /// </para>
 /// </remarks>
 [Experimental(InMemoryExperimental.DiagnosticId)]
-public sealed class CanonicalReferenceSearchIndexer : ISearchIndexer
+public sealed class CanonicalReferenceSearchIndexer : IPolicySearchIndexer
 {
     private const string CanonicalType = "canonical";
 
@@ -63,11 +68,13 @@ public sealed class CanonicalReferenceSearchIndexer : ISearchIndexer
         _definitions = definitions;
     }
 
-    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource)
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource) => Extract(resource, SearchExtractionOptions.Default);
+
+    public IReadOnlyCollection<SearchIndexEntry> Extract(IElement resource, SearchExtractionOptions options)
     {
         ArgumentNullException.ThrowIfNull(resource);
 
-        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource);
+        IReadOnlyCollection<SearchIndexEntry> entries = _inner.Extract(resource, options);
         IReadOnlyList<SearchParameterInfo> parameters = _parametersByType.GetOrAdd(resource.InstanceType, CanonicalReferenceParameters);
         if (parameters.Count == 0)
         {
@@ -75,11 +82,21 @@ public sealed class CanonicalReferenceSearchIndexer : ISearchIndexer
         }
 
         var context = new FhirEvaluationContext { Resource = resource };
-        List<SearchIndexEntry> canonicals = [.. parameters.SelectMany(parameter => resource
-            .Select(parameter.Expression, context)
-            .Where(element => element.InstanceType == CanonicalType)
-            .SelectMany(_converter.ConvertTo)
-            .Select(value => new SearchIndexEntry(parameter, value)))];
+        List<SearchIndexEntry> canonicals = [];
+        foreach (SearchParameterInfo parameter in parameters)
+        {
+            var stage = SearchIndexingException.EvaluationStage;
+            try
+            {
+                List<IElement> selected = [.. resource.Select(parameter.Expression, context).Where(element => element.InstanceType == CanonicalType)];
+                stage = SearchIndexingException.ConversionStage;
+                canonicals.AddRange(selected.SelectMany(_converter.ConvertTo).Select(value => new SearchIndexEntry(parameter, value)));
+            }
+            catch (Exception ex) when (options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure && !ExceptionFilters.IsHostFailure(ex))
+            {
+                throw new SearchIndexingException(parameter.DiagnosticIdentifier, resource.InstanceType, stage, ex);
+            }
+        }
 
         return canonicals.Count == 0 ? entries : [.. entries, .. canonicals];
     }

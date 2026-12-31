@@ -13,10 +13,13 @@ using Ignixa.Abstractions;
 using Ignixa.Search.Indexing;
 using Ignixa.Search.Indexing.SearchValues;
 using Ignixa.Search.Definition;
+using Ignixa.Search.Models;
 using Ignixa.Specification.Generated;
+using Ignixa.Specification.ValueSets.Normative;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.FhirFakes.Builders;
 using Ignixa.FhirPath.Evaluation;
+using NSubstitute;
 
 namespace Ignixa.Application.Tests.Search.Indexing;
 
@@ -83,6 +86,27 @@ public class SearchIndexerMinMaxTests
 
         minMarked[0].String.ShouldBe(expectedMin!.String);
         maxMarked[0].String.ShouldBe(expectedMax!.String);
+    }
+
+    [Fact]
+    public void GivenLocalParametersSharingACode_WhenIndexedStrictly_ThenEachExpressionHasItsOwnMinAndMax()
+    {
+        var definitions = Substitute.For<ISearchParameterDefinitionManager>();
+        definitions.GetSearchParameters("Patient").Returns([
+            new SearchParameterInfo("Family", "local", SearchParamType.String, expression: "Patient.name.family"),
+            new SearchParameterInfo("Given", "local", SearchParamType.String, expression: "Patient.name.given")
+        ]);
+        var indexer = SearchIndexerFactory.CreateInstance(
+            _schemaProvider, NullLoggerFactory.Instance, definitions, NullFhirBaseUriProvider.Instance);
+        var patient = ResourceJsonNode.Parse("""
+            {"resourceType":"Patient","name":[{"family":"Zorro","given":["Anna","Ben"]}]}
+            """).ToElement(_schemaProvider);
+
+        var entries = indexer.Extract(patient, SearchExtractionOptions.Strict);
+
+        var values = entries.Select(entry => entry.Value).OfType<StringSearchValue>().ToList();
+        values.Where(v => v.IsMin).Select(v => v.String).ShouldBe(["Anna", "Zorro"], ignoreOrder: true);
+        values.Where(v => v.IsMax).Select(v => v.String).ShouldBe(["Ben", "Zorro"], ignoreOrder: true);
     }
 
     [Fact]

@@ -8,9 +8,7 @@ namespace Ignixa.FhirPath.Tests.Evaluation.Parity;
 /// <para>
 /// <see cref="ParitySweep"/> used to return a divergence list and nothing else, which made its two
 /// headline facts - roughly 1,400 R4 search parameter expressions across five resources - assertable
-/// only through the divergences they did not produce. Mutual throws are live in this corpus and always
-/// have been: <see cref="KnownDivergences"/> records that the <c>hasExtension()</c> parameter is
-/// pinned at four rather than five precisely because both engines throw on the fifth subject. An
+/// only through the divergences they did not produce. An
 /// evaluation that turns into a mutual throw therefore leaves the divergence list unchanged and the
 /// suite green, which is the same blindness <c>ResourceParityReport</c> was given a tally to close.
 /// </para>

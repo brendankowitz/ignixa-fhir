@@ -17,6 +17,7 @@ public class LastUpdatedSearchIndexerTests
     [InlineData("2020-01-01T23:30:00Z", "2020-01-01T23:30:00+00:00")]
     [InlineData("2020-01-02T01:30:00+02:00", "2020-01-01T23:30:00+00:00")]
     [InlineData("2020-01-01T23:30:00.123Z", "2020-01-01T23:30:00.123+00:00")]
+    [InlineData("9999-12-31T23:59:59.999999999Z", "9999-12-31T23:59:59.9999999+00:00")]
     public void GivenAnInstant_WhenExtracted_ThenALastUpdatedEntryIsAddedAtThatInstant(string lastUpdated, string expectedStart)
     {
         var logger = new RecordingLogger();
@@ -26,7 +27,9 @@ public class LastUpdatedSearchIndexerTests
             $$$"""{"resourceType":"Patient","id":"p1","meta":{"lastUpdated":"{{{lastUpdated}}}"},"gender":"female"}""");
 
         SearchIndexEntry entry = index.Where(e => e.SearchParameter.Code == "_lastUpdated").ShouldHaveSingleItem();
-        ((DateTimeSearchValue)entry.Value).Start.ShouldBe(DateTimeOffset.Parse(expectedStart, System.Globalization.CultureInfo.InvariantCulture));
+        var instant = DateTimeOffset.Parse(expectedStart, System.Globalization.CultureInfo.InvariantCulture);
+        ((DateTimeSearchValue)entry.Value).Start.ShouldBe(instant);
+        ((DateTimeSearchValue)entry.Value).End.ShouldBe(instant);
         index.ShouldContain(e => e.SearchParameter.Code == "gender");
         logger.Warnings.ShouldBeEmpty();
     }

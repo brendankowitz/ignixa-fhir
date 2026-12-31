@@ -164,6 +164,51 @@ The converters in `Ignixa.Search.Indexing.Converters` follow the search page's m
 
 **Reindex after upgrading past the code-system fix.** Earlier builds indexed implicit codes under guessed systems (`http://hl7.org/fhir/CodeSystem/administrative-gender`, or the bound ValueSet's own URL such as `http://terminology.hl7.org/ValueSet/v3-ActEncounterCode`). The SQL token rows and FileSystem sidecars written then keep those systems, so a `system|code` search with the canonical system misses them, and nothing reports it. Existing SQL and FileSystem stores need their resources reindexed (or reloaded) to pick up the corrected systems; no schema migration is involved.
 
+### Handling indexing failures
+
+By default, `ElementSearchIndexer` logs FHIRPath evaluation and converter failures and
+continues indexing other values. When a caller must reject a resource whose values fail to
+evaluate or convert, request strict extraction for that call. Both modes can share the same indexer.
+
+```csharp
+using Ignixa.Search.Indexing;
+
+var entries = indexer.Extract(resource, SearchExtractionOptions.Strict);
+```
+
+The indexer throws `SearchIndexingException` on the first evaluation or conversion
+failure. Use `SearchParameterUrl`, `ResourceType` and `Stage` to identify it. A failing
+composite component is reported as its composite, which declares the component expression.
+For a local parameter without a canonical URL, `SearchParameterUrl` reports its code.
+The inner exception may contain resource values. Do not return it to clients or log it verbatim.
+Cancellation and memory or stack exhaustion, including inside an `AggregateException`,
+propagate unchanged in both modes. An exhausted FHIRPath evaluation budget is an ordinary
+evaluation failure. An indexer that does not implement `IPolicySearchIndexer`
+rejects strict extraction with `NotSupportedException`.
+
+Strict extraction is not resource validation, and it does not guarantee that every parameter
+is indexed. A parameter that selects nothing, or whose converter returns no values, adds no
+entries. A value whose type has no converter and a composite whose component definition is
+unresolved are logged and skipped. Both hold in either mode.
+
+A `date` value with eight or nine fractional-second digits is indexed, and matched by searches,
+at 100 ns precision; the extra digits are truncated, never rounded. SQL Server stores
+`_lastUpdated` to the millisecond. A leap second (`:60`), more than nine fractional digits (valid
+before R5) and an instant outside the `DateTimeOffset` range, such as `9999-12-31T23:59:59-05:00`,
+are valid FHIR but cannot be indexed, so they are conversion failures. So is a value outside the
+FHIR grammar that .NET would otherwise reinterpret, such as an offset without a colon (`+0200`) or a
+lowercase `z`. A search, or a `$everything` `start` or `end`, using any of these values is rejected
+with 400. An instant must also state seconds and a timezone; a shorter value such as `2024` is a
+conversion failure rather than the first moment of that year.
+Resources indexed by earlier builds keep their entries until rewritten or reindexed: those builds
+rounded an `instant` with eight or nine digits, indexed an unreadable `instant` as
+`0001-01-01T00:00:00Z`, read a colonless `dateTime` offset as UTC, and skipped other date values
+with eight or nine digits.
+
+For R4 `QuestionnaireResponse`, the built-in `item-subject` parameter now uses the
+R4B predicate `extension(url).exists()` instead of `hasExtension()`. New writes index
+the marked answers. Existing records do not gain those entries until rewritten or reindexed.
+
 ## Compartment Support
 
 ### CompartmentDefinitionManager
@@ -285,7 +330,7 @@ options.Expression = Expression.And(new CompartmentSearchExpression("Patient", "
 var matches = engine.Search(options);
 ```
 
-`ElementSearchIndexer` emits no `_lastUpdated` entry because a database reads it from a column. Wrap an in-memory index's indexer in `LastUpdatedSearchIndexer` to add one from `meta.lastUpdated`; only a FHIR instant (with a time zone) is indexed, and anything else is logged as a warning.
+`ElementSearchIndexer` emits no `_lastUpdated` entry because a database reads it from a column. Wrap an in-memory index's indexer in `LastUpdatedSearchIndexer` to add one from `meta.lastUpdated`; only a FHIR instant (with a time zone) is indexed, and anything else is logged as a warning. Under strict extraction, a failure to read `meta.lastUpdated` is an evaluation failure of `_lastUpdated`.
 
 Likewise `ElementSearchIndexer` indexes nothing for a reference parameter whose element is a `canonical` (R5 `_profile`, `instantiates-canonical`, `QuestionnaireResponse-questionnaire`): storing canonicals as `UriSearchParam` values resolved by a value join is the open #430 work, so no backend writes a row for them. Wrap an in-memory index's indexer in `CanonicalReferenceSearchIndexer` to add them as canonical uris (url, version and fragment split, by the canonical-to-uri converter). The interpreter then matches such a parameter's query by its original text: the url must be equal, and a version or fragment the query names must be equal too, so `_profile=url` matches every version and `_profile=url|1.0` only that one. A `:[type]` modifier naming one of the parameter's targets (`_profile:StructureDefinition=url`) is matched the same way, by the url; any other modifier is refused rather than matching nothing.
 
