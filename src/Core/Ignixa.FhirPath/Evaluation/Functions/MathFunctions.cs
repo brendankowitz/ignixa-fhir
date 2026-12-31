@@ -8,6 +8,7 @@
 using Ignixa.Abstractions;
 using Ignixa.FhirPath.Attributes;
 using Ignixa.FhirPath.Expressions;
+using Ignixa.FhirPath.Types;
 
 namespace Ignixa.FhirPath.Evaluation.Functions;
 
@@ -291,8 +292,9 @@ internal static class MathFunctions
     }
 
     /// <summary>
-    /// Wraps a computed double as a Decimal. NaN, infinity and values beyond <see cref="decimal"/>'s range
-    /// are overflow, which §Math defines as empty - matching what the arithmetic operators do.
+    /// Wraps a computed double as a Decimal, narrowed by <see cref="DecimalConversion.FromDouble"/> so the result is the
+    /// same on every runtime. NaN, infinity and values beyond <see cref="decimal"/>'s range are overflow, which §Math
+    /// defines as empty - matching what the arithmetic operators do.
     /// </summary>
     private static IEnumerable<IElement> DecimalResult(double result)
     {
@@ -301,7 +303,7 @@ internal static class MathFunctions
 
         try
         {
-            return [FunctionHelpers.CreateDecimal((decimal)result)];
+            return [FunctionHelpers.CreateDecimal(DecimalConversion.FromDouble(result))];
         }
         catch (OverflowException)
         {

@@ -134,7 +134,7 @@ internal sealed class RegexSubstitution
 
             if (next == '{')
             {
-                var close = substitution.IndexOf('}', i + 2);
+                var close = substitution.IndexOf("}", i + 2, StringComparison.Ordinal);
                 if (close > 0)
                 {
                     group++;

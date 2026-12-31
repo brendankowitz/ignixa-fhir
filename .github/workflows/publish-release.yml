@@ -159,7 +159,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       # Trusted Publishing: exchange the GitHub OIDC token for a 1-hour nuget.org API key.
       # Requires a nuget.org policy for this repo and workflow file (publish-release.yml).
@@ -198,7 +198,7 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Publish Internal packages to GitHub Packages
         run: |
