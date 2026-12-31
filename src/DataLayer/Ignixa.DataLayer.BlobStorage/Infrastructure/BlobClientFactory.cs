@@ -219,7 +219,7 @@ public class AzureBlobStorageOptions
 public class LocalFileBlobStorageOptions
 {
     /// <summary>
-    /// Root directory where blobs are stored.
+    /// Root directory where blobs are stored; a relative path is resolved against the process's working directory.
     /// Example: "C:/FhirData/exports" or "/var/fhir/exports"
     /// </summary>
     public string? RootDirectory { get; set; }

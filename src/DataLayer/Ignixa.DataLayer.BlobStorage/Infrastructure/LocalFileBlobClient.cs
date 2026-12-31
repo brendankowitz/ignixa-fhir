@@ -52,8 +52,8 @@ public partial class LocalFileBlobClient : IBlobStorageClient
         IOptions<LocalFileBlobStorageOptions> options,
         ILogger<LocalFileBlobClient> logger)
     {
-        _rootDirectory = options.Value.RootDirectory
-            ?? throw new ArgumentException("RootDirectory must be specified in LocalFileBlobStorageOptions", nameof(options));
+        _rootDirectory = Path.GetFullPath(options.Value.RootDirectory
+            ?? throw new ArgumentException("RootDirectory must be specified in LocalFileBlobStorageOptions", nameof(options)));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
 
         // Ensure root directory exists
@@ -150,14 +150,17 @@ public partial class LocalFileBlobClient : IBlobStorageClient
     public Task<List<string>> ListBlobsAsync(string pathPrefix, CancellationToken cancellationToken = default)
     {
         var fullPrefix = GetFullPath(pathPrefix);
-        var directory = Path.GetDirectoryName(fullPrefix) ?? _rootDirectory;
+
+        // A prefix naming the root itself lists the root; its parent directory is outside it.
+        var isRoot = Path.GetRelativePath(_rootDirectory, fullPrefix) == ".";
+        var directory = isRoot ? _rootDirectory : Path.GetDirectoryName(fullPrefix) ?? _rootDirectory;
 
         if (!Directory.Exists(directory))
         {
             return Task.FromResult(new List<string>());
         }
 
-        var searchPattern = Path.GetFileName(fullPrefix);
+        var searchPattern = isRoot ? "*" : Path.GetFileName(fullPrefix);
         if (string.IsNullOrEmpty(searchPattern))
         {
             searchPattern = "*";
@@ -196,12 +199,21 @@ public partial class LocalFileBlobClient : IBlobStorageClient
 
         // Ensure the resolved path is within the root directory (security check)
         var resolvedPath = Path.GetFullPath(fullPath);
-        if (!resolvedPath.StartsWith(_rootDirectory, StringComparison.OrdinalIgnoreCase))
+        if (!IsWithinRoot(resolvedPath))
         {
             throw new InvalidOperationException($"Path traversal detected: {relativePath}");
         }
 
         return resolvedPath;
+    }
+
+    // Compared by path segment, so a sibling directory whose name starts with the root's is outside it.
+    private bool IsWithinRoot(string resolvedPath)
+    {
+        var relative = Path.GetRelativePath(_rootDirectory, resolvedPath);
+        return !Path.IsPathRooted(relative)
+            && relative != ".."
+            && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 }
 
