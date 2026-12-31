@@ -104,6 +104,9 @@ public static class IssueTemplates
     /// <summary>A coded value outside an example binding's ValueSet: the terminology service's message.</summary>
     public static IssueTemplate BindingExampleMiss { get; } = new("binding-example-miss", "{0}", 1);
 
+    /// <summary>A coded value outside a preferred binding's ValueSet: the terminology service's message.</summary>
+    public static IssueTemplate BindingPreferredMiss { get; } = new("binding-preferred-miss", "{0}", 1);
+
     /// <summary>A binding the terminology service could not check: the service's message.</summary>
     public static IssueTemplate BindingNotChecked { get; } = new("binding-not-checked", "{0}", 1);
 
@@ -166,7 +169,7 @@ public static class IssueTemplates
         TypeJsonKind, TypeTooLong, TypeInvalidValue, TypePrimitiveRule, ChoiceMultiple, ChoiceMissingType, ChoiceInvalidType,
         ChoicePrimitiveInvalid, UnknownProperty, UnknownPropertyUntyped, ReferenceFormat, ReferenceUnresolved, ReferenceTargetType,
         ReferenceTypeMismatch, ReferenceTargetUndeterminable, ReferenceTargetDisplayOnly, ReferenceTargetProfileNotLoaded,
-        BindingRequiredTextOnly, BindingCodeInvalid, BindingExampleMiss, BindingNotChecked, BindingTerminologyError,
+        BindingRequiredTextOnly, BindingCodeInvalid, BindingExampleMiss, BindingPreferredMiss, BindingNotChecked, BindingTerminologyError,
         CodingWithoutSystemOrCode, CodingSystemNotAbsolute, ProfileNotResolved, ExtensionExampleUrl,
         ExtensionDefinitionNotLoaded, ExtensionSliceNotValidated, EntryResourceTypeUnknown, ExtensionContextMismatch,
         ExtensionModifierNotInModifierExtension, ExtensionNotModifierInModifierExtension, ExtensionContextFhirPathUnchecked,

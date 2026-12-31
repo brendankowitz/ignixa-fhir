@@ -181,6 +181,32 @@ public class BindingCheckTests : IClassFixture<BindingCheckTests.SchemaProviderF
 
     #endregion
 
+    #region Preferred Bindings at Full Depth
+
+    [Theory]
+    [InlineData("""{"resourceType":"Patient","gender":"anything"}""")]
+    [InlineData("""{"resourceType":"Patient","gender":{"coding":[{"system":"http://hl7.org/fhir/administrative-gender","code":"anything"}]}}""")]
+    public void GivenPreferredBindingMissAtFullDepth_WhenValidating_ThenInformationIsReportedWithoutFailing(string json)
+    {
+        // Arrange
+        var check = new BindingCheck(
+            "gender",
+            "http://hl7.org/fhir/ValueSet/administrative-gender",
+            "Preferred",
+            _terminologyService);
+        var element = JsonNodeSourceNode.Create(JsonNode.Parse(json)).ToElement(TestSchemaProvider.GetR4Schema());
+        var settings = new ValidationSettings { Depth = ValidationDepth.Full };
+
+        // Act
+        var result = check.Validate(element, settings, ValidationState.ForRoot(element));
+
+        // Assert
+        Assert.True(result.IsValid);
+        var issue = Assert.Single(result.Issues);
+        Assert.Equal(IssueSeverity.Information, issue.Severity);
+    }
+
+    #endregion
     #region CodeableConcept with Multiple Codings
 
     [Fact]
