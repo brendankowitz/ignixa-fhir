@@ -7,6 +7,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
+case "${1:-4}" in 3 | 4) ;; *) echo "The argument is 3 or 4." >&2; exit 2 ;; esac
 dotnet build "$here/verifier" -c Release -v quiet --nologo -p:DisableGitVersion=true || exit 2
 status=0
 dotnet "$here/verifier/bin/Release/net10.0/SqlOnFhirViewRowsVerifier.dll" "$here/known-findings.txt" "${1:-4}" || status=$?

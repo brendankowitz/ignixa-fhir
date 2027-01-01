@@ -10,7 +10,7 @@ image="mcr.microsoft.com/mssql/server@sha256:5ab08dea5af8a9f3ebf207b71a08f235bd4
 dotnet build "$here/verifier" -c Release -v quiet --nologo -p:DisableGitVersion=true || exit 2
 
 if [ -z "${IGNIXA_LOWERING_SQL:-}" ]; then
-    . "$here/../container-cli.sh"
+    . "$here/../container-cli.sh" || exit 2
     MSSQL_SA_PASSWORD="Aa1-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
     export MSSQL_SA_PASSWORD
     container="$(container_cli run -d --rm --memory 3g -p 127.0.0.1::1433 \

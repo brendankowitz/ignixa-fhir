@@ -11,7 +11,7 @@ tree="$here/.scratch/tree"
 log="$tree/$skill/.scratch/replay.log"
 trap 'rm -rf "$tree"' EXIT
 rm -rf "$tree" && mkdir -p "$tree"
-(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build test "$skill" ':(glob)*' \
+(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build test "$skill" .github/skills/container-cli.sh ':(glob)*' \
     | tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$tree"
 [ $# -gt 0 ] || set -- "$here"/mutations/*.patch
 

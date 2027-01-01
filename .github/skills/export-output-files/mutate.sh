@@ -12,7 +12,7 @@ tree="$here/.scratch/tree"
 log="$here/.scratch/mutate.log"
 trap 'rm -rf "$tree"' EXIT
 rm -rf "$tree" && mkdir -p "$tree"
-(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build "$skill" ':(glob)*' \
+(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build "$skill" .github/skills/container-cli.sh ':(glob)*' \
     | tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$tree"
 [ $# -gt 0 ] || set -- break-publish-after-one-partition fix-file-per-delivery fix-replace-file
 

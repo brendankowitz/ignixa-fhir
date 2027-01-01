@@ -59,6 +59,7 @@ Read each `replay.sh` line, not only the exit code:
 
 - `uninterrupted` must be `CORRECT`. If it is `WRONG`, a change broke plain exports.
 - `missing` above 0 is always a new defect. Today's finding only repeats.
+- `missing files` above 0 means the manifest names a file that does not exist. That is always a new defect.
 - `malformed lines` above 0 after `crash` means the kill cut a local append in half. It appears in some runs.
 
 Server logs stay in `.scratch/replay/`. Read TLC output with the `/statechart` skill.

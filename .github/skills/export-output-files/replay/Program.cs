@@ -156,11 +156,20 @@ bool Report(string scenario, JsonNode? manifest)
     long lines = 0;
     var malformed = 0;
     var wrongCounts = 0;
+    var missingFiles = 0;
     foreach (var entry in manifest["output"]!.AsArray())
     {
         var count = entry!["count"]!.GetValue<long>();
+        var path = new Uri(entry["url"]!.GetValue<string>()).LocalPath;
+        promised += count;
+        if (!File.Exists(path))
+        {
+            missingFiles++;
+            continue;
+        }
+
         long inFile = 0;
-        foreach (var line in File.ReadLines(new Uri(entry["url"]!.GetValue<string>()).LocalPath))
+        foreach (var line in File.ReadLines(path))
         {
             inFile++;
             try
@@ -174,16 +183,16 @@ bool Report(string scenario, JsonNode? manifest)
             }
         }
 
-        promised += count;
         lines += inFile;
         wrongCounts += count == inFile ? 0 : 1;
     }
 
     var missing = ids.Count(id => !seen.ContainsKey(id));
     var repeated = seen.Count(pair => pair.Value > 1);
-    var correct = missing == 0 && repeated == 0 && malformed == 0 && wrongCounts == 0 && seen.Count == ids.Length;
+    var correct = missing == 0 && repeated == 0 && malformed == 0 && wrongCounts == 0 && missingFiles == 0 && seen.Count == ids.Length;
     Console.WriteLine($"{(correct ? "CORRECT" : "WRONG  ")} {scenario}: stored {ids.Length}, manifest counts {promised}, lines in files {lines}, " +
-        $"missing {missing}, repeated {repeated}, malformed lines {malformed}, files whose count is wrong {wrongCounts}");
+        $"missing {missing}, repeated {repeated}, malformed lines {malformed}, files whose count is wrong {wrongCounts}, " +
+        $"missing files {missingFiles}");
     return correct;
 }
 

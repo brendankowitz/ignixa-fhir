@@ -12,7 +12,7 @@ scratch="$here/.scratch/tree"
 trap 'rm -rf "$here/.scratch"' EXIT
 rm -rf "$here/.scratch"
 mkdir -p "$scratch"
-(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build "$skill" ':(glob)*' \
+(cd "$root" && git ls-files -z -co --exclude-standard -- src eng build "$skill" .github/skills/container-cli.sh ':(glob)*' \
     | tar --null --ignore-failed-read -T - -cf -) | tar -xf - -C "$scratch"
 
 if [ $# -eq 0 ]; then

@@ -16,7 +16,7 @@ container=""
 trap '[ -z "$container" ] || container_cli rm -f "$container" >/dev/null; rm -rf "$work/blobs"' EXIT
 
 if [ -z "${TEST_SQL_CONNECTION_STRING:-}" ]; then
-    . "$here/../container-cli.sh"
+    . "$here/../container-cli.sh" || exit 2
     MSSQL_SA_PASSWORD="Aa1-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
     export MSSQL_SA_PASSWORD
     # This image hangs in its own collation change in half or more of cold starts, so a hung server is replaced.
