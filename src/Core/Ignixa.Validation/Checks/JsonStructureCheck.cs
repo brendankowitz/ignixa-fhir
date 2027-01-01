@@ -23,21 +23,17 @@ public class JsonStructureCheck : IValidationCheck, ISingletonCheck
     /// <returns>A validation result indicating success or failure.</returns>
     public ValidationResult Validate(IElement element, ValidationSettings settings, ValidationState state)
     {
-        var issues = new List<ValidationIssue>();
-
         // IElement uses InstanceType to get the resource type
         var resourceType = element.InstanceType;
 
         if (string.IsNullOrEmpty(resourceType) || resourceType == "root")
         {
-            issues.Add(ValidationIssue.InvariantFailure(
+            return ValidationResult.Failure(ValidationIssue.InvariantFailure(
                 "structure-1",
                 "Resource must have a 'resourceType' property",
                 element.Location ?? element.InstanceType ?? "root"));
         }
 
-        return issues.Any()
-            ? ValidationResult.Failure(issues)
-            : ValidationResult.Success();
+        return ValidationResult.Success();
     }
 }

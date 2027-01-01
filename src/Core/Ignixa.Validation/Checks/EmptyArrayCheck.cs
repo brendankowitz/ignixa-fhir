@@ -35,7 +35,7 @@ public sealed class EmptyArrayCheck : IValidationCheck, ISingletonCheck
     /// <inheritdoc />
     public ValidationResult Validate(IElement element, ValidationSettings settings, ValidationState state)
     {
-        if (element.Meta<JsonNode>() is not JsonObject root)
+        if (element.Meta<JsonNode>() is not JsonObject root || !HasEmptyArray(root))
         {
             return ValidationResult.Success();
         }
@@ -44,6 +44,46 @@ public sealed class EmptyArrayCheck : IValidationCheck, ISingletonCheck
         WalkObject(root, element.InstanceType, issues);
 
         return issues.Count > 0 ? ValidationResult.Failure(issues) : ValidationResult.Success();
+    }
+
+    private static bool HasEmptyArray(JsonObject obj)
+    {
+        foreach (var (key, value) in obj)
+        {
+            if (value is null || string.Equals(key, "resourceType", StringComparison.Ordinal)
+                || string.Equals(key, "contained", StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            switch (value)
+            {
+                case JsonArray array when HasEmptyArray(array):
+                    return true;
+                case JsonObject nested when !nested.ContainsKey("resourceType") && HasEmptyArray(nested):
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool HasEmptyArray(JsonArray array)
+    {
+        if (array.Count == 0)
+        {
+            return true;
+        }
+
+        for (var i = 0; i < array.Count; i++)
+        {
+            if (array[i] is JsonObject item && HasEmptyArray(item))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     private static void WalkObject(JsonObject obj, string path, List<ValidationIssue> issues)

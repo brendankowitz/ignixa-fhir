@@ -84,18 +84,30 @@ public sealed class ChoiceVariantNestedCheck : IValidationCheck
         // Issues propagate regardless of the nested result's validity: gating on !IsValid would
         // drop every non-failing Warning raised inside the variant, including the engine-refusal
         // warnings that exist to be reported without failing the resource.
-        var issues = new List<ValidationIssue>();
+        List<ValidationIssue>? issues = null;
         var isValid = true;
         for (var i = 0; i < variantNodes.Count; i++)
         {
-            var location = _isCollection ? $"{_variantName}[{i}]" : _variantName;
-            var nestedState = descended.WithLocation(location);
+            var nestedState = _isCollection
+                ? descended.WithIndexedLocation(_variantName, i)
+                : descended.WithLocation(_variantName);
             var nestedResult = _variantSchema.Validate(variantNodes[i], settings, nestedState);
-            issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
-                variantNodes[i].Location, $"'{location}' ({_variantSchema.ResourceType})"));
-            isValid &= nestedResult.IsValid;
+            if (nestedResult.Issues.Count > 0)
+            {
+                issues ??= [];
+                issues.AddRange(nestedResult.Issues);
+                isValid &= nestedResult.IsValid;
+            }
+            else if (!nestedResult.IsValid)
+            {
+                issues ??= [];
+                var location = _isCollection ? $"{_variantName}[{i}]" : _variantName;
+                issues.AddRange(nestedResult.IssuesOrSynthesizedFailure(
+                    variantNodes[i].Location, $"'{location}' ({_variantSchema.ResourceType})"));
+                isValid = false;
+            }
         }
 
-        return new ValidationResult(isValid, issues);
+        return issues is null ? ValidationResult.Success() : new ValidationResult(isValid, issues);
     }
 }
