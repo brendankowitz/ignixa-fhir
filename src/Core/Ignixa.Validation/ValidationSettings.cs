@@ -14,9 +14,39 @@ namespace Ignixa.Validation;
 public class ValidationSettings
 {
     /// <summary>
+    /// The default maximum length of a FHIR resource ID per the FHIR specification (64 characters).
+    /// </summary>
+    public const int DefaultMaxResourceIdLength = 64;
+
+    /// <summary>
+    /// The maximum configurable resource ID length accepted by <see cref="ValidationSettings"/>.
+    /// </summary>
+    public const int MaxAllowedResourceIdLength = 4096;
+
+    private int _maxResourceIdLength = DefaultMaxResourceIdLength;
+
+    /// <summary>
     /// Gets or sets the validation depth to execute (Minimal/Spec/Full).
     /// </summary>
     public ValidationDepth Depth { get; set; } = ValidationDepth.Spec;
+
+    /// <summary>
+    /// Gets or sets the maximum allowed length for FHIR resource IDs and reference IDs.
+    /// Defaults to <see cref="DefaultMaxResourceIdLength"/> (64) per the FHIR specification.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// Thrown when set to a value less than 1 or greater than <see cref="MaxAllowedResourceIdLength"/>.
+    /// </exception>
+    public int MaxResourceIdLength
+    {
+        get => _maxResourceIdLength;
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, 1);
+            ArgumentOutOfRangeException.ThrowIfGreaterThan(value, MaxAllowedResourceIdLength);
+            _maxResourceIdLength = value;
+        }
+    }
 
     /// <summary>
     /// Gets or sets a value indicating whether terminology validation should be performed.

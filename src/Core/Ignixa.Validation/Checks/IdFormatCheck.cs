@@ -3,7 +3,6 @@
 //     Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // </copyright>
 
-using System.Text.RegularExpressions;
 using Ignixa.Abstractions;
 using Ignixa.Validation.Abstractions;
 
@@ -11,13 +10,11 @@ namespace Ignixa.Validation.Checks;
 
 /// <summary>
 /// Validates FHIR resource ID format.
-/// Per FHIR spec: [A-Za-z0-9\-\.]{1,64}
+/// Per FHIR spec: [A-Za-z0-9\-\.]{1,64} (configurable via <see cref="ValidationSettings.MaxResourceIdLength"/>).
 /// Tier 1 (Fast) validator.
 /// </summary>
 public class IdFormatCheck : IValidationCheck
 {
-    private static readonly Regex IdPattern = new(@"^[A-Za-z0-9\-\.]{1,64}$", RegexOptions.Compiled);
-
     /// <summary>
     /// Validates that resource ID matches FHIR format requirements.
     /// </summary>
@@ -41,12 +38,13 @@ public class IdFormatCheck : IValidationCheck
             return ValidationResult.Success(); // Empty is handled by CardinalityCheck if required
         }
 
-        if (!IdPattern.IsMatch(id))
+        int maxLength = settings.MaxResourceIdLength;
+        if (!FhirIdValidator.IsValid(id, maxLength))
         {
             return ValidationResult.Failure(
                 ValidationIssue.InvariantFailure(
                     "id-1",
-                    $"Resource ID '{id}' is not valid. Must match pattern: [A-Za-z0-9\\-\\.]{{1,64}}",
+                    $"Resource ID '{id}' is not valid. Must match pattern: [A-Za-z0-9\\-\\.]{{1,{maxLength}}}",
                     idNode.Location));
         }
 
