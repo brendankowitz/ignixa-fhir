@@ -36,38 +36,45 @@ public class JsonNodeSourceNodeChildrenTests
     }
 
     [Fact]
-    public void GivenConcurrentFirstReaders_WhenChildrenQueried_ThenAllReceiveTheSameChildList()
+    public void GivenConcurrentFirstReadersOfANestedObject_WhenChildrenQueried_ThenAllReceiveTheSameCompleteChildList()
     {
         // Arrange
         const int Readers = 8;
         const int Nodes = 200;
-        // Many properties widen the window in which first readers build the child cache at the same time.
-        string json = "{\"resourceType\":\"Observation\",\"status\":\"final\","
+        // The nested object is reached but never read, so its JsonObject builds its property dictionary, and the
+        // navigator its child cache, during the concurrent first reads. Many properties widen that window.
+        string[] expectedNames = ["text", .. Enumerable.Range(0, 100).Select(i => $"p{i}")];
+        string json = "{\"resourceType\":\"Observation\",\"code\":{\"text\":\"hr\","
             + string.Join(",", Enumerable.Range(0, 100).Select(i => $"\"p{i}\":\"v{i}\""))
-            + "}";
+            + "}}";
         var unshared = 0;
+        var incomplete = 0;
 
         // Act
         for (int n = 0; n < Nodes; n++)
         {
-            ISourceNavigator node = JsonNodeSourceNode.Create(JsonNode.Parse(json));
-            var lists = new IEnumerable<ISourceNavigator>[Readers];
+            ISourceNavigator code = JsonNodeSourceNode.Create(JsonNode.Parse(json)).Children("code").Single();
+            var textLists = new IEnumerable<ISourceNavigator>[Readers];
+            var names = new string[Readers][];
             using var start = new Barrier(Readers);
             Thread[] threads = Enumerable.Range(0, Readers)
                 .Select(i => new Thread(() =>
                 {
                     start.SignalAndWait();
-                    lists[i] = node.Children("status");
+                    textLists[i] = code.Children("text");
+                    names[i] = code.Children().Select(c => c.Name).ToArray();
                 }))
                 .ToArray();
             Array.ForEach(threads, t => t.Start());
             Array.ForEach(threads, t => t.Join());
 
-            IEnumerable<ISourceNavigator> published = node.Children("status");
-            unshared += lists.Count(list => !ReferenceEquals(list, published));
+            IEnumerable<ISourceNavigator> published = code.Children("text");
+            unshared += textLists.Count(list => !ReferenceEquals(list, published));
+            incomplete += names.Count(readerNames => !readerNames.SequenceEqual(expectedNames));
         }
 
         // Assert
         unshared.ShouldBe(0);
+        incomplete.ShouldBe(0);
     }
 }
