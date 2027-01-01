@@ -142,6 +142,7 @@ public class ElementSearchIndexerTests
 
     [Theory]
     [InlineData("%rootResource.id", "o1")]
+    [InlineData("%resource.id", "o1")]
     [InlineData("resolve().id", "p1")]
     [InlineData("getResourceKey()", "Observation/o1")]
     public void GivenACompositeComponentReadingTheRootResource_WhenExtracted_ThenItSeesTheIndexedResource(string componentExpression, string expected)
