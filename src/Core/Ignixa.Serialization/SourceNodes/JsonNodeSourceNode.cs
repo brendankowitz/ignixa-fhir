@@ -132,7 +132,7 @@ public class JsonNodeSourceNode : ISourceNavigator
         // Handle choice type suffix (e.g., "value*" matches "valueString", "valueCode", etc.)
         if (name.EndsWith(ChoiceTypeSuffix))
         {
-            ReadOnlySpan<char> matchPrefix = name.AsSpan(0, name.Length - 1);
+            ReadOnlySpan<char> matchPrefix = name.AsSpan().TrimEnd(ChoiceTypeSuffix);
             List<ISourceNavigator>? matches = null;
             foreach (KeyValuePair<string, Lazy<IEnumerable<ISourceNavigator>>> node in cachedNodes)
             {

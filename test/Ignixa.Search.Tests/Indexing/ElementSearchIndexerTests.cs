@@ -5,6 +5,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 using Ignixa.Abstractions;
+using Ignixa.FhirPath.Evaluation;
 using Ignixa.Search.Definition;
 using Ignixa.Search.Indexing;
 using Ignixa.Search.Indexing.Converters;
@@ -81,6 +82,7 @@ public class ElementSearchIndexerTests
                 [("code", typeof(StringSearchValue))] = new ConstantConverter("code", typeof(StringSearchValue), e => [new StringSearchValue(e.Value?.ToString() ?? string.Empty)]),
             }));
         IElement observation = JsonSourceNodeFactory.Parse(ObservationWithTwoCodings).ToElement(Schema);
+        ShouldYieldOnceThenThrow(observation, YieldThenFailCodings + ".code");
 
         // Act
         IReadOnlyCollection<SearchIndexEntry> entries = indexer.Extract(observation, SearchExtractionOptions.Default);
@@ -103,6 +105,7 @@ public class ElementSearchIndexerTests
                 [("uri", typeof(StringSearchValue))] = new ConstantConverter("uri", typeof(StringSearchValue), e => [new StringSearchValue(e.Value?.ToString() ?? string.Empty)]),
             }));
         IElement observation = JsonSourceNodeFactory.Parse(ObservationWithTwoCodings).ToElement(Schema);
+        ShouldYieldOnceThenThrow(observation, YieldThenFailCodings);
 
         // Act
         IReadOnlyCollection<SearchIndexEntry> entries = indexer.Extract(observation, SearchExtractionOptions.Default);
@@ -224,6 +227,13 @@ public class ElementSearchIndexerTests
         var reference = (ReferenceSearchValue)entries.Single().Value;
         reference.ResourceType.ShouldBe(expectedType);
         reference.ResourceId.ShouldBe("p1");
+    }
+
+    private static void ShouldYieldOnceThenThrow(IElement resource, string expression)
+    {
+        using IEnumerator<IElement> results = resource.Select(expression).GetEnumerator();
+        results.MoveNext().ShouldBeTrue();
+        Should.Throw<FhirPathEvaluationException>(() => results.MoveNext());
     }
 
     private static SearchParameterInfo CodingComposite(string expression)

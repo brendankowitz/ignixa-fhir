@@ -94,6 +94,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         };
 
         IEnumerable<SearchParameterInfo> searchParameters = _searchParameterDefinitionManager.GetSearchParameters(resource.InstanceType);
+        string resourceIdentity = DescribeResource(resource);
 
         foreach (SearchParameterInfo searchParameter in searchParameters)
         {
@@ -101,7 +102,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             if (IntrinsicSearchParameters.IsIntrinsicCode(searchParameter.Code))
                 continue;
 
-            var scope = new ExtractionScope(searchParameter, resource, options);
+            var scope = new ExtractionScope(searchParameter.DiagnosticIdentifier, resource.InstanceType, resourceIdentity, options);
             if (searchParameter.Type == SearchParamType.Composite)
                 ProcessCompositeSearchParameter(searchParameter, resource, context, scope, entries);
             else
@@ -535,7 +536,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     private static void ThrowIfStrict(ExtractionScope scope, string stage, Exception failure)
     {
         if (scope.Options.FailureMode == SearchIndexingFailureMode.ThrowOnFailure)
-            throw new SearchIndexingException(scope.SearchParameter.DiagnosticIdentifier, scope.Resource.InstanceType, stage, failure);
+            throw new SearchIndexingException(scope.SearchParameter, scope.ResourceType, stage, failure);
     }
 
     /// <summary>
@@ -613,17 +614,13 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     /// The parameter being extracted, which a strict failure names. A composite component's failure names the composite,
     /// which declares the component expression; the component's definition only types its values.
     /// </param>
-    /// <param name="Resource">The resource being indexed.</param>
+    /// <param name="ResourceType">The type of the resource being indexed.</param>
+    /// <param name="ResourceIdentity">
+    /// The "ResourceType/id" label every failure is logged with. Without it the logs name an expression and a type
+    /// but not which resource carried them, so a resource left unindexed cannot be found again to reindex it.
+    /// </param>
     /// <param name="Options">This call's failure handling.</param>
-    private readonly record struct ExtractionScope(SearchParameterInfo SearchParameter, IElement Resource, SearchExtractionOptions Options)
-    {
-        /// <summary>
-        /// The "ResourceType/id" label every failure is logged with. Without it the logs name an expression and a type
-        /// but not which resource carried them, so a resource left unindexed cannot be found again to reindex it.
-        /// Built on demand because only failure and skip logs read it.
-        /// </summary>
-        public string ResourceIdentity => DescribeResource(Resource);
-    }
+    private readonly record struct ExtractionScope(string SearchParameter, string ResourceType, string ResourceIdentity, SearchExtractionOptions Options);
 
     private static partial class Log
     {

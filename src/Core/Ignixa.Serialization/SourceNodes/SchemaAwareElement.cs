@@ -429,7 +429,14 @@ internal class SchemaAwareElement : IElement
             return Array.Empty<IElement>();
         }
 
-        return WrapChildren(_source.Children(name + "*"));
+        // JsonNodeSourceNode answers the "name*" filter without building every child. Other navigators, subclasses
+        // included, are filtered here: not all honour "*" (Firely's PocoNode ignores it for unmapped elements).
+        if (_source.GetType() == typeof(JsonNodeSourceNode))
+        {
+            return WrapChildren(_source.Children(name + "*"));
+        }
+
+        return WrapChildrenWithPrefix(_source.Children(), name);
     }
 
     private IReadOnlyList<IElement> WrapChildren(IEnumerable<ISourceNavigator> sourceChildren)
@@ -455,6 +462,21 @@ internal class SchemaAwareElement : IElement
         {
             result ??= [];
             result.Add(WrapChild(child));
+        }
+
+        return result is null ? Array.Empty<IElement>() : result.ToArray();
+    }
+
+    private IReadOnlyList<IElement> WrapChildrenWithPrefix(IEnumerable<ISourceNavigator> sourceChildren, string prefix)
+    {
+        List<IElement>? result = null;
+        foreach (var child in sourceChildren)
+        {
+            if (child.Name.Length > prefix.Length && child.Name.StartsWith(prefix, StringComparison.Ordinal))
+            {
+                result ??= [];
+                result.Add(WrapChild(child));
+            }
         }
 
         return result is null ? Array.Empty<IElement>() : result.ToArray();

@@ -257,6 +257,28 @@ public class SchemaAwareElementChildrenTests
     }
 
     [Fact]
+    public void GivenADerivedNavigatorWithoutPrefixFiltering_WhenChildrenQueriedByBaseName_ThenResolvesTheChoice()
+    {
+        // Arrange
+        JsonObject root = JsonNode.Parse("""
+            {
+              "resourceType": "Observation",
+              "id": "obs-exact-only",
+              "status": "final",
+              "code": { "text": "hr" },
+              "valueString": "normal"
+            }
+            """).AsObject();
+        IElement element = new ExactNameNavigator(root).ToElement(_r4Provider);
+
+        // Act
+        IReadOnlyList<IElement> value = element.Children("value");
+
+        // Assert
+        value.ShouldHaveSingleItem().Name.ShouldBe("valueString");
+    }
+
+    [Fact]
     public void GivenADerivedNavigatorThatHidesAChoiceValue_WhenChildrenQueriedByBaseName_ThenTheValueStaysHidden()
     {
         // Arrange
@@ -303,6 +325,14 @@ public class SchemaAwareElementChildrenTests
     {
         IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name) =>
             Children(name).Where(child => child.Name != hiddenName);
+    }
+
+    // Matches exact names only and ignores the "*" prefix filter, as Firely's PocoNode does for unmapped elements.
+    private sealed class ExactNameNavigator(JsonObject root)
+        : JsonNodeSourceNode(null, root, "Observation", null, "Observation"), ISourceNavigator
+    {
+        IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name) =>
+            name is null ? Children() : Children().Where(child => child.Name == name);
     }
 
     // Package-backed schemas name a choice element "value[x]" rather than "value".

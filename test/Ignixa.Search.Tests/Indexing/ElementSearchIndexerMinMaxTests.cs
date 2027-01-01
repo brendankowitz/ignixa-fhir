@@ -86,7 +86,7 @@ public class ElementSearchIndexerMinMaxTests
     public void GivenDateTimeRangeEntriesWithDistinctMinAndMaxBounds_WhenMarkingMinMax_ThenMinAndMaxAreMarkedIndependently()
     {
         var dateParam = new SearchParameterInfo("date", "date", SearchParamType.Date, DateParamUrl);
-        var earliestStart = new DateTimeSearchValue(PartialDateTime.Parse("2020-01-01"), PartialDateTime.Parse("2021-06-01"));
+        var earliestStart = new DateTimeSearchValue(PartialDateTime.Parse("2020-01-01"), PartialDateTime.Parse("2024-06-01"));
         var middle = new DateTimeSearchValue(PartialDateTime.Parse("2021-01-01"), PartialDateTime.Parse("2022-01-01"));
         var latestEnd = new DateTimeSearchValue(PartialDateTime.Parse("2020-06-01"), PartialDateTime.Parse("2025-12-31"));
 
