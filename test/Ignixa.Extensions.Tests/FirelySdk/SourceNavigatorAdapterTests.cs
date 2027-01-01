@@ -333,6 +333,33 @@ public class SourceNavigatorAdapterTests
     }
 
     [Fact]
+    public void GivenAPocoNodeWithAnUnmappedChoiceElement_WhenChildrenQueriedByBaseName_ThenResolvesTheChoice()
+    {
+        // Arrange
+        // R4's Observation has no instantiates[x]: the deserializer reports it but keeps it on the partial resource,
+        // where PocoNode answers exact names only and ignores the "instantiates*" prefix filter.
+        var json = """
+            {
+                "resourceType": "Observation",
+                "status": "final",
+                "code": { "text": "Test" },
+                "instantiatesCanonical": "http://example.org/plan"
+            }
+            """;
+        var deserializer = new FhirJsonDeserializer(new DeserializerSettings());
+        Assert.False(deserializer.TryDeserializeResource(json, out var resource, out _));
+        SdkISourceNode pocoNode = Hl7.Fhir.Model.BaseExtensions.ToPocoNode(resource!, Hl7.Fhir.Model.ModelInfo.ModelInspector);
+        Assert.Empty(pocoNode.Children("instantiates*"));
+        var element = pocoNode.ToElement(new R5CoreSchemaProvider());
+
+        // Act
+        var children = element.Children("instantiates");
+
+        // Assert
+        Assert.Equal("instantiatesCanonical", Assert.Single(children).Name);
+    }
+
+    [Fact]
     public void GivenSourceNodeWithNestedElements_WhenNavigating_ThenPreservesStructure()
     {
         // Arrange

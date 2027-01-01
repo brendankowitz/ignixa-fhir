@@ -393,6 +393,36 @@ public class SearchIndexerFailureContainmentTests
         AssertLocalEvaluationFailure(parameter, "subject", element);
     }
 
+    [Theory]
+    [InlineData("Patient", 1)]
+    [InlineData("Group", 0)]
+    public void GivenAnAdapterReportingResourceReference_WhenTargetsAreFiltered_ThenOnlyAReferenceToAnAllowedTargetIsIndexed(string target, int expectedEntries)
+    {
+        // Arrange
+        _searchParameterDefinitionManager.AddNewSearchParameters([ResourceJsonNode.Parse($$"""
+            {
+              "resourceType": "SearchParameter",
+              "id": "subject-target",
+              "url": "http://example.org/fhir/SearchParameter/subject-target",
+              "name": "subject-target",
+              "status": "active",
+              "code": "subject-target",
+              "base": [ "Observation" ],
+              "type": "reference",
+              "expression": "Observation.subject",
+              "target": [ "{{target}}" ]
+            }
+            """).ToElement(_schemaProvider)]);
+        var element = new FailingChildElement(ObservationJson().ToElement(_schemaProvider), "never-read",
+            new InvalidOperationException("not read"), referenceTypeName: "ResourceReference");
+
+        // Act
+        var indices = CreateIndexer(_loggerFactory).Extract(element);
+
+        // Assert
+        indices.Count(i => i.SearchParameter.Code == "subject-target").ShouldBe(expectedEntries);
+    }
+
     private void AssertLocalEvaluationFailure(SearchParameterInfo parameter, string expectedCode, IElement? element = null)
     {
         var indexer = LocalIndexer(parameter, Substitute.For<IReferenceToElementResolver>());

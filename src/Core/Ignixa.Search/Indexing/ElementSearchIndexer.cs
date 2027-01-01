@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using EnsureThat;
 using Ignixa.FhirPath;
 using Microsoft.Extensions.Logging;
@@ -24,7 +25,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 {
     private readonly IElementToSearchValueConverterManager _fhirElementTypeConverterManager;
     private readonly ILogger<ElementSearchIndexer> _logger;
-    private readonly IReferenceToElementResolver _referenceToElementResolver;
+    private readonly Func<string, IElement> _resolveReference;
     private readonly ISupportedSearchParameterDefinitionManager _searchParameterDefinitionManager;
 
     /// <summary>
@@ -47,7 +48,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
         _searchParameterDefinitionManager = searchParameterDefinitionManager;
         _fhirElementTypeConverterManager = fhirElementTypeConverterManager;
-        _referenceToElementResolver = referenceToElementResolver;
+        _resolveReference = referenceToElementResolver.Resolve;
         _logger = logger;
     }
 
@@ -81,14 +82,18 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         // swallowed exception. See the remarks on TypeMatcher.EnsureSingletonInput for the full
         // interaction. Do not set Schema here without first exempting indexing from the singleton rule
         // by some other means.
+        //
+        // RootResource is set with Resource so Select does not clone the context for every expression. It also
+        // makes %rootResource, resolve() and getResourceKey() in a composite component expression see this
+        // resource rather than the composite's root element.
         var context = new FhirEvaluationContext
         {
-            ElementResolver = str => _referenceToElementResolver.Resolve(str),
-            Resource = resource
+            ElementResolver = _resolveReference,
+            Resource = resource,
+            RootResource = resource
         };
 
         IEnumerable<SearchParameterInfo> searchParameters = _searchParameterDefinitionManager.GetSearchParameters(resource.InstanceType);
-
         string resourceIdentity = DescribeResource(resource);
 
         foreach (SearchParameterInfo searchParameter in searchParameters)
@@ -99,9 +104,9 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
 
             var scope = new ExtractionScope(searchParameter.DiagnosticIdentifier, resource.InstanceType, resourceIdentity, options);
             if (searchParameter.Type == SearchParamType.Composite)
-                entries.AddRange(ProcessCompositeSearchParameter(searchParameter, resource, context, scope));
+                ProcessCompositeSearchParameter(searchParameter, resource, context, scope, entries);
             else
-                entries.AddRange(ProcessNonCompositeSearchParameter(searchParameter, resource, context, scope));
+                ProcessNonCompositeSearchParameter(searchParameter, resource, context, scope, entries);
         }
 
         MarkMinMaxValues(entries);
@@ -118,148 +123,183 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     /// docs/superpowers/plans/2026-07-18-search-indexer-min-max-flags.md's Global Constraints for the
     /// exact source method this mirrors.
     /// </summary>
-    internal static void MarkMinMaxValues(IReadOnlyCollection<SearchIndexEntry> searchIndices)
+    internal static void MarkMinMaxValues(IReadOnlyList<SearchIndexEntry> searchIndices)
     {
         // SearchParameterInfo groups by canonical URL, or by code, type and expression for local definitions.
-        var minValues = new Dictionary<SearchParameterInfo, ISupportSortSearchValue>();
-        var maxValues = new Dictionary<SearchParameterInfo, ISupportSortSearchValue>();
+        Dictionary<SearchParameterInfo, (ISupportSortSearchValue Min, ISupportSortSearchValue Max)> bounds = null;
 
-        foreach (SearchIndexEntry currentEntry in searchIndices)
+        for (int i = 0; i < searchIndices.Count; i++)
         {
-            if (currentEntry.Value is not ISupportSortSearchValue currentValue)
+            SearchIndexEntry currentEntry = searchIndices[i];
+            if (currentEntry.Value is not ISupportSortSearchValue currentValue
+                || currentEntry.SearchParameter.SortStatus == SortParameterStatus.Disabled)
             {
                 continue;
             }
 
-            SearchParameterInfo parameter = currentEntry.SearchParameter;
-            if (parameter.SortStatus == SortParameterStatus.Disabled)
+            bounds ??= new();
+            ref (ISupportSortSearchValue Min, ISupportSortSearchValue Max) parameterBounds =
+                ref CollectionsMarshal.GetValueRefOrAddDefault(bounds, currentEntry.SearchParameter, out bool exists);
+
+            if (!exists)
             {
+                parameterBounds = (currentValue, currentValue);
                 continue;
             }
 
-            if (!minValues.TryGetValue(parameter, out ISupportSortSearchValue existingMinValue) ||
-                currentValue.CompareTo(existingMinValue, ComparisonRange.Min) < 0)
+            if (currentValue.CompareTo(parameterBounds.Min, ComparisonRange.Min) < 0)
             {
-                minValues[parameter] = currentValue;
+                parameterBounds.Min = currentValue;
             }
 
-            if (!maxValues.TryGetValue(parameter, out ISupportSortSearchValue existingMaxValue) ||
-                currentValue.CompareTo(existingMaxValue, ComparisonRange.Max) > 0)
+            if (currentValue.CompareTo(parameterBounds.Max, ComparisonRange.Max) > 0)
             {
-                maxValues[parameter] = currentValue;
+                parameterBounds.Max = currentValue;
             }
         }
 
-        foreach (var (_, value) in minValues)
+        if (bounds is null)
         {
-            value.IsMin = true;
+            return;
         }
 
-        foreach (var (_, value) in maxValues)
+        foreach ((ISupportSortSearchValue min, ISupportSortSearchValue max) in bounds.Values)
         {
-            value.IsMax = true;
+            min.IsMin = true;
+            max.IsMax = true;
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
+    private void ProcessCompositeSearchParameter(
+        SearchParameterInfo searchParameter,
+        IElement resource,
+        EvaluationContext context,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
     {
         Debug.Assert(searchParameter?.Type == SearchParamType.Composite, "The search parameter must be composite.");
-
-        SearchParameterInfo compositeSearchParameterInfo = searchParameter;
 
         IReadOnlyList<IElement> rootObjects = SelectOrLog(
             resource, searchParameter.Expression, context, searchParameter.DiagnosticIdentifier, scope);
 
-        foreach (IElement rootObject in rootObjects)
+        for (int i = 0; i < rootObjects.Count; i++)
         {
-            int numberOfComponents = searchParameter.Component.Count;
-            bool skip = false;
-
-            var componentValues = new IReadOnlyList<ISearchValue>[numberOfComponents];
-
-            // For each object extracted from the expression, we will need to evaluate each component.
-            for (int i = 0; i < numberOfComponents; i++)
-            {
-                SearchParameterComponentInfo component = searchParameter.Component[i];
-
-                // First find the type of the component.
-                SearchParameterInfo componentSearchParameterDefinition = searchParameter.Component[i].ResolvedSearchParameter;
-
-                // Skip if the component's search parameter is not resolved
-                if (componentSearchParameterDefinition == null)
-                {
-                    Log.ComponentNullResolvedSearchParameter(_logger, i, searchParameter.Code);
-                    skip = true;
-                    break;
-                }
-
-                // Skip if the component expression is null or empty
-                if (string.IsNullOrEmpty(component.Expression))
-                {
-                    Log.ComponentNullOrEmptyExpression(_logger, i, searchParameter.Code);
-                    skip = true;
-                    break;
-                }
-
-                IReadOnlyList<ISearchValue> extractedComponentValues = ExtractCompositeComponentSearchValues(
-                    componentSearchParameterDefinition.DiagnosticIdentifier,
-                    componentSearchParameterDefinition.Type,
-                    componentSearchParameterDefinition.TargetResourceTypes,
-                    rootObject,
-                    component.Expression,
-                    context,
-                    scope);
-
-                // Filter out any search value that's not valid as a composite component.
-                extractedComponentValues = extractedComponentValues
-                    .Where(sv => sv.IsValidAsCompositeComponent)
-                    .ToArray();
-
-                if (!extractedComponentValues.Any())
-                {
-                    // One of the components didn't have any value and therefore it will not be indexed.
-                    skip = true;
-                    break;
-                }
-
-                componentValues[i] = extractedComponentValues;
-            }
-
-            if (skip)
-                continue;
-
-            yield return new SearchIndexEntry(compositeSearchParameterInfo, new CompositeIndexSearchValue(componentValues));
+            IReadOnlyList<ISearchValue>[] componentValues = ExtractCompositeComponents(searchParameter, rootObjects[i], context, scope);
+            if (componentValues != null)
+                entries.Add(new SearchIndexEntry(searchParameter, new CompositeIndexSearchValue(componentValues)));
         }
     }
 
-    private IEnumerable<SearchIndexEntry> ProcessNonCompositeSearchParameter(SearchParameterInfo searchParameter, IElement resource, EvaluationContext context, ExtractionScope scope)
+    /// <summary>
+    /// Evaluates every component against one object the composite's expression selected. Returns null when a
+    /// component is unresolved or has no value valid as a composite component, because then the object is not indexed.
+    /// </summary>
+    private IReadOnlyList<ISearchValue>[] ExtractCompositeComponents(
+        SearchParameterInfo searchParameter,
+        IElement rootObject,
+        EvaluationContext context,
+        ExtractionScope scope)
     {
-        EnsureArg.IsNotNull(searchParameter, nameof(searchParameter));
+        int numberOfComponents = searchParameter.Component.Count;
+        var componentValues = new IReadOnlyList<ISearchValue>[numberOfComponents];
+
+        for (int i = 0; i < numberOfComponents; i++)
+        {
+            SearchParameterComponentInfo component = searchParameter.Component[i];
+            SearchParameterInfo componentSearchParameterDefinition = component.ResolvedSearchParameter;
+
+            if (componentSearchParameterDefinition == null)
+            {
+                Log.ComponentNullResolvedSearchParameter(_logger, i, searchParameter.Code);
+                return null;
+            }
+
+            if (string.IsNullOrEmpty(component.Expression))
+            {
+                Log.ComponentNullOrEmptyExpression(_logger, i, searchParameter.Code);
+                return null;
+            }
+
+            IReadOnlyList<ISearchValue> extractedComponentValues = ExtractCompositeComponentSearchValues(
+                componentSearchParameterDefinition,
+                rootObject,
+                component.Expression,
+                context,
+                scope);
+
+            if (extractedComponentValues.Count == 0)
+                return null;
+
+            componentValues[i] = extractedComponentValues;
+        }
+
+        return componentValues;
+    }
+
+    private void ProcessNonCompositeSearchParameter(
+        SearchParameterInfo searchParameter,
+        IElement resource,
+        EvaluationContext context,
+        ExtractionScope scope,
+        List<SearchIndexEntry> entries)
+    {
         Debug.Assert(searchParameter.Type != SearchParamType.Composite, "The search parameter must be non-composite.");
 
         // Skip indexing for search parameters with empty or whitespace expressions
         if (string.IsNullOrWhiteSpace(searchParameter.Expression))
+            return;
+
+        string searchParameterDefinitionUrl = searchParameter.DiagnosticIdentifier;
+        IReadOnlyList<string> referenceTargetTypes = searchParameter.Type == SearchParamType.Reference && searchParameter.TargetResourceTypes?.Count > 0
+            ? searchParameter.TargetResourceTypes
+            : null;
+
+        // TODO: The expression for reference search parameters in Stu3 has issues.
+        // The reference search parameter could be pointing to an element that can be multiple types. For example,
+        // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
+        // Some search parameter could refer to this property but restrict to certain types. For example,
+        // Appointment's location search parameter is returned only when Appointment.participant.actor is Location element.
+        // The Stu3 expressions don't have this restriction so everything is being returned. This is addressed in R4 release (see
+        // http://community.fhir.org/t/expression-seems-incorrect-for-reference-search-parameter-thats-only-applicable-to-certain-types/916/2).
+        // Therefore, for now, we will need to compare the reference value itself (which can be internal or external references), and restrict
+        // the values ourselves. Reading the reference is evaluation, so the filter runs inside SelectOrLog.
+        IReadOnlyList<IElement> extractedValues = SelectOrLog(
+            resource, searchParameter.Expression, context, searchParameterDefinitionUrl, scope, referenceTargetTypes);
+
+        // For references, if the type is not specified in the reference string, we can set the type on the search value because
+        // in this case it can only be of one type.
+        string singleAllowedResourceType = referenceTargetTypes?.Count == 1 ? referenceTargetTypes[0] : null;
+
+        for (int i = 0; i < extractedValues.Count; i++)
         {
-            yield break;
+            IElement extractedValue = extractedValues[i];
+            if (string.IsNullOrEmpty(extractedValue.InstanceType))
+            {
+                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
+                continue;
+            }
+
+            if (!_fhirElementTypeConverterManager.TryGetConverter(extractedValue.InstanceType, GetSearchValueTypeForSearchParamType(searchParameter.Type), out IElementToSearchValueConverter converter))
+            {
+                Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, searchParameterDefinitionUrl);
+                continue;
+            }
+
+            IReadOnlyList<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, searchParameter.Expression, searchParameterDefinitionUrl, scope);
+            for (int j = 0; j < searchValues.Count; j++)
+            {
+                ISearchValue searchValue = WithSingleAllowedResourceType(searchValues[j], singleAllowedResourceType);
+                if (searchValue != null)
+                    entries.Add(new SearchIndexEntry(searchParameter, searchValue));
+            }
         }
-
-        SearchParameterInfo searchParameterInfo = searchParameter;
-
-        foreach (ISearchValue searchValue in ExtractSearchValues(
-                     searchParameter.DiagnosticIdentifier,
-                     searchParameter.Type,
-                     searchParameter.TargetResourceTypes,
-                     resource,
-                     searchParameter.Expression,
-                     context,
-                     scope))
-            yield return new SearchIndexEntry(searchParameterInfo, searchValue);
     }
 
+    /// <summary>
+    /// Returns the component's values that are valid as composite components.
+    /// </summary>
     private IReadOnlyList<ISearchValue> ExtractCompositeComponentSearchValues(
-        string searchParameterDefinitionUrl,
-        SearchParamType? componentDefinitionType,
-        IReadOnlyList<string> allowedReferenceResourceTypes,
+        SearchParameterInfo componentDefinition,
         IElement element,
         string fhirPathExpression,
         EvaluationContext context,
@@ -269,12 +309,15 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         // This ensures consistency between indexing and querying.
         // Only fall back to type inference if the definition type doesn't work.
 
-        var results = new List<ISearchValue>();
+        string searchParameterDefinitionUrl = componentDefinition.DiagnosticIdentifier;
+        IReadOnlyList<string> allowedReferenceResourceTypes = componentDefinition.TargetResourceTypes;
+        List<ISearchValue> results = null;
 
         IReadOnlyList<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope);
 
-        foreach (IElement extractedValue in extractedValues)
+        for (int i = 0; i < extractedValues.Count; i++)
         {
+            IElement extractedValue = extractedValues[i];
             if (string.IsNullOrEmpty(extractedValue.InstanceType))
             {
                 Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
@@ -282,7 +325,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             }
 
             // First, try using the component definition type (preferred approach)
-            SearchParamType? effectiveType = componentDefinitionType;
+            SearchParamType? effectiveType = componentDefinition.Type;
             IElementToSearchValueConverter converter = null;
 
             if (effectiveType.HasValue)
@@ -315,109 +358,31 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
                 }
             }
 
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
+            // For reference components with a single allowed resource type, set the type if not specified
+            string singleAllowedResourceType = effectiveType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1
+                ? allowedReferenceResourceTypes[0]
+                : null;
 
-            if (searchValues != null)
+            IReadOnlyList<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
+            for (int j = 0; j < searchValues.Count; j++)
             {
-                // For reference components with a single allowed resource type, set the type if not specified
-                if (effectiveType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1)
-                {
-                    string singleAllowedResourceType = allowedReferenceResourceTypes[0];
-                    foreach (ISearchValue searchValue in searchValues)
-                    {
-                        if (searchValue == null)
-                            continue;
-
-                        if (searchValue is ReferenceSearchValue rsr && string.IsNullOrEmpty(rsr.ResourceType))
-                            results.Add(new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedResourceType, rsr.ResourceId));
-                        else
-                            results.Add(searchValue);
-                    }
-                }
-                else
-                {
-                    results.AddRange(searchValues.Where(sv => sv != null));
-                }
+                ISearchValue searchValue = WithSingleAllowedResourceType(searchValues[j], singleAllowedResourceType);
+                if (searchValue is { IsValidAsCompositeComponent: true })
+                    (results ??= []).Add(searchValue);
             }
         }
 
-        return results;
+        return (IReadOnlyList<ISearchValue>)results ?? [];
     }
 
-    private IReadOnlyList<ISearchValue> ExtractSearchValues(
-        string searchParameterDefinitionUrl,
-        SearchParamType? searchParameterType,
-        IReadOnlyList<string> allowedReferenceResourceTypes,
-        IElement element,
-        string fhirPathExpression,
-        EvaluationContext context,
-        ExtractionScope scope)
-    {
-        Debug.Assert(searchParameterType != SearchParamType.Composite, "The search parameter must be non-composite.");
-
-        var results = new List<ISearchValue>();
-
-        // TODO: The expression for reference search parameters in Stu3 has issues.
-        // The reference search parameter could be pointing to an element that can be multiple types. For example,
-        // the Appointment.participant.actor can be type of Patient, Practitioner, Related Person, Location, and so on.
-        // Some search parameter could refer to this property but restrict to certain types. For example,
-        // Appointment's location search parameter is returned only when Appointment.participant.actor is Location element.
-        // The Stu3 expressions don't have this restriction so everything is being returned. This is addressed in R4 release (see
-        // http://community.fhir.org/t/expression-seems-incorrect-for-reference-search-parameter-thats-only-applicable-to-certain-types/916/2).
-        // Therefore, for now, we will need to compare the reference value itself (which can be internal or external references), and restrict
-        // the values ourselves. Reading the reference is evaluation, so the filter runs inside SelectOrLog.
-        Func<IElement, bool> allowedTarget = searchParameterType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count > 0
-            ? ev => !string.Equals(ev.InstanceType, "ResourceReference", StringComparison.OrdinalIgnoreCase)
-                || (ev.Scalar("reference") is string rr && allowedReferenceResourceTypes.Any(trt => rr.Contains(trt, StringComparison.Ordinal)))
-            : null;
-
-        IReadOnlyList<IElement> extractedValues = SelectOrLog(element, fhirPathExpression, context, searchParameterDefinitionUrl, scope, allowedTarget);
-
-        foreach (IElement extractedValue in extractedValues)
-        {
-            if (string.IsNullOrEmpty(extractedValue.InstanceType))
-            {
-                Log.SkippingElementNullOrEmptyInstanceType(_logger, searchParameterDefinitionUrl, scope.ResourceIdentity);
-                continue;
-            }
-
-            if (!_fhirElementTypeConverterManager.TryGetConverter(extractedValue.InstanceType, GetSearchValueTypeForSearchParamType(searchParameterType), out IElementToSearchValueConverter converter))
-            {
-                Log.FhirElementTypeNotSupported(_logger, extractedValue.InstanceType, searchParameterDefinitionUrl);
-
-                continue;
-            }
-
-            IEnumerable<ISearchValue> searchValues = ConvertOrLog(converter, extractedValue, fhirPathExpression, searchParameterDefinitionUrl, scope);
-
-            if (searchValues != null)
-            {
-                if (searchParameterType == SearchParamType.Reference && allowedReferenceResourceTypes?.Count == 1)
-                {
-                    // For references, if the type is not specified in the reference string, we can set the type on the search value because
-                    // in this case it can only be of one type.
-                    string singleAllowedResourceType = allowedReferenceResourceTypes[0];
-                    foreach (ISearchValue searchValue in searchValues)
-                    {
-                        if (searchValue == null)
-                            continue;
-
-                        if (searchValue is ReferenceSearchValue rsr && string.IsNullOrEmpty(rsr.ResourceType))
-                            results.Add(new ReferenceSearchValue(rsr.Kind, rsr.BaseUri, singleAllowedResourceType, rsr.ResourceId));
-                        else
-                            results.Add(searchValue);
-                    }
-                }
-                else
-                {
-                    // Filter out any null values that converters might return
-                    results.AddRange(searchValues.Where(sv => sv != null));
-                }
-            }
-        }
-
-        return results;
-    }
+    /// <summary>
+    /// A reference that names no resource type can only point at <paramref name="singleAllowedResourceType"/>
+    /// when the parameter allows exactly one, so the value is indexed with that type.
+    /// </summary>
+    private static ISearchValue WithSingleAllowedResourceType(ISearchValue searchValue, string singleAllowedResourceType) =>
+        singleAllowedResourceType != null && searchValue is ReferenceSearchValue { ResourceType: null or "" } reference
+            ? new ReferenceSearchValue(reference.Kind, reference.BaseUri, singleAllowedResourceType, reference.ResourceId)
+            : searchValue;
 
     /// <summary>
     /// Infers the appropriate SearchParamType from a FHIR element type.
@@ -460,8 +425,9 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     }
 
     /// <summary>
-    /// Evaluates <paramref name="fhirPathExpression"/>, keeps what <paramref name="filter"/> accepts and, unless
-    /// <paramref name="scope"/> is strict, contains anything either throws to the one search parameter being extracted.
+    /// Evaluates <paramref name="fhirPathExpression"/>, keeps the references that can point at one of
+    /// <paramref name="referenceTargetTypes"/> and, unless <paramref name="scope"/> is strict, contains anything either
+    /// throws to the one search parameter being extracted.
     /// <para>
     /// Materialized inside the try: <c>Select</c> returns a lazy enumerable, so enumerating it outside would raise
     /// evaluation errors past this catch and fail the whole write.
@@ -473,12 +439,12 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
         EvaluationContext context,
         string searchParameterDefinitionUrl,
         ExtractionScope scope,
-        Func<IElement, bool> filter = null)
+        IReadOnlyList<string> referenceTargetTypes = null)
     {
         try
         {
             IEnumerable<IElement> selected = element.Select(fhirPathExpression, context);
-            return (filter is null ? selected : selected.Where(filter)).ToList();
+            return referenceTargetTypes is null ? Materialize(selected) : KeepAllowedReferenceTargets(selected, referenceTargetTypes);
         }
         catch (Exception ex) when (!ExceptionFilters.IsHostFailure(ex))
         {
@@ -512,16 +478,7 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
     {
         try
         {
-            IEnumerable<ISearchValue> converted = converter.ConvertTo(extractedValue);
-
-            // A custom IReadOnlyList can still throw on enumeration. Only reuse known materialized results.
-            return converted switch
-            {
-                List<ISearchValue> list when list.GetType() == typeof(List<ISearchValue>) => list,
-                ISearchValue[] array => array,
-                null => [],
-                _ => converted.ToList(),
-            };
+            return Materialize(converter.ConvertTo(extractedValue));
         }
         catch (Exception ex) when (!ExceptionFilters.IsHostFailure(ex))
         {
@@ -533,6 +490,44 @@ public partial class ElementSearchIndexer : IPolicySearchIndexer
             ThrowIfStrict(scope, SearchIndexingException.ConversionStage, ex);
             return [];
         }
+    }
+
+    /// <summary>
+    /// A custom <see cref="IReadOnlyList{T}"/> can still throw on enumeration, so only an exact list or an array is
+    /// reused; anything else is copied while the caller's catch still guards it.
+    /// </summary>
+    private static IReadOnlyList<T> Materialize<T>(IEnumerable<T> values) => values switch
+    {
+        List<T> list when list.GetType() == typeof(List<T>) => list,
+        T[] array => array,
+        null => [],
+        _ => values.ToList(),
+    };
+
+    private static List<IElement> KeepAllowedReferenceTargets(IEnumerable<IElement> selected, IReadOnlyList<string> referenceTargetTypes)
+    {
+        var allowed = new List<IElement>();
+        foreach (IElement candidate in selected)
+        {
+            if (!string.Equals(candidate.InstanceType, "ResourceReference", StringComparison.OrdinalIgnoreCase)
+                || (candidate.Scalar("reference") is string reference && ContainsAny(reference, referenceTargetTypes)))
+            {
+                allowed.Add(candidate);
+            }
+        }
+
+        return allowed;
+    }
+
+    private static bool ContainsAny(string reference, IReadOnlyList<string> resourceTypes)
+    {
+        for (int i = 0; i < resourceTypes.Count; i++)
+        {
+            if (reference.Contains(resourceTypes[i], StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>

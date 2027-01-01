@@ -24,6 +24,8 @@ public class JsonNodeSourceNode : ISourceNavigator
     private const char _shadowNodePrefix = '_';
     internal const char ChoiceTypeSuffix = '*';
 
+    private static readonly Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> EmptyNodes = [];
+
     private readonly JsonNode? _contentNode;
     private readonly int? _arrayIndex;
     private readonly JsonNode? _valueNode;
@@ -120,46 +122,64 @@ public class JsonNodeSourceNode : ISourceNavigator
 
     public IEnumerable<ISourceNavigator> Children(string? name = null)
     {
-        if (_cachedNodes == null)
-        {
-            var list = new Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>>();
-
-            if (_contentNode is JsonObject obj && obj.Count > 0)
-            {
-                // ProcessObjectProperties handles shadow property pairing, extensions, and choice types
-                // JsonObject.Select returns (Key, Value) where Value is nullable
-                foreach ((string, Lazy<IEnumerable<ISourceNavigator>>) item in ProcessObjectProperties(
-                    obj.Select(x => (x.Key, x.Value)),
-                    Location))
-                {
-                    list.Add(item.Item1, item.Item2);
-                }
-            }
-
-            _cachedNodes = list;
-        }
+        Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> cachedNodes = GetOrCreateCachedNodes();
 
         if (string.IsNullOrWhiteSpace(name))
         {
-            return _cachedNodes.SelectMany(x => x.Value.Value);
+            return cachedNodes.Count == 0 ? [] : cachedNodes.SelectMany(x => x.Value.Value);
         }
 
         // Handle choice type suffix (e.g., "value*" matches "valueString", "valueCode", etc.)
         if (name.EndsWith(ChoiceTypeSuffix))
         {
-            string matchPrefix = name.TrimEnd(ChoiceTypeSuffix);
-            return _cachedNodes
-                .Where(x => x.Key.StartsWith(matchPrefix, StringComparison.Ordinal))
-                .SelectMany(x => x.Value.Value)
-                .ToArray();
+            ReadOnlySpan<char> matchPrefix = name.AsSpan().TrimEnd(ChoiceTypeSuffix);
+            List<ISourceNavigator>? matches = null;
+            foreach (KeyValuePair<string, Lazy<IEnumerable<ISourceNavigator>>> node in cachedNodes)
+            {
+                if (node.Key.AsSpan().StartsWith(matchPrefix, StringComparison.Ordinal))
+                {
+                    (matches ??= []).AddRange(node.Value.Value);
+                }
+            }
+
+            if (matches is null)
+            {
+                return [];
+            }
+
+            return matches;
         }
 
-        if (_cachedNodes.TryGetValue(name, out Lazy<IEnumerable<ISourceNavigator>> exactMatch))
+        if (cachedNodes.TryGetValue(name, out Lazy<IEnumerable<ISourceNavigator>> exactMatch))
         {
             return exactMatch.Value;
         }
 
         return [];
+    }
+
+    private Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>> GetOrCreateCachedNodes()
+    {
+        var cached = Volatile.Read(ref _cachedNodes);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        var built = EmptyNodes;
+        if (_contentNode is JsonObject { Count: > 0 } obj)
+        {
+            built = new Dictionary<string, Lazy<IEnumerable<ISourceNavigator>>>();
+            foreach ((string, Lazy<IEnumerable<ISourceNavigator>>) item in ProcessObjectProperties(
+                obj.Select(x => (x.Key, x.Value)),
+                Location))
+            {
+                built.Add(item.Item1, item.Item2);
+            }
+        }
+
+        // Concurrent first readers each build an equal dictionary; all adopt the one published first.
+        return Interlocked.CompareExchange(ref _cachedNodes, built, null) ?? built;
     }
 
     /// <summary>
