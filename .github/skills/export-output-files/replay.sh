@@ -33,7 +33,7 @@ if [ -z "${TEST_SQL_CONNECTION_STRING:-}" ]; then
     done
     container_cli exec "$container" bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b' \
         >/dev/null || exit 2
-    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')"
+    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')" && [ -n "$port" ] || exit 2
     export TEST_SQL_CONNECTION_STRING="Server=127.0.0.1,$port;User ID=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
 fi
 

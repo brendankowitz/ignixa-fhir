@@ -2,7 +2,10 @@
 # subcommands those scripts use (run, logs, exec, port, rm).
 #
 # It runs Docker when the Docker daemon answers. Otherwise, inside WSL, it runs WSL containers (wslc.exe). wslc publishes
-# ports on Windows, so a script in WSL reaches 127.0.0.1 only with networkingMode=mirrored in .wslconfig.
+# ports on Windows, so a script in WSL reaches 127.0.0.1 only with networkingMode=mirrored in .wslconfig. After the first
+# few thousand connections, that route resets about 1 in 200 new ones during SQL Server's pre-login handshake, against
+# about 1 in 20,000 from Windows. A replay that opens many connections can then end with no answer; run it again, or use
+# Docker.
 
 wslc_exe="$(command -v wslc.exe || echo "/mnt/c/Program Files/WSL/wslc.exe")"
 

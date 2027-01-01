@@ -44,7 +44,7 @@ internal sealed class Checker(Server server)
         var expected = Written(body, test.TargetFirst ? 0 : 1);
         if ((await ReadAsync(expected))["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
         {
-            throw new InvalidOperationException($"{test}: the response names {expected}, which is not the target.");
+            return [Report(test, "TargetMisreported", $"the response names {expected}, which is not the target")];
         }
 
         var referrerPosition = test.TargetFirst ? 1 : 0;

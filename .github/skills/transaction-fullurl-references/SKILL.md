@@ -132,6 +132,7 @@ Each group prints a count and one example: the transaction, what was sent, what 
 | `WrongTarget` | The link was changed, but to the wrong id. |
 | `NotIndexed` | The stored link is right, but searching by it does not find the referrer. |
 | `ResponseDiffers` | The response shows a different link from the stored one. |
+| `TargetMisreported` | The response names another resource as the one the target entry wrote or matched. |
 | `CanonicalChanged` | A canonical was rewritten. |
 | `Rejected` | The server refused a transaction that it has no permission to refuse. |
 | `PartialWrite` | The server refused the transaction but stored part of it. |

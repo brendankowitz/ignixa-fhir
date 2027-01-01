@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Replays the model's counterexample on the real server and a throwaway SQL Server.
-# Exit 0: the enabled parameter finds the late write, so the defect is fixed. Exit 1: a replay failed; read which
-# assertion. Exit 2: the build or the database did not run.
+# Exit 0: the enabled parameter finds the late write, so the defect is fixed. Exit 1: a replay failed an assertion; read
+# which. Exit 2: the build, the database or the server did not run.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -29,9 +29,17 @@ if [ -z "${TEST_SQL_CONNECTION_STRING:-}" ]; then
     done
     container_cli exec "$container" bash -c '/opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b' \
         >/dev/null || exit 2
-    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')"
+    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')" && [ -n "$port" ] || exit 2
     export TEST_SQL_CONNECTION_STRING="Server=127.0.0.1,$port;User ID=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
 fi
 
+mkdir -p "$here/.scratch"
+log="$here/.scratch/replay.log"
+status=0
 dotnet test "$here/replay" -c Release --no-build --nologo --logger "console;verbosity=detailed" -p:DisableGitVersion=true \
-    | grep -vE '^\s*(info|dbug|warn|fail|crit):|^\s{6}' || exit 1
+    > "$log" 2>&1 || status=1
+grep -vE '^\s*(info|dbug|warn|fail|crit):|^\s{6}' "$log" || exit 2
+# Only failed assertions are violations. Any other failure, such as a refused login while a server starts, is no answer.
+[ "$status" -eq 0 ] || awk '/^  Failed / { failed++ } /^  Error Message:/ { getline; asserted += $1 == "Shouldly.ShouldAssertException" }
+    END { exit !(failed > 0 && asserted == failed) }' "$log" || exit 2
+exit "$status"

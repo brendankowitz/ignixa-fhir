@@ -34,7 +34,9 @@ that for this property only. `AGENTS.md` forbids changing the existing `MergeRes
 ## Run it
 
 From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
-SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`). There, the
+connection-heavy `GivenOrdinaryTraffic...` replays lost a connection in both runs tried, so `replay.sh` gave no answer.
+`model.sh` needs Docker:
 
 ```bash
 .github/skills/search-during-update/model.sh         # about 1 minute
@@ -46,7 +48,7 @@ SQL Server in WSL containers, which needs WSL's mirrored networking (see `../con
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
 | `model.sh` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.sh` | All 11 pass: the violation is fixed | **Expected today**, with exactly the three failures below | Build or database did not run: no answer |
+| `replay.sh` | All 11 pass: the violation is fixed | **Expected today**, with exactly the three failures below | Build, database or server did not run, or a test failed other than on an assertion: no answer |
 | `mutate.sh` | Unmutated searches pass and every mutation is caught | One of those is false | Something did not run: no answer |
 
 The three expected failures all have `rowVersioning: False` and two criteria:

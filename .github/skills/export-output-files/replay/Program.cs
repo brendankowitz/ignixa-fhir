@@ -213,8 +213,12 @@ static bool IsLocked(FileInfo file)
     }
 }
 
+// A missing file adds nothing here; Report counts it.
 static long PublishedBytes(JsonNode? manifest) =>
-    manifest!["output"]!.AsArray().Sum(entry => new FileInfo(new Uri(entry!["url"]!.GetValue<string>()).LocalPath).Length);
+    manifest!["output"]!.AsArray()
+        .Select(entry => new FileInfo(new Uri(entry!["url"]!.GetValue<string>()).LocalPath))
+        .Where(file => file.Exists)
+        .Sum(file => file.Length);
 
 static async Task ExecuteAsync(string connectionString, string sql)
 {

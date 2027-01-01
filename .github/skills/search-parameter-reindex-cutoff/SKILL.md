@@ -45,7 +45,7 @@ SQL Server in WSL containers, which needs WSL's mirrored networking (see `../con
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
 | `model.sh` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.sh` | Both replays pass: the violation is fixed | **Expected today.** `...AfterTheWatcherCompletedIt...` fails because `found` lacks the `slow-` id | Build or database did not run: no answer |
+| `replay.sh` | Both replays pass: the violation is fixed | **Expected today.** `...AfterTheWatcherCompletedIt...` fails because `found` lacks the `slow-` id | Build, database or server did not run, or a test failed other than on an assertion: no answer |
 
 A failure of the control replay, `...BeforeTheWatcherActs...`, means the harness is broken and the other result means
 nothing. To use your own server, set `TEST_SQL_CONNECTION_STRING`; the replay creates and drops its own databases.

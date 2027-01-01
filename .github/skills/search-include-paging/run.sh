@@ -16,7 +16,7 @@ if [ -z "${IGNIXA_PAGING_SQL:-}" ]; then
     container="$(container_cli run -d --rm --memory 3g -p 127.0.0.1::1433 \
         -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 -e MSSQL_SA_PASSWORD "$image")" || exit 2
     trap 'container_cli rm -f "$container" >/dev/null' EXIT
-    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')"
+    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')" && [ -n "$port" ] || exit 2
     export IGNIXA_PAGING_SQL="Server=127.0.0.1,$port;User ID=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True;Connect Timeout=5"
 fi
 
