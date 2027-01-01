@@ -239,6 +239,45 @@ public class ElementSearchIndexerTests
         reference.ResourceId.ShouldBe("p1");
     }
 
+    [Theory]
+    [InlineData(new[] { "Patient" }, "Patient")]
+    [InlineData(new[] { "Patient", "Group" }, null)]
+    public void GivenACompositeReferenceComponentWithoutAType_WhenExtracted_ThenItTakesTheTypeOnlyWhenTheComponentAllowsOneTarget(string[] targets, string? expectedType)
+    {
+        // Arrange
+        var codeDef = new SearchParameterInfo("code", "code", SearchParamType.Token, ComponentCodeUrl, expression: "code.text");
+        var subjectDef = new SearchParameterInfo("subject", "subject", SearchParamType.Reference, ComponentValueUrl, expression: "subject", targetResourceTypes: targets);
+        var composite = new SearchParameterInfo(
+            "code-subject",
+            "code-subject",
+            SearchParamType.Composite,
+            CompositeParamUrl,
+            components:
+            [
+                new SearchParameterComponentInfo(ComponentCodeUrl, "code.text") { ResolvedSearchParameter = codeDef },
+                new SearchParameterComponentInfo(ComponentValueUrl, "subject") { ResolvedSearchParameter = subjectDef },
+            ],
+            expression: "Observation");
+        var indexer = CreateIndexer(
+            [composite],
+            new MapConverterManager(new Dictionary<(string, Type), IElementToSearchValueConverter>
+            {
+                [("string", typeof(TokenSearchValue))] = new ConstantConverter("string", typeof(TokenSearchValue), e => [new TokenSearchValue(null, e.Value?.ToString() ?? string.Empty, null)]),
+                [("Reference", typeof(ReferenceSearchValue))] = new ConstantConverter("Reference", typeof(ReferenceSearchValue), _ => [new ReferenceSearchValue(ReferenceKind.Internal, null, null, "p1")]),
+            }));
+        IElement observation = JsonSourceNodeFactory.Parse("""
+            {"resourceType":"Observation","id":"o1","status":"final","code":{"text":"x"},"subject":{"reference":"p1"}}
+            """).ToElement(Schema);
+
+        // Act
+        IReadOnlyCollection<SearchIndexEntry> entries = indexer.Extract(observation, SearchExtractionOptions.Default);
+
+        // Assert
+        var reference = (ReferenceSearchValue)((CompositeIndexSearchValue)entries.Single().Value).Components[1].Single();
+        reference.ResourceType.ShouldBe(expectedType);
+        reference.ResourceId.ShouldBe("p1");
+    }
+
     private static void ShouldYieldOnceThenThrow(IElement resource, string expression)
     {
         using IEnumerator<IElement> results = resource.Select(expression).GetEnumerator();
