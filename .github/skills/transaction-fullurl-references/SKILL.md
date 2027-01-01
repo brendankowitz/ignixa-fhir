@@ -22,13 +22,14 @@ exhaustively within the bound below.
 .github/skills/transaction-fullurl-references/run.sh
 ```
 
-It needs Docker, the .NET SDK and about 4 minutes. To use your own SQL Server, set `TEST_SQL_CONNECTION_STRING`; the check
-creates and drops its own database.
+It needs the .NET SDK, about 4 minutes, and Docker or WSL containers with WSL's mirrored networking (see
+`../container-cli.sh`). To use your own SQL Server, set `TEST_SQL_CONNECTION_STRING`; the check creates and drops its own
+database.
 
 | Exit | Meaning |
 |---|---|
 | 0 | No violation. |
-| 1 | Only violations listed in `known-findings.txt`. This is the expected result at the sync commit; see "Not yet confirmed". |
+| 1 | Only violations listed in `known-findings.txt`. This is the expected result at the sync commit: 288 violations. |
 | 3 | A new violation, printed as `NEW`. Your change probably caused it. |
 | 2 | Something did not run, so there is no answer. Read the last lines and `.scratch/run/server.log`. |
 
@@ -163,14 +164,10 @@ The diagnostic is not a proposed fix: it finds links by property name, not by el
 
 Docker stopped during the pass that wrote this skill, so these runs are missing:
 
-- **`run.sh` in its final form on unmodified code.** The recorded run had the same 426 transactions, but came before
-  `known-findings.txt` was filled in, before a `urn:` in `Attachment.url` became a permitted refusal, and before
-  `Checker.cs` accepted full links to the server's own base. It exited 3 with 316 violations: 288 in the groups now listed
-  as known, and 28 refusals now permitted. Expect exit 1 with 288.
 - **`diagnostics/resolve-every-fullurl` in its final form.** It compiles, but has not run. An earlier version removed every
   finding except 16 UUID links from `uri` and narrative to conditional updates, and had 12 `Attachment.url` links refused
   because it wrote them as relative. The final version addresses both. Until it passes, the check has not been seen to
   exit 0.
 
-The three mutations ran before the `Checker.cs` change, and each gave its required result. Delete this section once `run.sh`
-exits 1 and `mutate.sh` exits 0.
+The three mutations ran before the `Checker.cs` change, and each gave its required result. Delete this section once `mutate.sh`
+exits 0.

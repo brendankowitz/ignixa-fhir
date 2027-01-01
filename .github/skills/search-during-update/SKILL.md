@@ -33,7 +33,8 @@ that for this property only. `AGENTS.md` forbids changing the existing `MergeRes
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
 
 ```bash
 .github/skills/search-during-update/model.sh         # about 1 minute

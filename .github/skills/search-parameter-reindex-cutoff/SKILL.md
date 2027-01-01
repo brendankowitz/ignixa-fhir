@@ -33,7 +33,8 @@ the calling batch in `SqlServerMergeRepository`, atomic with the merge.
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
 
 ```bash
 .github/skills/search-parameter-reindex-cutoff/model.sh          # about 10 minutes, 4 GB of memory

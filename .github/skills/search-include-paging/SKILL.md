@@ -57,7 +57,8 @@ Finding 1 breaks Ignixa's own documentation and a FHIR recommendation. Finding 2
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with the .NET SDK from `global.json` and Docker, or WSL containers with WSL's mirrored
+networking (see `../container-cli.sh`):
 
 ```bash
 .github/skills/search-include-paging/run.sh           # whole bound, about 8 minutes, 3 GB of memory

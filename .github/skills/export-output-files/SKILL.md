@@ -38,7 +38,8 @@ for both. That leaves abandoned files to clean up. `mutations/fix-*.patch` are t
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
 
 ```bash
 .github/skills/export-output-files/model.sh                      # 13 cases, about 2 minutes, 2 GB of memory

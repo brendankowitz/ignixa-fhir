@@ -10,12 +10,13 @@ image="mcr.microsoft.com/mssql/server@sha256:5ab08dea5af8a9f3ebf207b71a08f235bd4
 dotnet build "$here/verifier" -c Release -v quiet --nologo -p:DisableGitVersion=true || exit 2
 
 if [ -z "${IGNIXA_PAGING_SQL:-}" ]; then
+    . "$here/../container-cli.sh"
     MSSQL_SA_PASSWORD="Aa1-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
     export MSSQL_SA_PASSWORD
-    container="$(docker run -d --rm --memory 3g -p 127.0.0.1::1433 \
+    container="$(container_cli run -d --rm --memory 3g -p 127.0.0.1::1433 \
         -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_MEMORY_LIMIT_MB=2048 -e MSSQL_SA_PASSWORD "$image")" || exit 2
-    trap 'docker rm -f "$container" >/dev/null' EXIT
-    port="$(docker port "$container" 1433/tcp | head -n 1 | sed 's/.*://')"
+    trap 'container_cli rm -f "$container" >/dev/null' EXIT
+    port="$(container_cli port "$container" 1433/tcp | head -n 1 | sed 's/.*://')"
     export IGNIXA_PAGING_SQL="Server=127.0.0.1,$port;User ID=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True;Connect Timeout=5"
 fi
 

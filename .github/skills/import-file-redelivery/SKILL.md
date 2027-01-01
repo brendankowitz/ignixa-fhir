@@ -44,7 +44,8 @@ procedures and TVPs. `mutations/fix-*.patch` are test probes, not proposed produ
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
 
 ```bash
 .github/skills/import-file-redelivery/model.sh                       # 21 cases, about 2 minutes, 2 GB of memory

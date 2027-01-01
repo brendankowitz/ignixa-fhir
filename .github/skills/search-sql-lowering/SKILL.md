@@ -12,7 +12,8 @@ resource that satisfies the query under FHIR search rules, once, and returns not
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`:
+From the repository root, with the .NET SDK from `global.json` and Docker, or WSL containers with WSL's mirrored
+networking (see `../container-cli.sh`):
 
 ```bash
 .github/skills/search-sql-lowering/run.sh
