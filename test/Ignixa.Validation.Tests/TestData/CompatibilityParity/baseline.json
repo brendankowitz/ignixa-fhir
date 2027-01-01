@@ -1,0 +1,62 @@
+{
+  "valid-patient": [],
+  "valid-observation-choice": [],
+  "unknown-property": [
+    ["Error", "unknown-property", "Patient.name[0].nickname", "Property 'nickname' is not defined in the FHIR StructureDefinition for HumanName"],
+    ["Error", "unknown-property", "Patient.favouriteColour", "Property 'favouriteColour' is not defined in the FHIR StructureDefinition for Patient"]
+  ],
+  "wrong-json-type": [
+    ["Error", "type-1", "Patient.active", "type-1: JSON type mismatch: expected True or False for FHIR type 'boolean', but got String"],
+    ["Error", "type-1", "Patient.birthDate", "type-1: JSON type mismatch: expected String for FHIR type 'date', but got Number"],
+    ["Error", "structure-array", "Patient.name", "structure-array: Element 'name' is a collection and must be a JSON array"],
+    ["Error", "structure-array", "Patient.gender", "structure-array: Element 'gender' is not a collection and must not be a JSON array"]
+  ],
+  "invalid-primitive-format": [
+    ["Error", "type-1", "Patient.birthDate", "type-1: Value '15/01/1990' is not a valid 'date'"],
+    ["Error", "type-1", "Patient.multipleBirth.ofType(integer)", "Invalid value for 'multipleBirthInteger': expected a whole number for FHIR type 'integer', but the value has a fractional or exponent part"]
+  ],
+  "empty-array": [
+    ["Error", "ele-1", "Patient.name", "ele-1: All FHIR elements must have a @value or children"],
+    ["Error", "ele-1", "Patient.telecom", "ele-1: All FHIR elements must have a @value or children"],
+    ["Error", "invalid", "Patient.name", "invalid: Array cannot be empty - the property should not be present if it has no values"],
+    ["Error", "invalid", "Patient.telecom", "invalid: Array cannot be empty - the property should not be present if it has no values"]
+  ],
+  "valid-primitive-shadow-extension": [],
+  "primitive-shadow-extension": [
+    ["Error", "structure-1", "Patient.gender", "structure-1: Primitive-extension shadow '_gender' for a scalar element must be a JSON object (Element)"],
+    ["Error", "structure-1", "Patient.birthDate", "structure-1: Primitive-extension Element for 'birthDate' may contain only 'id' and 'extension', not 'unexpected'"]
+  ],
+  "choice-element-conflicts": [
+    ["Error", "cardinality-violation", "Observation.value", "Observation.value must have at most 1 occurrence(s), but found 3"],
+    ["Error", "type-1", "Observation.effective.ofType(dateTime)", "Invalid value for 'effectiveDateTime': value 'not-a-date' is not a valid FHIR dateTime"],
+    ["Error", "choice-multiple", "Observation.value", "Choice element 'value[x]' can only have one type variant, but found multiple: valueString, valueQuantity, valueWidget"]
+  ],
+  "nested-complex-type": [
+    ["Error", "type-1", "Patient.identifier[0].period.end", "type-1: value '2020-13-01' is not a valid FHIR dateTime"],
+    ["Error", "unknown-property", "Patient.identifier[0].assigner.bogus", "Property 'bogus' is not defined in the FHIR StructureDefinition for Reference"],
+    ["Error", "structure-array", "Patient.contact[0].name.prefix", "structure-array: Element 'prefix' is a collection and must be a JSON array"],
+    ["Error", "type-1", "Patient.contact[0].organization.reference", "type-1: JSON type mismatch: expected String for FHIR type 'string', but got Number"],
+    ["Error", "type-1", "Patient.contact[0].period.start", "type-1: Value 'yesterday' is not a valid 'dateTime'"]
+  ],
+  "contained-resource": [
+    ["Error", "unknown-property", "Patient.contained[0].unknownField", "Property 'unknownField' is not defined in the FHIR StructureDefinition for Practitioner"],
+    ["Error", "contained-invalid-resourcetype", "Patient.contained[1]", "Unknown resource type 'NotAResource' in contained resource"]
+  ],
+  "bundle-entry": [
+    ["Error", "type-1", "Bundle.entry[0].resource.active", "type-1: JSON type mismatch: expected True or False for FHIR type 'boolean', but got String"]
+  ],
+  "valueset-conformance": [
+    ["Error", "vs-1", "ValueSet.compose.include[0].system", "vs-1: URI values in ValueSet.compose.include.system must be absolute. To reference a contained code system, use the full CodeSystem URL and reference it using the http://hl7.org/fhir/StructureDefinition/valueset-system extension"]
+  ],
+  "codesystem-conformance": [
+    ["Error", "csc-1", "CodeSystem.content", "csc-1: CodeSystem Supplements SHALL have a content value of 'supplement'"]
+  ],
+  "root-id-error-before-other-errors": [
+    ["Error", "type-1", "Patient.id", "type-1: Value 'bad id!' is not a valid 'id'"],
+    ["Error", "type-1", "Patient.active", "type-1: JSON type mismatch: expected True or False for FHIR type 'boolean', but got String"],
+    ["Error", "unknown-property", "Patient.unknownBeforeName", "Property 'unknownBeforeName' is not defined in the FHIR StructureDefinition for Patient"]
+  ],
+  "root-id-error-only": [
+    ["Error", "type-1", "Patient.id", "type-1: Value 'this-id-is-far-too-long-to-be-a-valid-fhir-id-because-it-exceeds-sixty-four-characters' is not a valid 'id'"]
+  ]
+}

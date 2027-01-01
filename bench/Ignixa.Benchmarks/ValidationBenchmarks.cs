@@ -29,6 +29,7 @@ public class ValidationBenchmarks
     private ValidationSettings _fastSettings = null!;
     private ValidationSettings _specSettings = null!;
     private ValidationSettings _fullSettings = null!;
+    private ValidationSettings _compatibilitySettings = null!;
 
     [GlobalSetup]
     public void Setup()
@@ -120,6 +121,7 @@ public class ValidationBenchmarks
         _fastSettings = new ValidationSettings { Depth = ValidationDepth.Minimal };
         _specSettings = new ValidationSettings { Depth = ValidationDepth.Spec };
         _fullSettings = new ValidationSettings { Depth = ValidationDepth.Full };
+        _compatibilitySettings = new ValidationSettings { Depth = ValidationDepth.Compatibility, SkipTerminologyValidation = true };
     }
 
     [Benchmark(Baseline = true, Description = "Ignixa: Validate Patient (Fast tier)")]
@@ -156,5 +158,17 @@ public class ValidationBenchmarks
     public ValidationResult ValidateObservationFull()
     {
         return _observationSchema.Validate(_observationElement, _fullSettings);
+    }
+
+    [Benchmark(Description = "Ignixa: Validate Patient (Compatibility tier)")]
+    public ValidationResult ValidatePatientCompatibility()
+    {
+        return _patientSchema.Validate(_patientElement, _compatibilitySettings);
+    }
+
+    [Benchmark(Description = "Ignixa: Validate Observation (Compatibility tier)")]
+    public ValidationResult ValidateObservationCompatibility()
+    {
+        return _observationSchema.Validate(_observationElement, _compatibilitySettings);
     }
 }
