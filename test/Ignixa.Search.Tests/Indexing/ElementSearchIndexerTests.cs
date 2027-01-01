@@ -13,6 +13,7 @@ using Ignixa.Search.Models;
 using Ignixa.Serialization;
 using Ignixa.Specification.ValueSets.Normative;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using static Ignixa.Search.Tests.InMemory.SearchCorpus;
 
 namespace Ignixa.Search.Tests.Indexing;
@@ -20,6 +21,7 @@ namespace Ignixa.Search.Tests.Indexing;
 public class ElementSearchIndexerTests
 {
     private static readonly Uri GoodParamUrl = new("http://example.org/fhir/SearchParameter/good");
+    private static readonly Uri AfterParamUrl = new("http://example.org/fhir/SearchParameter/after");
     private static readonly Uri FailingParamUrl = new("http://example.org/fhir/SearchParameter/failing");
     private static readonly Uri CompositeParamUrl = new("http://example.org/fhir/SearchParameter/failing-composite");
     private static readonly Uri ComponentCodeUrl = new("http://example.org/fhir/SearchParameter/component-code");
@@ -70,8 +72,9 @@ public class ElementSearchIndexerTests
         // Arrange
         var goodParam = new SearchParameterInfo("good", "good", SearchParamType.Token, GoodParamUrl, expression: "Observation.status");
         var failingParam = new SearchParameterInfo("failing", "failing", SearchParamType.String, FailingParamUrl, expression: YieldThenFailCodings + ".code");
+        var afterParam = new SearchParameterInfo("after", "after", SearchParamType.Token, AfterParamUrl, expression: "Observation.status");
         var indexer = CreateIndexer(
-            [goodParam, failingParam],
+            [goodParam, failingParam, afterParam],
             new MapConverterManager(new Dictionary<(string, Type), IElementToSearchValueConverter>
             {
                 [("code", typeof(TokenSearchValue))] = new ConstantConverter("code", typeof(TokenSearchValue), e => [new TokenSearchValue(null, e.Value?.ToString() ?? string.Empty, null)]),
@@ -83,7 +86,7 @@ public class ElementSearchIndexerTests
         IReadOnlyCollection<SearchIndexEntry> entries = indexer.Extract(observation, SearchExtractionOptions.Default);
 
         // Assert
-        entries.Select(e => e.SearchParameter.Code).ShouldBe(["good"]);
+        entries.Select(e => e.SearchParameter.Code).ShouldBe(["good", "after"]);
     }
 
     [Fact]
@@ -91,8 +94,9 @@ public class ElementSearchIndexerTests
     {
         // Arrange
         var goodParam = new SearchParameterInfo("good", "good", SearchParamType.Token, GoodParamUrl, expression: "Observation.status");
+        var afterParam = new SearchParameterInfo("after", "after", SearchParamType.Token, AfterParamUrl, expression: "Observation.status");
         var indexer = CreateIndexer(
-            [goodParam, CodingComposite(YieldThenFailCodings)],
+            [goodParam, CodingComposite(YieldThenFailCodings), afterParam],
             new MapConverterManager(new Dictionary<(string, Type), IElementToSearchValueConverter>
             {
                 [("code", typeof(TokenSearchValue))] = new ConstantConverter("code", typeof(TokenSearchValue), e => [new TokenSearchValue(null, e.Value?.ToString() ?? string.Empty, null)]),
@@ -104,7 +108,7 @@ public class ElementSearchIndexerTests
         IReadOnlyCollection<SearchIndexEntry> entries = indexer.Extract(observation, SearchExtractionOptions.Default);
 
         // Assert
-        entries.Select(e => e.SearchParameter.Code).ShouldBe(["good"]);
+        entries.Select(e => e.SearchParameter.Code).ShouldBe(["good", "after"]);
     }
 
     [Fact]
@@ -242,62 +246,11 @@ public class ElementSearchIndexerTests
 
     private static ElementSearchIndexer CreateIndexer(
         IReadOnlyList<SearchParameterInfo> parameters,
-        IElementToSearchValueConverterManager converterManager) =>
-        new(
-            new StaticSearchParameterManager(parameters),
-            converterManager,
-            new NullReferenceResolver(),
-            NullLogger<ElementSearchIndexer>.Instance);
-
-    private sealed class StaticSearchParameterManager(IReadOnlyList<SearchParameterInfo> parameters)
-        : ISupportedSearchParameterDefinitionManager
+        IElementToSearchValueConverterManager converterManager)
     {
-        public IEnumerable<SearchParameterInfo> AllSearchParameters => parameters;
-
-        public IReadOnlyDictionary<string, string> SearchParameterHashMap =>
-            new Dictionary<string, string>();
-
-        public IEnumerable<SearchParameterInfo> GetSearchParameters(string resourceType) => parameters;
-
-        public bool TryGetSearchParameters(string resourceType, out IEnumerable<SearchParameterInfo> searchParameters)
-        {
-            searchParameters = parameters;
-            return true;
-        }
-
-        public IEnumerable<SearchParameterInfo> GetSearchParametersRequiringReindexing() => [];
-
-        public SearchParameterInfo GetSearchParameter(string resourceType, string name) =>
-            parameters.First(p => p.Code == name);
-
-        public bool TryGetSearchParameter(string resourceType, string name, [NotNullWhen(true)] out SearchParameterInfo? value)
-        {
-            value = parameters.FirstOrDefault(p => p.Code == name);
-            return value is not null;
-        }
-
-        public bool TryGetSearchParameter(Uri definitionUri, [NotNullWhen(true)] out SearchParameterInfo? value)
-        {
-            value = parameters.FirstOrDefault(p => p.Url == definitionUri);
-            return value is not null;
-        }
-
-        public SearchParameterInfo GetSearchParameter(Uri definitionUri) =>
-            parameters.First(p => p.Url == definitionUri);
-
-        public void UpdateSearchParameterHashMap(Dictionary<string, string> updatedSearchParamHashMap)
-        {
-        }
-
-        public string GetSearchParameterHashForResourceType(string resourceType) => string.Empty;
-
-        public void AddNewSearchParameters(IReadOnlyCollection<IElement> searchParameters, bool calculateHash = true)
-        {
-        }
-
-        public void DeleteSearchParameter(string url, bool calculateHash = true)
-        {
-        }
+        var definitions = Substitute.For<ISupportedSearchParameterDefinitionManager>();
+        definitions.GetSearchParameters(Arg.Any<string>()).Returns(parameters);
+        return new(definitions, converterManager, Substitute.For<IReferenceToElementResolver>(), NullLogger<ElementSearchIndexer>.Instance);
     }
 
     private sealed class MapConverterManager(Dictionary<(string FhirType, Type SearchValueType), IElementToSearchValueConverter> map)
@@ -351,10 +304,5 @@ public class ElementSearchIndexerTests
 
             yield return new StringSearchValue(text);
         }
-    }
-
-    private sealed class NullReferenceResolver : IReferenceToElementResolver
-    {
-        public IElement Resolve(string reference) => null!;
     }
 }

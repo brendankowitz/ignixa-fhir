@@ -4,6 +4,7 @@
 // -------------------------------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
 using Ignixa.Serialization.SourceNodes;
 using Ignixa.Specification;
@@ -18,8 +19,9 @@ public class SchemaAwareElementChildrenTests
     private readonly IFhirSchemaProvider _r4Provider = FhirVersion.R4.GetSchemaProvider();
 
     [Fact]
-    public void GivenManyDistinctAbsentPropertyNames_WhenChildrenQueriedRepeatedly_ThenReturnsEmptyAndPreservesPresentHits()
+    public void GivenManyDistinctAbsentPropertyNames_WhenChildrenQueriedRepeatedly_ThenMissesAreNotCachedAndHitsAre()
     {
+        // Arrange
         const string json = """
             {
               "resourceType": "Observation",
@@ -29,7 +31,8 @@ public class SchemaAwareElementChildrenTests
             }
             """;
 
-        IElement element = ResourceJsonNode.Parse(json).ToElement(_r4Provider);
+        var source = new ChildrenCallCountingNavigator(JsonNode.Parse(json).AsObject());
+        IElement element = source.ToElement(_r4Provider);
         string[] absentNames =
         [
             "basedOn", "partOf", "category", "focus", "encounter", "issued", "performer",
@@ -38,6 +41,7 @@ public class SchemaAwareElementChildrenTests
             "extension", "modifierExtension", "value", "effective", "nonExistentOne", "nonExistentTwo",
         ];
 
+        // Act
         IReadOnlyList<IElement> firstStatus = element.Children("status");
         for (int round = 0; round < 3; round++)
         {
@@ -48,6 +52,10 @@ public class SchemaAwareElementChildrenTests
         }
 
         IReadOnlyList<IElement> secondStatus = element.Children("status");
+
+        // Assert
+        absentNames.ShouldAllBe(absent => source.ChildrenCalls(absent) == 3);
+        source.ChildrenCalls("status").ShouldBe(1);
         secondStatus.ShouldBeSameAs(firstStatus);
         secondStatus.ShouldHaveSingleItem().Value.ShouldBe("final");
         element.Children("code").ShouldHaveSingleItem().InstanceType.ShouldBe("CodeableConcept");
@@ -201,5 +209,126 @@ public class SchemaAwareElementChildrenTests
         statusLists.ShouldAllBe(list => ReferenceEquals(list, expectedStatus));
         valueLists.ShouldAllBe(list => ReferenceEquals(list, expectedValue));
         allLists.ShouldAllBe(list => ReferenceEquals(list, expectedAll));
+    }
+
+    [Fact]
+    public void GivenTwoVariantsOfOneChoiceElement_WhenChildrenQueriedByBaseName_ThenBothAreReturnedInSourceOrder()
+    {
+        // Arrange
+        const string json = """
+            {
+              "resourceType": "Patient",
+              "id": "two-variants",
+              "deceasedBoolean": true,
+              "active": true,
+              "deceasedDateTime": "2024-01-02"
+            }
+            """;
+        IElement element = ResourceJsonNode.Parse(json).ToElement(_r4Provider);
+
+        // Act
+        IReadOnlyList<IElement> deceased = element.Children("deceased");
+
+        // Assert
+        deceased.Select(c => c.Name).ShouldBe(["deceasedBoolean", "deceasedDateTime"]);
+        deceased.Select(c => c.InstanceType).ShouldBe(["boolean", "dateTime"]);
+    }
+
+    [Fact]
+    public void GivenASchemaNamingTheChoiceElementWithItsSuffix_WhenChildrenQueriedByBaseName_ThenResolvesTheChoice()
+    {
+        // Arrange
+        const string json = """
+            {
+              "resourceType": "Observation",
+              "id": "obs-suffixed",
+              "status": "final",
+              "code": { "text": "hr" },
+              "valueString": "normal"
+            }
+            """;
+        IElement element = ResourceJsonNode.Parse(json).ToElement(new SuffixedChoiceSchema(_r4Provider));
+
+        // Act
+        IReadOnlyList<IElement> value = element.Children("value");
+
+        // Assert
+        value.ShouldHaveSingleItem().Name.ShouldBe("valueString");
+    }
+
+    [Fact]
+    public void GivenADerivedNavigatorThatHidesAChoiceValue_WhenChildrenQueriedByBaseName_ThenTheValueStaysHidden()
+    {
+        // Arrange
+        JsonObject root = JsonNode.Parse("""
+            {
+              "resourceType": "Observation",
+              "id": "obs-hidden",
+              "status": "final",
+              "code": { "text": "hr" },
+              "valueString": "hidden"
+            }
+            """).AsObject();
+        IElement element = new ChildHidingNavigator(root, "valueString").ToElement(_r4Provider);
+
+        // Act
+        IReadOnlyList<IElement> value = element.Children("value");
+
+        // Assert
+        value.ShouldBeEmpty();
+        element.Children("valueString").ShouldBeEmpty();
+        element.Children(null).Select(c => c.Name).ShouldBe(["id", "status", "code"]);
+    }
+
+    private sealed class ChildrenCallCountingNavigator(JsonObject root)
+        : JsonNodeSourceNode(null, root, "Observation", null, "Observation"), ISourceNavigator
+    {
+        private readonly Dictionary<string, int> _calls = new(StringComparer.Ordinal);
+
+        public int ChildrenCalls(string name) => _calls.GetValueOrDefault(name);
+
+        IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name)
+        {
+            if (name is not null)
+            {
+                _calls[name] = ChildrenCalls(name) + 1;
+            }
+
+            return Children(name);
+        }
+    }
+
+    private sealed class ChildHidingNavigator(JsonObject root, string hiddenName)
+        : JsonNodeSourceNode(null, root, "Observation", null, "Observation"), ISourceNavigator
+    {
+        IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name) =>
+            Children(name).Where(child => child.Name != hiddenName);
+    }
+
+    // Package-backed schemas name a choice element "value[x]" rather than "value".
+    private sealed class SuffixedChoiceSchema(ISchema inner) : ISchema
+    {
+        public FhirVersion Version => inner.Version;
+
+        public IType GetTypeDefinition(string typeName) =>
+            inner.GetTypeDefinition(typeName) is { } type ? new SuffixedChoiceType(type, type.Info.Name) : null;
+
+        public bool IsKnownType(string typeName) => inner.IsKnownType(typeName);
+    }
+
+    private sealed class SuffixedChoiceType(IType inner, string name) : IType
+    {
+        public TypeInfo Info { get; } = new(name, inner.Info.Primitive, inner.Info.IsResource, inner.Info.IsAbstract, inner.Info.IsChoiceElement, inner.Info.IsModifier);
+
+        public bool IsCollection => inner.IsCollection;
+
+        public bool IsRequired => inner.IsRequired;
+
+        public bool InSummary => inner.InSummary;
+
+        public int Order => inner.Order;
+
+        public IReadOnlyList<IType> Children { get; } =
+            [.. inner.Children.Select(child => child.Info.IsChoiceElement ? new SuffixedChoiceType(child, child.Info.Name + "[x]") : child)];
     }
 }

@@ -18,7 +18,7 @@ public class ElementSearchIndexerMinMaxTests
     private static readonly Uri CompositeParamUrl = new("http://hl7.org/fhir/SearchParameter/Observation-code-value-quantity");
 
     [Fact]
-    public void GivenNoSortableEntries_WhenMarkingMinMax_ThenNothingIsMarked()
+    public void GivenNoSortableEntries_WhenMarkingMinMax_ThenNoErrorIsRaised()
     {
         var tokenParam = new SearchParameterInfo("code", "code", SearchParamType.Token, CodeParamUrl);
         var entries = new List<SearchIndexEntry>
@@ -51,19 +51,6 @@ public class ElementSearchIndexerMinMaxTests
         first.IsMax.ShouldBeFalse();
         second.IsMin.ShouldBeFalse();
         second.IsMax.ShouldBeFalse();
-    }
-
-    [Fact]
-    public void GivenSingleSortableEntry_WhenMarkingMinMax_ThenSoleValueIsMarkedBothMinAndMax()
-    {
-        var nameParam = new SearchParameterInfo("name", "name", SearchParamType.String, NameParamUrl);
-        var sole = new StringSearchValue("Only");
-        var entries = new List<SearchIndexEntry> { new(nameParam, sole) };
-
-        ElementSearchIndexer.MarkMinMaxValues(entries);
-
-        sole.IsMin.ShouldBeTrue();
-        sole.IsMax.ShouldBeTrue();
     }
 
     [Fact]

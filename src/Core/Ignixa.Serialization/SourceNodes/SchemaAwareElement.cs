@@ -84,7 +84,6 @@ internal class SchemaAwareElement : IElement
     // ConditionalWeakTable anchors the entry's lifetime to the schema: tenant providers are loaded and
     // dropped at runtime, and a static dictionary would root every one of them forever.
     private static readonly ConditionalWeakTable<ISchema, ConcurrentDictionary<ChildResolutionKey, ChildResolution>> SharedChildResolutions = new();
-    private static readonly ConditionalWeakTable<IType, string[]> ChoiceBaseNamesByType = new();
 
     /// <summary>
     /// Identifies a child resolution within one schema's partition. Reference equality on the parent
@@ -430,12 +429,7 @@ internal class SchemaAwareElement : IElement
             return Array.Empty<IElement>();
         }
 
-        if (_source is JsonNodeSourceNode jsonSource)
-        {
-            return WrapChildren(jsonSource.ChildrenWithPrefix(name));
-        }
-
-        return WrapChildrenWithPrefix(_source.Children(), name);
+        return WrapChildren(_source.Children(name + "*"));
     }
 
     private IReadOnlyList<IElement> WrapChildren(IEnumerable<ISourceNavigator> sourceChildren)
@@ -466,21 +460,6 @@ internal class SchemaAwareElement : IElement
         return result is null ? Array.Empty<IElement>() : result.ToArray();
     }
 
-    private IReadOnlyList<IElement> WrapChildrenWithPrefix(IEnumerable<ISourceNavigator> sourceChildren, string prefix)
-    {
-        List<IElement>? result = null;
-        foreach (var child in sourceChildren)
-        {
-            if (child.Name.Length > prefix.Length && child.Name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                result ??= [];
-                result.Add(WrapChild(child));
-            }
-        }
-
-        return result is null ? Array.Empty<IElement>() : result.ToArray();
-    }
-
     private SchemaAwareElement WrapChild(ISourceNavigator child)
     {
         var cachedTypeDef = TypeDefinition;
@@ -504,42 +483,27 @@ internal class SchemaAwareElement : IElement
 
     private static bool IsChoiceElementName(IType typeDef, string name)
     {
-        string[] choiceBaseNames = ChoiceBaseNamesByType.GetValue(typeDef, static t => ComputeChoiceBaseNames(t));
-        for (int i = 0; i < choiceBaseNames.Length; i++)
+        // Indexed rather than foreach: choice misses are not cached, and an interface enumerator would allocate on each.
+        IReadOnlyList<IType> children = typeDef.Children;
+        for (int i = 0; i < children.Count; i++)
         {
-            if (string.Equals(choiceBaseNames[i], name, StringComparison.Ordinal))
+            IType child = children[i];
+            string? childName = child.Info.Name;
+            if (childName is null || !childName.StartsWith(name, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            bool isChoice = childName.Length == name.Length
+                ? child.Info.IsChoiceElement
+                : childName.AsSpan(name.Length) is "[x]";
+            if (isChoice)
             {
                 return true;
             }
         }
 
         return false;
-    }
-
-    private static string[] ComputeChoiceBaseNames(IType typeDef)
-    {
-        List<string>? names = null;
-        foreach (var child in typeDef.Children)
-        {
-            string? childName = child.Info.Name;
-            if (childName is null)
-            {
-                continue;
-            }
-
-            if (childName.EndsWith("[x]", StringComparison.Ordinal))
-            {
-                names ??= [];
-                names.Add(childName[..^3]);
-            }
-            else if (child.Info.IsChoiceElement)
-            {
-                names ??= [];
-                names.Add(childName);
-            }
-        }
-
-        return names is null ? [] : names.ToArray();
     }
 
     /// <summary>

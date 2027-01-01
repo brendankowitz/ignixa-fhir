@@ -210,10 +210,11 @@ R4B predicate `extension(url).exists()` instead of `hasExtension()`. New writes 
 the marked answers. Existing records do not gain those entries until rewritten or reindexed.
 
 A composite component expression is evaluated with the indexed resource as `%rootResource`, so
-`%rootResource`, `resolve()` of a contained reference and `getResourceKey()` in a component read
-that resource. Earlier builds bound them to the element the composite's expression selected. No
-shipped composite uses them; resources indexed for a custom composite that does keep their earlier
-entries until rewritten or reindexed.
+`%rootResource`, `getResourceKey()` and `resolve()` in a component read that resource. `resolve()`
+can therefore reach the resource's contained resources and, in a Bundle or Parameters resource, its
+other entries. Earlier builds bound them to the element the composite's expression selected. No
+shipped composite uses them. For a custom composite that does, existing entries are not updated:
+they keep their earlier values until the resource is rewritten or reindexed.
 
 ## Compartment Support
 
