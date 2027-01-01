@@ -140,34 +140,43 @@ public class ElementSearchIndexerTests
         strictFailure.InnerException.ShouldBeOfType<FormatException>();
     }
 
-    [Fact]
-    public void GivenACompositeComponentReadingRootResource_WhenExtracted_ThenItSeesTheIndexedResource()
+    [Theory]
+    [InlineData("%rootResource.id", "o1")]
+    [InlineData("resolve().id", "p1")]
+    [InlineData("getResourceKey()", "Observation/o1")]
+    public void GivenACompositeComponentReadingTheRootResource_WhenExtracted_ThenItSeesTheIndexedResource(string componentExpression, string expected)
     {
         // Arrange
-        var codeDef = new SearchParameterInfo("code", "code", SearchParamType.Token, ComponentCodeUrl, expression: "code");
-        var ownerDef = new SearchParameterInfo("owner", "owner", SearchParamType.Token, ComponentValueUrl, expression: "%rootResource.id");
+        var referenceDef = new SearchParameterInfo("reference", "reference", SearchParamType.Token, ComponentCodeUrl, expression: "reference");
+        var ownerDef = new SearchParameterInfo("owner", "owner", SearchParamType.Token, ComponentValueUrl, expression: componentExpression);
         var composite = new SearchParameterInfo(
-            "coding-owner",
-            "coding-owner",
+            "performer-owner",
+            "performer-owner",
             SearchParamType.Composite,
             CompositeParamUrl,
             components:
             [
-                new SearchParameterComponentInfo(ComponentCodeUrl, "code") { ResolvedSearchParameter = codeDef },
-                new SearchParameterComponentInfo(ComponentValueUrl, "%rootResource.id") { ResolvedSearchParameter = ownerDef },
+                new SearchParameterComponentInfo(ComponentCodeUrl, "reference") { ResolvedSearchParameter = referenceDef },
+                new SearchParameterComponentInfo(ComponentValueUrl, componentExpression) { ResolvedSearchParameter = ownerDef },
             ],
-            expression: "Observation.code.coding");
-        var tokenConverter = new ConstantConverter("code", typeof(TokenSearchValue), e => [new TokenSearchValue(null, e.Value?.ToString() ?? string.Empty, null)]);
+            expression: "Observation.performer");
+        var tokenConverter = new ConstantConverter("string", typeof(TokenSearchValue), e => [new TokenSearchValue(null, e.Value?.ToString() ?? string.Empty, null)]);
         var indexer = CreateIndexer(
             [composite],
             new MapConverterManager(new Dictionary<(string, Type), IElementToSearchValueConverter>
             {
-                [("code", typeof(TokenSearchValue))] = tokenConverter,
                 [("id", typeof(TokenSearchValue))] = tokenConverter,
                 [("string", typeof(TokenSearchValue))] = tokenConverter,
             }));
         IElement observation = JsonSourceNodeFactory.Parse("""
-            {"resourceType":"Observation","id":"o1","status":"final","code":{"coding":[{"system":"http://loinc.org","code":"ok"}]}}
+            {
+              "resourceType": "Observation",
+              "id": "o1",
+              "contained": [{ "resourceType": "Patient", "id": "p1" }],
+              "status": "final",
+              "code": { "text": "hr" },
+              "performer": [{ "reference": "#p1" }]
+            }
             """).ToElement(Schema);
 
         // Act
@@ -176,7 +185,7 @@ public class ElementSearchIndexerTests
         // Assert
         var composites = entries.Select(e => (CompositeIndexSearchValue)e.Value).ToList();
         composites.Count.ShouldBe(1);
-        composites[0].Components[1].Cast<TokenSearchValue>().Select(t => t.Code).ShouldBe(["o1"]);
+        composites[0].Components[1].Cast<TokenSearchValue>().Select(t => t.Code).ShouldBe([expected]);
     }
 
     [Fact]

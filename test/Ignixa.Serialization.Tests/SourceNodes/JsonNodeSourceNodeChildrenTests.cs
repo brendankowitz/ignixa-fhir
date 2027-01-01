@@ -36,7 +36,7 @@ public class JsonNodeSourceNodeChildrenTests
     }
 
     [Fact]
-    public void GivenConcurrentFirstReadersOfANestedObject_WhenChildrenQueried_ThenAllReceiveTheSameCompleteChildList()
+    public async Task GivenConcurrentFirstReadersOfANestedObject_WhenChildrenQueried_ThenAllReceiveTheSameCompleteChildList()
     {
         // Arrange
         const int Readers = 8;
@@ -57,16 +57,21 @@ public class JsonNodeSourceNodeChildrenTests
             var textLists = new IEnumerable<ISourceNavigator>[Readers];
             var names = new string[Readers][];
             using var start = new Barrier(Readers);
-            Thread[] threads = Enumerable.Range(0, Readers)
-                .Select(i => new Thread(() =>
-                {
-                    start.SignalAndWait();
-                    textLists[i] = code.Children("text");
-                    names[i] = code.Children().Select(c => c.Name).ToArray();
-                }))
+            // One dedicated thread per reader, so the barrier cannot wait on the thread pool. An exception a reader
+            // throws fails the test through WhenAll instead of terminating the test host.
+            Task[] readers = Enumerable.Range(0, Readers)
+                .Select(i => Task.Factory.StartNew(
+                    () =>
+                    {
+                        start.SignalAndWait();
+                        textLists[i] = code.Children("text");
+                        names[i] = code.Children().Select(c => c.Name).ToArray();
+                    },
+                    CancellationToken.None,
+                    TaskCreationOptions.LongRunning,
+                    TaskScheduler.Default))
                 .ToArray();
-            Array.ForEach(threads, t => t.Start());
-            Array.ForEach(threads, t => t.Join());
+            await Task.WhenAll(readers);
 
             IEnumerable<ISourceNavigator> published = code.Children("text");
             unshared += textLists.Count(list => !ReferenceEquals(list, published));
