@@ -34,9 +34,9 @@ that for this property only. `AGENTS.md` forbids changing the existing `MergeRes
 ## Run it
 
 From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
-SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`). There, the
-connection-heavy `GivenOrdinaryTraffic...` replays lost a connection in both runs tried, so `replay.sh` gave no answer.
-`model.sh` needs Docker:
+SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`). There, with WSL's
+default `net.ipv4.tcp_tw_reuse=2`, the connection-heavy `GivenOrdinaryTraffic...` replays lost a connection in every
+run, so `replay.sh` gave no answer; with `0`, it gave one. `model.sh` needs Docker:
 
 ```bash
 .github/skills/search-during-update/model.sh         # about 1 minute
@@ -48,7 +48,7 @@ connection-heavy `GivenOrdinaryTraffic...` replays lost a connection in both run
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
 | `model.sh` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.sh` | All 11 pass: the violation is fixed | **Expected today**, with exactly the three failures below | Build, database or server did not run, or a test failed other than on an assertion: no answer |
+| `replay.sh` | All 11 pass: the violation is fixed | **Expected today**, with the three failures below, sometimes a fourth | Build, database or server did not run, or a test failed other than on an assertion: no answer |
 | `mutate.sh` | Unmutated searches pass and every mutation is caught | One of those is false | Something did not run: no answer |
 
 The three expected failures all have `rowVersioning: False` and two criteria:
@@ -56,6 +56,9 @@ The three expected failures all have `rowVersioning: False` and two criteria:
 - `GivenASearchStartedMidUpdate...`: `found` is empty.
 - `GivenAConditionalUpdateStartedMidUpdate...`: 201, and two current patients share the identifier.
 - `GivenOrdinaryTraffic_WhenAPatientIsUpdatedRepeatedly...`: some searches returned nothing.
+
+`GivenOrdinaryTraffic_WhenUpdatesAndConditionalUpdatesOverlap...` with `rowVersioning: False` can also fail, with
+`duplicated` above 0. That is the same defect without a forced hold.
 
 Any other failure is new. Read the assertion in `.scratch/replay.log` before calling it a product bug. A failure in
 "Nothing was blocked by session" means the hold no longer stops the update where it should: that is a harness problem.
@@ -81,7 +84,8 @@ inside `MergeResources` until the search has started. It stands in for a slow wr
 | Traffic, update and conditional update at once, 30 s | 0 duplicates in 160 pairs | 0 duplicates in 152 pairs |
 
 Traffic is one updater and eight searchers on one patient, far hotter than normal use, so its rate is not a
-production estimate. The duplicate has been seen only when forced.
+production estimate. At `c1f9b6b5` the duplicate was seen only when forced. At `b9190817`, one run on WSL containers
+also left one under traffic: 1 duplicate in 151 pairs with snapshot off, 0 in 151 with it on.
 
 The order of the criteria matters: `identifier=X&family=X` was not lost in the one forced run tried.
 

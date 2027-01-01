@@ -2,10 +2,10 @@
 # subcommands those scripts use (run, logs, exec, port, rm).
 #
 # It runs Docker when the Docker daemon answers. Otherwise, inside WSL, it runs WSL containers (wslc.exe). wslc publishes
-# ports on Windows, so a script in WSL reaches 127.0.0.1 only with networkingMode=mirrored in .wslconfig. After the first
-# few thousand connections, that route resets about 1 in 200 new ones during SQL Server's pre-login handshake, against
-# about 1 in 20,000 from Windows. A replay that opens many connections can then end with no answer; run it again, or use
-# Docker.
+# ports on Windows, so a script in WSL reaches 127.0.0.1 only with networkingMode=mirrored in .wslconfig. With WSL's
+# default net.ipv4.tcp_tw_reuse=2, that route reset 172 of 30,000 new SQL Server connections during the pre-login
+# handshake, against 1 of 20,000 from Windows, and a replay that opens many connections then gave no answer. With
+# tcp_tw_reuse=0 it reset none of 20,000, so the helper asks for that setting.
 
 wslc_exe="$(command -v wslc.exe || echo "/mnt/c/Program Files/WSL/wslc.exe")"
 
@@ -18,6 +18,11 @@ elif [ "$(wslinfo --networking-mode 2>/dev/null)" != mirrored ]; then
         return 2
     }
 else
+    if [ "$(cat /proc/sys/net/ipv4/tcp_tw_reuse)" != 0 ]; then
+        echo "WSL reuses closed loopback ports early, which resets some SQL Server connections, so a replay may give no" \
+            "answer. To avoid that until WSL restarts: sudo sysctl -w net.ipv4.tcp_tw_reuse=0" >&2
+    fi
+
     # A Windows program sees only the variables WSLENV names, and ends its output lines with CR.
     export WSLENV="MSSQL_SA_PASSWORD${WSLENV:+:$WSLENV}"
     container_cli() {
