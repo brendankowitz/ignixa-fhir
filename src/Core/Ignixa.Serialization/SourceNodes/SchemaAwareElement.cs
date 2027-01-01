@@ -85,6 +85,10 @@ internal class SchemaAwareElement : IElement
     // dropped at runtime, and a static dictionary would root every one of them forever.
     private static readonly ConditionalWeakTable<ISchema, ConcurrentDictionary<ChildResolutionKey, ChildResolution>> SharedChildResolutions = new();
 
+    // Misses are not cached per element, so every absent-property probe asks whether the name is a choice element.
+    // The answer depends only on the type's own children, so it is computed once per interned type.
+    private static readonly ConditionalWeakTable<IType, string[]> ChoiceBaseNamesByType = new();
+
     /// <summary>
     /// Identifies a child resolution within one schema's partition. Reference equality on the parent
     /// type is deliberate and spelled out rather than inherited: <see cref="IType"/> is an interface, so
@@ -441,7 +445,10 @@ internal class SchemaAwareElement : IElement
 
     private IReadOnlyList<IElement> WrapChildren(IEnumerable<ISourceNavigator> sourceChildren)
     {
-        if (sourceChildren is IReadOnlyList<ISourceNavigator> list)
+        // Only arrays and exact lists are read by index. Another list type may report a parsing error from its
+        // enumerator, as ISourceNavigator allows, and reading it by index would skip that error.
+        if (sourceChildren is IReadOnlyList<ISourceNavigator> list
+            && (list is ISourceNavigator[] || list.GetType() == typeof(List<ISourceNavigator>)))
         {
             if (list.Count == 0)
             {
@@ -505,27 +512,40 @@ internal class SchemaAwareElement : IElement
 
     private static bool IsChoiceElementName(IType typeDef, string name)
     {
-        // Indexed rather than foreach: choice misses are not cached, and an interface enumerator would allocate on each.
-        IReadOnlyList<IType> children = typeDef.Children;
-        for (int i = 0; i < children.Count; i++)
+        string[] choiceBaseNames = ChoiceBaseNamesByType.GetValue(typeDef, static t => ComputeChoiceBaseNames(t));
+        for (int i = 0; i < choiceBaseNames.Length; i++)
         {
-            IType child = children[i];
-            string? childName = child.Info.Name;
-            if (childName is null || !childName.StartsWith(name, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            bool isChoice = childName.Length == name.Length
-                ? child.Info.IsChoiceElement
-                : childName.AsSpan(name.Length) is "[x]";
-            if (isChoice)
+            if (string.Equals(choiceBaseNames[i], name, StringComparison.Ordinal))
             {
                 return true;
             }
         }
 
         return false;
+    }
+
+    private static string[] ComputeChoiceBaseNames(IType typeDef)
+    {
+        List<string>? names = null;
+        foreach (IType child in typeDef.Children)
+        {
+            string? childName = child.Info.Name;
+            if (childName is null)
+            {
+                continue;
+            }
+
+            if (childName.EndsWith("[x]", StringComparison.Ordinal))
+            {
+                (names ??= []).Add(childName[..^3]);
+            }
+            else if (child.Info.IsChoiceElement)
+            {
+                (names ??= []).Add(childName);
+            }
+        }
+
+        return names is null ? [] : names.ToArray();
     }
 
     /// <summary>

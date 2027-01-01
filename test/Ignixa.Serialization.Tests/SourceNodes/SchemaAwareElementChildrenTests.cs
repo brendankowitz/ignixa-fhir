@@ -3,6 +3,7 @@
 // Licensed under the MIT License (MIT). See LICENSE in the repo root for license information.
 // -------------------------------------------------------------------------------------------------
 
+using System.Collections;
 using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 using Ignixa.Abstractions;
@@ -279,6 +280,26 @@ public class SchemaAwareElementChildrenTests
     }
 
     [Fact]
+    public void GivenAChildListThatReportsAParsingErrorWhenEnumerated_WhenChildrenQueried_ThenTheErrorSurfaces()
+    {
+        // Arrange
+        JsonObject root = JsonNode.Parse("""
+            {
+              "resourceType": "Observation",
+              "status": "final",
+              "code": { "text": "hr" }
+            }
+            """).AsObject();
+        IElement element = new EnumerationErrorNavigator(root).ToElement(_r4Provider);
+
+        // Act
+        Action act = () => element.Children("status");
+
+        // Assert
+        act.ShouldThrow<FormatException>();
+    }
+
+    [Fact]
     public void GivenADerivedNavigatorThatHidesAChoiceValue_WhenChildrenQueriedByBaseName_ThenTheValueStaysHidden()
     {
         // Arrange
@@ -325,6 +346,25 @@ public class SchemaAwareElementChildrenTests
     {
         IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name) =>
             Children(name).Where(child => child.Name != hiddenName);
+    }
+
+    private sealed class EnumerationErrorNavigator(JsonObject root)
+        : JsonNodeSourceNode(null, root, "Observation", null, "Observation"), ISourceNavigator
+    {
+        IEnumerable<ISourceNavigator> ISourceNavigator.Children(string name) =>
+            new EnumerationErrorList(Children(name).ToList());
+    }
+
+    // Reads by index, but reports a parsing error when enumerated, as ISourceNavigator.Children may.
+    private sealed class EnumerationErrorList(List<ISourceNavigator> inner) : IReadOnlyList<ISourceNavigator>
+    {
+        public ISourceNavigator this[int index] => inner[index];
+
+        public int Count => inner.Count;
+
+        public IEnumerator<ISourceNavigator> GetEnumerator() => throw new FormatException("Malformed child.");
+
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
     // Matches exact names only and ignores the "*" prefix filter, as Firely's PocoNode does for unmapped elements.
