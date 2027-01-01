@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
++++ b/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
+@@ -248,7 +248,7 @@
+                     "        ON m.T1 = rsp.ResourceTypeId AND m.Sid1 = rsp.ResourceSurrogateId",
+                     "    INNER JOIN dbo.Resource r\n" +
+                     "        ON r.ResourceTypeId = rsp.ReferenceResourceTypeId\n" +
+-                    "       AND r.ResourceId = rsp.ReferenceResourceId" + rowFilterLine,
++                    "       AND r.ResourceId = rsp.ReferenceResourceId",
+                 ],
+                 WhereLayout = WhereLayout.Stacked,
+                 Where =

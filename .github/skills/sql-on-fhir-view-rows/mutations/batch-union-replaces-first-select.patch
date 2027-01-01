@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -114,7 +114,7 @@
+         foreach (var branch in unionAllSelect.UnionAll)
+         {
+             var singleBranchSelect = unionAllSelect with { UnionAll = [branch] };
+-            var branchView = viewDef with { Select = viewDef.Select.SetItem(selectIndex, singleBranchSelect) };
++            var branchView = viewDef with { Select = viewDef.Select.SetItem(0, singleBranchSelect) };
+ 
+             foreach (var resource in resources)
+             {

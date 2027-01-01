@@ -1,0 +1,10 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -347,6 +347,7 @@
+             foreach (var currentRow in rows)
+             {
+                 var nestedRows = EvaluateSelect(nested, focus, context);
++                if (nestedRows.Count == 0) newRows.Add(currentRow);
+                 // A nested select participates in a cross-join (row_product): an empty result
+                 // zeroes the product and drops the row. Column-only selects never return empty;
+                 // this fires when a nested forEach/repeat, including one under a forEachOrNull, collapses.

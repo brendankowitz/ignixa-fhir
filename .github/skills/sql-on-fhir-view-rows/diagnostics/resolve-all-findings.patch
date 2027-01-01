@@ -1,0 +1,33 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -216,7 +216,7 @@
+         IElement resource,
+         EvaluationContext context)
+     {
+-        if (select.ForEach == null && select.ForEachOrNull == null && select.Repeat.IsEmpty && select.UnionAll.IsEmpty)
++        if (select.ForEach == null && select.ForEachOrNull == null && select.Repeat.IsEmpty && select.NestedSelect.IsEmpty && select.UnionAll.IsEmpty)
+         {
+             foreach (var row in currentRows)
+             {
+--- a/src/Core/Ignixa.SqlOnFhir/Parsing/ViewDefinitionExpressionParser.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Parsing/ViewDefinitionExpressionParser.cs
+@@ -481,16 +481,9 @@
+     /// </summary>
+     private static List<string> GetEffectiveColumns(SelectExpression select)
+     {
+-        // If this select has a nested unionAll, the columns come from the unionAll branches
+-        if (select.UnionAll.Length > 0)
+-        {
+-            // Recursively get columns from first branch of nested unionAll
+-            // (All branches should have same columns due to recursive validation)
+-            return GetEffectiveColumns(select.UnionAll[0]);
+-        }
+-
+-        // Otherwise, return the direct columns
+-        return select.Columns.Select(c => c.Name).ToList();
++        return [.. select.Columns.Select(c => c.Name)
++            .Concat(select.NestedSelect.SelectMany(GetEffectiveColumns))
++            .Concat(select.UnionAll.Take(1).SelectMany(GetEffectiveColumns))];
+     }
+ 
+     /// <summary>

@@ -1,0 +1,27 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -124,7 +124,7 @@
+                 $"Slicing on '{_slicedName}' was not enforced: a discriminator expression could not be evaluated against this resource, so slice assignment is indeterminate.");
+         }
+ 
+-        AccountCardinality(assignments, location, issues);
++        AccountCardinality(assignments, location, issues, candidates.Count);
+ 
+         return issues.Count == 0
+             ? ValidationResult.Success()
+@@ -236,12 +236,13 @@
+     private void AccountCardinality(
+         Dictionary<string, List<int>> assignments,
+         string location,
+-        List<ValidationIssue> issues)
++        List<ValidationIssue> issues,
++        int candidates)
+     {
+         foreach (var slice in _metadata.Slices)
+         {
+             var members = assignments[slice.Name];
+-            if (members.Count < slice.Min)
++            if (candidates > 0 && members.Count < slice.Min)
+             {
+                 issues.Add(new ValidationIssue(
+                     IssueSeverity.Error,

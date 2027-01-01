@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Lowering/IncludeStagePlanner.cs
++++ b/src/Core/Ignixa.Search.Sql/Lowering/IncludeStagePlanner.cs
+@@ -47,7 +47,7 @@
+         foreach (var entry in ordered)
+         {
+             var seedStages = new List<int>();
+-            for (var i = 0; i < stages.Count; i++)
++            for (var i = 0; entry.Expression.Iterate && i < stages.Count; i++)
+             {
+                 if (Overlaps(stageProduces[i], entry.Requires))
+                 {

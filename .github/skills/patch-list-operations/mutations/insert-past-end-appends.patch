@@ -1,0 +1,12 @@
+--- a/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
++++ b/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
+@@ -538,7 +538,8 @@
+         }
+ 
+         // Validate index and insert
+-        if (index < 0 || index > targetArray.Count)
++        index = Math.Min(index, targetArray.Count);
++        if (index < 0)
+         {
+             throw new ArgumentOutOfRangeException(
+                 nameof(index),

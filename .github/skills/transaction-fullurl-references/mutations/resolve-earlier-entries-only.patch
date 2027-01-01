@@ -1,0 +1,13 @@
+--- a/src/Application/Ignixa.Application/Features/Bundle/BundleReferencePreProcessor.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/BundleReferencePreProcessor.cs
+@@ -81,7 +81,9 @@
+             {
+                 var json = JsonNode.Parse(entry.RawJson!);
+                 RewriteReferences(json, reference => IsUrnUuid(reference)
+-                    ? context.ResolveReference(reference) ?? throw new BadRequestException($"Unresolved transaction reference '{reference}'.")
++                    ? entries.Any(other => other.Index > entry.Index && string.Equals(other.FullUrl, reference, StringComparison.OrdinalIgnoreCase))
++                        ? reference
++                        : context.ResolveReference(reference) ?? throw new BadRequestException($"Unresolved transaction reference '{reference}'.")
+                     : reference);
+                 entry.RawJson = json!.ToJsonString();
+             }

@@ -1,0 +1,12 @@
+--- a/src/Application/Ignixa.Application/Features/Bundle/DeferredWriteCoordinator.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/DeferredWriteCoordinator.cs
+@@ -270,7 +270,8 @@
+                 // Conditional creates may select existing IDs. JSON and reference indexes must both
+                 // reflect those final identities before the single core write.
+                 wrapper.Resource.InvalidateCaches();
+-                _stagedWrites[index] = (entryIndex, Reextract(wrapper, definitionsHandle));
++                _ = definitionsHandle;
++                _stagedWrites[index] = (entryIndex, wrapper);
+             }
+         }
+     }

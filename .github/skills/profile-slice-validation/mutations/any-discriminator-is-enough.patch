@@ -1,0 +1,19 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -281,13 +281,13 @@
+                 return null;
+             }
+ 
+-            if (!matches.Value)
++            if (matches.Value)
+             {
+-                return false;
++                return true;
+             }
+         }
+ 
+-        return true;
++        return false;
+     }
+ 
+     private bool? DiscriminatorMatches(IElement candidate, SliceDiscriminatorValue match, EvaluationContext context)

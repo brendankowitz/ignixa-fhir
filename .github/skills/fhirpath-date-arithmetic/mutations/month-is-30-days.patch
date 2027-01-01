@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
++++ b/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
+@@ -2519,7 +2519,7 @@
+         => precision switch
+         {
+             FhirTemporalPrecision.Year => value.AddYears(ToWholeUnits(amount)),
+-            FhirTemporalPrecision.Month => value.AddMonths(ToWholeUnits(amount)),
++            FhirTemporalPrecision.Month => value.AddDays(30 * ToWholeUnits(amount)),
+             FhirTemporalPrecision.Day => value.AddDays(amount),
+             FhirTemporalPrecision.Hour => value.AddHours(amount),
+             FhirTemporalPrecision.Minute => value.AddMinutes(amount),

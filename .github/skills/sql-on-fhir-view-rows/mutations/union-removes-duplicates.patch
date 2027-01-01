@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -380,7 +380,7 @@
+                 {
+                     var merged = new Dictionary<string, object?>(currentRow);
+                     foreach (var kvp in branchRow) merged[kvp.Key] = kvp.Value;
+-                    result.Add(merged);
++                    if (!result.Any(row => row.SequenceEqual(merged))) result.Add(merged);
+                 }
+             }
+         return result;

@@ -1,0 +1,11 @@
+--- a/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
++++ b/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
+@@ -421,7 +421,7 @@
+             // canonical -- any Include occurrence of the same identity (the other phase's own include
+             // stage independently rediscovering it) is not the row this identity belongs at and is
+             // discarded outright, never mutated in place.
+-            var isCanonicalOccurrence = !matchIdentities.Contains(identity) || result.SearchMode == SearchEntryMode.Match;
++            var isCanonicalOccurrence = result.SearchMode is SearchEntryMode.Match or SearchEntryMode.Include;
+             if (isCanonicalOccurrence && emittedIdentities.Add(identity))
+             {
+                 merged.Add(result);

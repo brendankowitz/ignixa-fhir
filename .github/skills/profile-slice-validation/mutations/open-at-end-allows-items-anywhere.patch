@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -221,7 +221,7 @@
+                     CandidateLocation(candidates[i], i),
+                     $"'{_slicedName}[{i}]' does not match any slice, which is not allowed in a closed slicing."));
+             }
+-            else if (_isOpenAtEnd && i < lastMatchedCandidate)
++            else if (_isOpenAtEnd && i < lastMatchedCandidate - 1)
+             {
+                 issues.Add(new ValidationIssue(
+                     IssueSeverity.Error,

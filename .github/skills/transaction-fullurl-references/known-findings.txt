@@ -1,0 +1,20 @@
+# One line per known finding: <spelling> <place> <kind>. See SKILL.md.
+uuid uri Unresolved
+uuid narrative Unresolved
+oid subject Unresolved
+oid contained Unresolved
+oid extension Unresolved
+oid uri Unresolved
+oid narrative Unresolved
+oid cycle Unresolved
+url subject Unresolved
+url contained Unresolved
+url extension Unresolved
+url uri Unresolved
+url attachment-url Unresolved
+url narrative Unresolved
+url cycle Unresolved
+relative subject OtherResource
+relative contained OtherResource
+relative extension OtherResource
+relative cycle Unresolved

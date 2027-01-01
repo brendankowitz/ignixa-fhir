@@ -1,0 +1,68 @@
+using Ignixa.TransactionFullUrlReferencesVerifier;
+using Microsoft.Data.SqlClient;
+
+// Usage: <Ignixa.Web output directory> <scratch directory> <known findings file>
+var connection = new SqlConnectionStringBuilder(Environment.GetEnvironmentVariable("TEST_SQL_CONNECTION_STRING"));
+var master = connection.ConnectionString;
+var database = $"TransactionFullUrl_{Guid.NewGuid():N}";
+var known = (await File.ReadAllLinesAsync(args[2])).Where(line => line.Length > 0 && line[0] != '#').ToHashSet(StringComparer.Ordinal);
+await ExecuteAsync($"CREATE DATABASE [{database}]");
+connection.InitialCatalog = database;
+Server? server = null;
+try
+{
+    server = await Server.StartAsync(args[0], args[1], connection.ConnectionString);
+    var checker = new Checker(server);
+    List<Violation> violations = [];
+    var transactions = 0;
+    foreach (var test in Case.All())
+    {
+        violations.AddRange(await checker.CheckAsync(test));
+        transactions++;
+    }
+
+    int[][] orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    foreach (var spelling in Case.Spellings)
+    {
+        foreach (var order in orders)
+        {
+            violations.AddRange(await checker.CheckCycleAsync(spelling, order));
+            transactions++;
+        }
+    }
+
+    Console.WriteLine($"{transactions} transactions: {checker.Accepted} accepted, {checker.PermittedRejections} refused where permitted.");
+    foreach (var group in violations.GroupBy(violation => violation.Key))
+    {
+        Console.WriteLine($"{(known.Contains(group.Key) ? "KNOWN" : "NEW  ")} {group.Key}: {group.Count()}");
+        Console.WriteLine($"        {group.First().Case}");
+        Console.WriteLine($"        {group.First().Detail}");
+    }
+
+    foreach (var absent in known.Except(violations.Select(violation => violation.Key)))
+    {
+        Console.WriteLine($"GONE  {absent}: no longer happens");
+    }
+
+    Console.WriteLine(violations.Count == 0 ? "PASS" : $"FAIL: {violations.Count} violations");
+    return violations.Count == 0 ? 0 : violations.All(violation => known.Contains(violation.Key)) ? 1 : 3;
+}
+catch (Exception exception) when (exception is InvalidOperationException or HttpRequestException or TaskCanceledException)
+{
+    await Console.Error.WriteLineAsync($"NO ANSWER: {exception.Message}");
+    return 2;
+}
+finally
+{
+    server?.Dispose();
+    SqlConnection.ClearAllPools();
+    await ExecuteAsync($"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database}]");
+}
+
+async Task ExecuteAsync(string sql)
+{
+    await using var sqlConnection = new SqlConnection(master);
+    await sqlConnection.OpenAsync();
+    await using var command = new SqlCommand(sql, sqlConnection);
+    await command.ExecuteNonQueryAsync();
+}

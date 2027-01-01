@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Lowering/CteGraphBuilder.cs
++++ b/src/Core/Ignixa.Search.Sql/Lowering/CteGraphBuilder.cs
+@@ -31,7 +31,7 @@
+         return reference;
+     }
+ 
+-    public CteRef Intersect(CteRef left, CteRef right) => Add(new CteDefinition.Intersect(left, right));
++    public CteRef Intersect(CteRef left, CteRef right) => right.Index >= 0 ? left : Add(new CteDefinition.Intersect(left, right));
+ 
+     public CteRef Union(IReadOnlyList<CteRef> parts) => Add(new CteDefinition.Union(parts));
+ 

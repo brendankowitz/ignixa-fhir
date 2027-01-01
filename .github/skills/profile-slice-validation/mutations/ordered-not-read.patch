@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.PackageManagement/Infrastructure/StructureDefinitionTypeAdapter.cs
++++ b/src/Core/Ignixa.PackageManagement/Infrastructure/StructureDefinitionTypeAdapter.cs
+@@ -239,7 +239,7 @@
+ 
+         var discriminators = ExtractDiscriminators(slicing);
+         var rules = ParseSlicingRules(ReadString(slicing, "rules"));
+-        var ordered = ReadBool(slicing, "ordered") ?? false;
++        var ordered = ReadBool(slicing, "isOrdered") ?? false;
+         var slices = ExtractSlices(elements, headerIndex, headerPath, discriminators);
+ 
+         return new SlicingMetadata(discriminators, rules, ordered, slices);

@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Lowering/StructuralLoweringDispatcher.cs
++++ b/src/Core/Ignixa.Search.Sql/Lowering/StructuralLoweringDispatcher.cs
+@@ -140,7 +140,7 @@
+ 
+         foreach (var inner in negated)
+         {
+-            result = context.Except(result, LowerNode(inner, context, resourceType));
++            result = context.Intersect(result, LowerNode(inner, context, resourceType));
+         }
+ 
+         return result;

@@ -1,0 +1,14 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -250,9 +250,9 @@
+                     $"Slice '{slice.Name}' on '{_slicedName}' requires at least {slice.Min} occurrence(s), but found {members.Count}."));
+             }
+ 
+-            if (slice.Max is { } max && members.Count > max)
++            if (slice.Max is { } max && members.Count > max + 1)
+             {
+-                var offendingIndex = members[max];
++                var offendingIndex = members[max + 1];
+                 issues.Add(new ValidationIssue(
+                     IssueSeverity.Error,
+                     "slicing-cardinality",

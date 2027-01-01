@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Builders/ShapeEmitter.cs
++++ b/src/Core/Ignixa.Search.Sql/Builders/ShapeEmitter.cs
+@@ -132,7 +132,7 @@
+             ? (EmitParam(new SqlParameterRef(boundary.TypeId), parameters), EmitParam(new SqlParameterRef(boundary.SurrogateId), parameters))
+             : null;
+ 
+-        var matchSeedLabel = CteName(plan, plan.IncludeSeed!.Value.Index);
++        var matchSeedLabel = MatchPage;
+ 
+         // Neither the includes page nor the includes count reads a per-stage limit companion: the page budgets
+         // once over the union and the count ignores the budget entirely.

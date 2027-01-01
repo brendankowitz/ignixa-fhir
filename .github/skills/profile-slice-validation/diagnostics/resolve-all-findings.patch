@@ -1,0 +1,43 @@
+--- a/src/Core/Ignixa.PackageManagement/Infrastructure/Snapshot/ElementMerger.cs
++++ b/src/Core/Ignixa.PackageManagement/Infrastructure/Snapshot/ElementMerger.cs
+@@ -230,6 +230,18 @@
+             }
+         }
+ 
++        // A child of a slice belongs to that slice, whatever other slice has a child with the same path.
++        var key = KeyOf(clone);
++        var parentKey = key[..Math.Max(key.LastIndexOf('.'), 0)];
++        if (parentKey.Contains(':', StringComparison.Ordinal) && index.TryGetValue(parentKey, out var parentAt))
++        {
++            insertAt = parentAt + 1;
++            while (insertAt < working.Count && KeyOf(working[insertAt]).StartsWith(parentKey + ".", StringComparison.Ordinal))
++            {
++                insertAt++;
++            }
++        }
++
+         working.Insert(insertAt, clone);
+         Reindex(working, index);
+     }
+--- a/src/Core/Ignixa.PackageManagement/Infrastructure/StructureDefinitionTypeAdapter.cs
++++ b/src/Core/Ignixa.PackageManagement/Infrastructure/StructureDefinitionTypeAdapter.cs
+@@ -366,7 +366,7 @@
+ 
+         if (discriminator.Type == DiscriminatorType.Exists)
+         {
+-            return null;
++            return target is { } nominated && ParseMax(nominated) == 0 ? "false" : "true";
+         }
+ 
+         if (target is { } element)
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -300,7 +300,7 @@
+ 
+         return match.Type switch
+         {
+-            DiscriminatorType.Exists => targets.Count > 0,
++            DiscriminatorType.Exists => targets.Count > 0 == (match.ExpectedValue != "false"),
+             DiscriminatorType.Type => match.ExpectedValue is { } typeCode
+                 && targets.Any(t => string.Equals(t.InstanceType, typeCode, StringComparison.Ordinal)),
+             _ => match.ExpectedValue is { } expected

@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
++++ b/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
+@@ -169,7 +169,7 @@
+         // types are narrowed by the plan's MultiTypeResourceSource base set this CTE is intersected with.
+         if (p.ResourceTypeId is { } typeId)
+         {
+-            clauses.Add($"ResourceTypeId = {typeId}");
++            clauses.Add($"ResourceTypeId <> -{typeId}");
+         }
+ 
+         clauses.Add($"SearchParamId = {p.SearchParamId}");

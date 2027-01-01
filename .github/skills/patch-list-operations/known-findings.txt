@@ -1,0 +1,29 @@
+# What run.sh finds at the sync commit in SKILL.md, one line per kind of wrong answer:
+# version and list | operation: what went wrong | how many patches | the shortest one, whose last operation is wrong.
+# The lines without "|" are the totals. After checking a change, rewrite this file with run.sh --accept.
+R4 Patient.telecom: 22128 patches, 14801 correct
+R4 Patient.telecom | Delete: refused: FhirPatchException: FHIRPath expression 'Patient.telecom[#]' did not match any elements | 428 times | []: delete [0] -> expected [], got the above
+R4 Patient.telecom | Delete: refused: ValidationException: ele-1 at Patient.telecom; invalid at Patient.telecom | 33 times | [A]: delete [0] -> expected [], got the above
+R4 Patient.telecom | Move: refused: FhirPatchException: Operation #: Parameter 'source' is required | 4280 times | [A]: move 0 to 0 -> expected [A], got the above
+R4 Patient.telecom | MovePathToIndex: saved the element at the end of the list | 2165 times | [A, B]: move path[1] to path[0] -> expected [B, A] or refused, got [A, B]
+R4 Patient.telecom | MovePathToList: refused: FhirPatchException: Cannot add to non-array property 'telecom' | 421 times | [A]: move path[0] to path -> expected [A], got the above
+R4 Patient.name[0].given: 7316 patches, 4634 correct
+R4 Patient.name[0].given | Delete: refused: FhirPatchException: FHIRPath expression 'Patient.name[#].given[#]' did not match any elements | 145 times | []: delete [0] -> expected [], got the above
+R4 Patient.name[0].given | Delete: refused: ValidationException: ele-1 at Patient.name[#].given; invalid at Patient.name[#].given | 15 times | [A]: delete [0] -> expected [], got the above
+R4 Patient.name[0].given | Delete: saved another list | 89 times | [A, B+eB]: delete [1] -> expected [A], got [A, B]
+R4 Patient.name[0].given | Delete: saved something that is not this list | 10 times | [A, B+eB]: delete [0] -> expected [B+eB], got {"resourceType":"Patient","id":"p1","name":[{"family":"F","given":["B"],"_given":[null,{"extension":[{"url":"http://example.org/note","valueString":"eB"}]}]}]}
+R4 Patient.name[0].given | Delete: saved the right values with an extension lost or on another value | 79 times | [A, B+eB, C]: delete [0] -> expected [B+eB, C], got [B, C+eB]
+R4 Patient.name[0].given | Insert: saved the right values with an extension lost or on another value | 178 times | [A, B+eB]: insert X at 0 -> expected [X, A, B+eB], got [X, A+eB, B]
+R4 Patient.name[0].given | Move: refused: FhirPatchException: Operation #: Parameter 'source' is required | 1414 times | [A]: move 0 to 0 -> expected [A], got the above
+R4 Patient.name[0].given | MovePathToIndex: saved another list | 60 times | [A, B+eB, C]: add X; move path[0] to path[2] -> expected [B+eB, C, A, X] or refused, got [B, C+eB, X, A]
+R4 Patient.name[0].given | MovePathToIndex: saved the element at the end of the list | 295 times | [A, B+eB, C]: move path[2] to path[0] -> expected [C, A, B+eB] or refused, got [A, B+eB, C]
+R4 Patient.name[0].given | MovePathToIndex: saved the right values with an extension lost or on another value | 79 times | [A, B+eB, C]: move path[0] to path[2] -> expected [B+eB, C, A] or refused, got [B, C+eB, A]
+R4 Patient.name[0].given | MovePathToList: refused: FhirPatchException: Cannot add to non-array property 'given' | 140 times | [A]: move path[0] to path -> expected [A], got the above
+R4 Patient.name[0].given | MovePathToList: refused: ValidationException: structure-1 at Patient.name[#].given[#] | 89 times | [A, B+eB]: move path[1] to path -> expected [A, B+eB], got the above
+R4 Patient.name[0].given | Replace: refused: ValidationException: structure-1 at Patient.name[#].given[#] | 89 times | [A, B+eB]: replace [1] with X -> expected [A, X] or [A, X+eB], got the above
+R5 Patient.telecom: 22128 patches, 14801 correct
+R5 Patient.telecom | Delete: refused: FhirPatchException: FHIRPath expression 'Patient.telecom[#]' did not match any elements | 428 times | []: delete [0] -> expected [], got the above
+R5 Patient.telecom | Delete: refused: ValidationException: ele-1 at Patient.telecom; invalid at Patient.telecom | 33 times | [A]: delete [0] -> expected [], got the above
+R5 Patient.telecom | Move: refused: FhirPatchException: Operation #: Parameter 'source' is required | 4280 times | [A]: move 0 to 0 -> expected [A], got the above
+R5 Patient.telecom | MovePathToIndex: saved the element at the end of the list | 2165 times | [A, B]: move path[1] to path[0] -> expected [B, A] or refused, got [A, B]
+R5 Patient.telecom | MovePathToList: refused: FhirPatchException: Cannot add to non-array property 'telecom' | 421 times | [A]: move path[0] to path -> expected [A], got the above

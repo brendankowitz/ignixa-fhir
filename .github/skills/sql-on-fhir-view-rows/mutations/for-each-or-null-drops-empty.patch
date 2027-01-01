@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -279,7 +279,7 @@
+ 
+         // forEachOrNull: if the collection was empty, evaluate the whole select once for the absent item
+         // (a null focus) with rowIndex=0, so neither its columns nor its nested selects see the parent.
+-        if (node.ForEachOrNull != null && items.Count == 0)
++        if (node.ForEachOrNull != null && items.Count < 0)
+         {
+             var nullContext = context.WithEnvironmentVariable("rowIndex", new PrimitiveValueElement(0));
+             var nullRow = EvaluateColumns(node.Columns, null, nullContext);

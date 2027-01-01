@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ignixa.PatchListOperationsVerifier</RootNamespace>
+    <!-- A console tool, not localized; its few test doubles are configured with NSubstitute. -->
+    <NoWarn>$(NoWarn);CA1303;CA2000;CA2012;CA1849</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NSubstitute" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Application\Ignixa.Application\Ignixa.Application.csproj" />
+  </ItemGroup>
+
+</Project>

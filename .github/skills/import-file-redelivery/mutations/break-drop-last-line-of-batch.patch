@@ -1,0 +1,11 @@
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
+@@ -228,7 +228,7 @@
+ 
+                                 var writtenCount = await WriteBatchAsync(
+                                     consumerRepository,
+-                                    validOperations,
++                                    validOperations.SkipLast(1).ToList(),
+                                     definitionsHandle,
+                                     fhirVersion,
+                                     input.TenantId);

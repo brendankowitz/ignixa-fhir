@@ -1,0 +1,11 @@
+--- a/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
++++ b/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
+@@ -819,7 +819,7 @@
+             $"""
+             SELECT r.ResourceTypeId, r.ResourceSurrogateId, rt.Name, r.ResourceId, r.Version, r.RawResource, r.IsDeleted
+             FROM (VALUES {string.Join(", ", valuesParts)}) AS k(TypeId, SurrogateId)
+-            INNER JOIN dbo.Resource r ON r.ResourceTypeId = k.TypeId AND r.ResourceSurrogateId = k.SurrogateId
++            INNER JOIN dbo.Resource r ON r.ResourceTypeId = k.TypeId AND r.ResourceSurrogateId = k.SurrogateId AND r.IsHistory = 0
+             INNER JOIN dbo.ResourceType rt ON rt.ResourceTypeId = r.ResourceTypeId;
+             """);
+ #pragma warning restore CA2100

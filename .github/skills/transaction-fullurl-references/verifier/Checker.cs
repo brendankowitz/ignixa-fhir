@@ -1,0 +1,204 @@
+using System.Text.Json.Nodes;
+
+namespace Ignixa.TransactionFullUrlReferencesVerifier;
+
+/// <summary>Submits one transaction, then compares what the server stored with FHIR's rule for links to a fullUrl.</summary>
+internal sealed class Checker(Server server)
+{
+    internal int Accepted { get; private set; }
+
+    internal int PermittedRejections { get; private set; }
+
+    internal async Task<IReadOnlyList<Violation>> CheckAsync(Case test)
+    {
+        var tag = Guid.NewGuid().ToString();
+        var targetKey = Guid.NewGuid().ToString();
+        var referrerId = Guid.NewGuid().ToString();
+        var targetUrl = Submission.FullUrl(test.Spelling, "Patient", targetKey);
+        var link = test.Spelling == "relative" ? $"Patient/{targetKey}" : targetUrl;
+        if (test.Spelling == "relative")
+        {
+            await PutAsync(Submission.Tagged("Patient", "a different patient that was already here", targetKey));
+        }
+
+        if (test.TargetExistsBefore)
+        {
+            await PutAsync(Submission.Tagged("Patient", tag, Guid.NewGuid().ToString()));
+        }
+
+        if (test.Referrer == "patch")
+        {
+            await PutAsync(Submission.Observation(tag, referrerId));
+        }
+
+        var target = Submission.TargetEntry(test, tag, targetKey, targetUrl);
+        var referrer = Submission.ReferrerEntry(test, tag, link, referrerId);
+        var bundle = Submission.Bundle(test.TargetFirst ? [target, referrer] : [referrer, target]);
+        var (status, body) = await server.SendAsync(HttpMethod.Post, "", bundle);
+        if (status != 200)
+        {
+            return await CheckRejectionAsync(test, tag, status, body);
+        }
+
+        Accepted++;
+        var expected = Written(body, test.TargetFirst ? 0 : 1);
+        if ((await ReadAsync(expected))["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
+        {
+            throw new InvalidOperationException($"{test}: the response names {expected}, which is not the target.");
+        }
+
+        var referrerPosition = test.TargetFirst ? 1 : 0;
+        var referrerReference = Written(body, referrerPosition);
+        var stored = Submission.LinkIn(await ReadAsync(referrerReference), test.Place);
+        List<Violation> violations = [.. Judge(test.Spelling, test.Place, test.ToString(), link, stored, expected)];
+        if (body?["entry"]?[referrerPosition]?["resource"] is { } returned && Submission.LinkIn(returned, test.Place) != stored)
+        {
+            violations.Add(Report(test, "ResponseDiffers", $"returned {Submission.LinkIn(returned, test.Place)}, stored {stored}"));
+        }
+
+        if (test.Place == "subject" && violations.Count == 0)
+        {
+            var id = referrerReference.Split('/')[1];
+            if ((await SearchAsync($"Observation?_id={id}&subject={expected}")).Count != 1)
+            {
+                violations.Add(Report(test, "NotIndexed", $"Observation?_id={id}&subject={expected} finds nothing"));
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>Three Observations, all created, each linking to the next.</summary>
+    internal async Task<IReadOnlyList<Violation>> CheckCycleAsync(string spelling, int[] order)
+    {
+        var name = $"link=cycle spelled={spelling} order={string.Join(',', order)}";
+        var tag = Guid.NewGuid().ToString();
+        string[] keys = [Guid.NewGuid().ToString(), Guid.NewGuid().ToString(), Guid.NewGuid().ToString()];
+        string[] links = [.. keys.Select(key =>
+            spelling == "relative" ? $"Observation/{key}" : Submission.FullUrl(spelling, "Observation", key))];
+        var entries = order.Select(index =>
+        {
+            var resource = Submission.Observation(tag, keys[index]);
+            resource["hasMember"] = new JsonArray(Submission.Reference(links[(index + 1) % 3]));
+            return Submission.Entry("POST", "Observation", Submission.FullUrl(spelling, "Observation", keys[index]), resource);
+        });
+        var (status, body) = await server.SendAsync(HttpMethod.Post, "", Submission.Bundle([.. entries]));
+        if (status != 200)
+        {
+            return [new(spelling, "cycle", "Rejected", name, $"{status} {body?.ToJsonString()}")];
+        }
+
+        Accepted++;
+        var written = new string[3];
+        for (var position = 0; position < 3; position++)
+        {
+            written[order[position]] = Written(body, position);
+        }
+
+        List<Violation> violations = [];
+        for (var index = 0; index < 3; index++)
+        {
+            var stored = Submission.LinkIn(await ReadAsync(written[index]), "cycle");
+            violations.AddRange(Judge(spelling, "cycle", name, links[(index + 1) % 3], stored, written[(index + 1) % 3]));
+        }
+
+        return violations;
+    }
+
+    private async Task<IReadOnlyList<Violation>> CheckRejectionAsync(Case test, string tag, int status, JsonNode? body)
+    {
+        if (status is < 400 or >= 500)
+        {
+            throw new InvalidOperationException($"{test}: unexpected status {status} {body?.ToJsonString()}");
+        }
+
+        List<Violation> violations = [];
+        var patients = await SearchAsync($"Patient?identifier={Submission.TagSystem}|{tag}");
+        var observations = await SearchAsync($"Observation?identifier={Submission.TagSystem}|{tag}");
+        var unchanged = patients.Count == (test.TargetExistsBefore ? 1 : 0) &&
+            observations.Count == (test.Referrer == "patch" ? 1 : 0) &&
+            patients.Concat(observations).All(entry => entry!["resource"]!["meta"]!["versionId"]!.GetValue<string>() == "1");
+        if (!unchanged)
+        {
+            violations.Add(Report(test, "PartialWrite", $"status {status}"));
+        }
+
+        if (test.MayReject)
+        {
+            PermittedRejections++;
+        }
+        else
+        {
+            violations.Add(Report(test, "Rejected", $"{status} {body?.ToJsonString()}"));
+        }
+
+        return violations;
+    }
+
+    private IEnumerable<Violation> Judge(string spelling, string place, string test, string sent, string? stored, string expected)
+    {
+        if (place == "canonical")
+        {
+            if (stored != sent)
+            {
+                yield return new(spelling, place, "CanonicalChanged", test, $"sent {sent}, stored {stored}");
+            }
+
+            yield break;
+        }
+
+        // The link may be stored in full. With one tenant, the server answers with and without /tenant/1.
+        var ownBase = new[] { server.Base, server.Base.Replace("tenant/1/", "", StringComparison.Ordinal) }
+            .FirstOrDefault(address => stored?.StartsWith(address, StringComparison.Ordinal) == true);
+        var normalized = stored?[(ownBase?.Length ?? 0)..];
+        if (normalized != expected)
+        {
+            var kind = stored != sent ? "WrongTarget" : spelling == "relative" && place != "cycle" ? "OtherResource" : "Unresolved";
+            yield return new(spelling, place, kind, test, $"sent {sent}, stored {stored ?? "nothing"}, target is {expected}");
+        }
+    }
+
+    private static Violation Report(Case test, string kind, string detail) =>
+        new(test.Spelling, test.Place, kind, test.ToString(), detail);
+
+    /// <summary>The Type/id of the resource that the entry at this position wrote or matched.</summary>
+    private static string Written(JsonNode? response, int position)
+    {
+        var entry = response?["entry"]?[position];
+        if (entry?["response"]?["location"]?.GetValue<string>() is { } location)
+        {
+            var segments = location.Split("/_history/")[0].Split('/');
+            return $"{segments[^2]}/{segments[^1]}";
+        }
+
+        // The server gives no location for an update.
+        return entry?["resource"] is { } resource
+            ? $"{resource["resourceType"]}/{resource["id"]}"
+            : throw new InvalidOperationException($"Entry {position} names no resource: {response?.ToJsonString()}");
+    }
+
+    private async Task PutAsync(JsonObject resource)
+    {
+        var (status, body) = await server.SendAsync(HttpMethod.Put, $"{resource["resourceType"]}/{resource["id"]}", resource);
+        if (status != 201)
+        {
+            throw new InvalidOperationException($"Preparing a resource failed: {status} {body?.ToJsonString()}");
+        }
+    }
+
+    private async Task<JsonNode> ReadAsync(string reference)
+    {
+        var (status, body) = await server.SendAsync(HttpMethod.Get, reference);
+        return status == 200 && body != null
+            ? body
+            : throw new InvalidOperationException($"GET {reference} returned {status}.");
+    }
+
+    private async Task<IReadOnlyList<JsonNode?>> SearchAsync(string query)
+    {
+        var (status, body) = await server.SendAsync(HttpMethod.Get, query);
+        return status == 200
+            ? [.. body?["entry"]?.AsArray() ?? []]
+            : throw new InvalidOperationException($"GET {query} returned {status} {body?.ToJsonString()}");
+    }
+}

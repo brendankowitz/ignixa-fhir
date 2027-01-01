@@ -1,0 +1,53 @@
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Export/Activities/ExportWorkerActivity.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Export/Activities/ExportWorkerActivity.cs
+@@ -107,6 +107,7 @@
+ 
+             // Create streaming writer (writes to blob storage as we process)
+             IExportStreamWriter writer;
++            var outputPath = $"{input.OutputPath[..^".ndjson".Length]}-{Guid.NewGuid():N}.ndjson";
+ 
+             if (!string.IsNullOrEmpty(input.ViewDefinitionId))
+             {
+@@ -139,7 +140,7 @@
+                 // Standard export (NDJSON or raw Parquet, depending on factory configuration)
+                 writer = await _writerFactory.CreateAsync(
+                     input.TenantId,
+-                    input.OutputPath,
++                    outputPath,
+                     CancellationToken.None);
+             }
+ 
+@@ -300,7 +301,8 @@
+                         StartSurrogateId: input.StartSurrogateId,
+                         EndSurrogateId: input.EndSurrogateId,
+                         ResourcesExported: resourcesExported,
+-                        BytesWritten: writer.BytesWritten);
++                        BytesWritten: writer.BytesWritten,
++                        OutputPath: outputPath);
+                 }
+                 catch (Exception ex)
+                 {
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Export/Models/ExportWorkerOutput.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Export/Models/ExportWorkerOutput.cs
+@@ -33,4 +33,9 @@
+     /// <summary>
+     /// Total bytes written to the output file.
+     /// </summary>
+-    long BytesWritten);
++    long BytesWritten,
++
++    /// <summary>
++    /// File this delivery wrote.
++    /// </summary>
++    string? OutputPath = null);
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Export/Orchestrations/ExportOrchestration.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Export/Orchestrations/ExportOrchestration.cs
+@@ -187,7 +187,7 @@
+             {
+                 var fileKey = $"{workerOutput.ResourceType}-{workerOutput.StartSurrogateId}-{workerOutput.EndSurrogateId}";
+                 var filePath = $"partition/{input.TenantId}/export/{input.JobId}/{workerOutput.ResourceType}-{workerOutput.StartSurrogateId}-{workerOutput.EndSurrogateId}{fileExtension}";
+-                exportedFiles.Add(fileKey, filePath);
++                exportedFiles.Add(fileKey, workerOutput.OutputPath ?? filePath);
+                 exportedFileCounts.Add(fileKey, workerOutput.ResourcesExported);
+             }
+ 

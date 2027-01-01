@@ -1,0 +1,132 @@
+--- a/src/Application/Ignixa.Application/Features/Bundle/BundleProcessor.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/BundleProcessor.cs
+@@ -375,7 +375,7 @@
+                 "Search, history, version-specific and parameterized reads require a read-only transaction or a separate request. " +
+                 "No entries were executed.");
+         }
+-        var referenceContext = _referencePreProcessor.PreProcessReferences(entries, BundleType.Transaction);
++        var referenceContext = _referencePreProcessor.PreProcessReferences(entries, BundleType.Transaction, $"{context.BaseUri?.ToString().TrimEnd('/')}/");
+         var coordinator = hasWrites
+             ? await DeferredWriteCoordinator.CreateAsync(options.ChannelCapacity,
+                 _repositoryFactory, _partitionStrategy, _contextAccessor,
+--- a/src/Application/Ignixa.Application/Features/Bundle/BundleReferencePreProcessor.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/BundleReferencePreProcessor.cs
+@@ -34,7 +34,8 @@
+     /// <returns>Reference resolution context with mappings.</returns>
+     public ReferenceResolutionContext PreProcessReferences(
+         IReadOnlyList<BundleEntryContext> entries,
+-        BundleType bundleType)
++        BundleType bundleType,
++        string baseUrl = "")
+     {
+         ArgumentNullException.ThrowIfNull(entries);
+ 
+@@ -48,16 +49,16 @@
+         var aliases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+         foreach (var entry in entries)
+         {
+-            if (IsUrnUuid(entry.FullUrl) && !aliases.Add(entry.FullUrl!))
++            if (!string.IsNullOrWhiteSpace(entry.FullUrl) && !aliases.Add(entry.FullUrl!))
+             {
+                 throw new BadRequestException($"Duplicate transaction fullUrl alias '{entry.FullUrl}'.");
+             }
+-            if (IsUrnUuid(entry.FullUrl) && TransactionRequestValidator.IsExplicitPut(entry))
++            if (!string.IsNullOrWhiteSpace(entry.FullUrl) && TransactionRequestValidator.IsExplicitPut(entry))
+             {
+                 context.AddReference(entry.FullUrl!, $"{entry.ResourceType}/{entry.ResourceId}");
+                 continue;
+             }
+-            if (entry.HttpVerb == "POST" && IsUrnUuid(entry.FullUrl))
++            if (entry.HttpVerb == "POST" && !string.IsNullOrWhiteSpace(entry.FullUrl))
+             {
+                 // Assign a new GUID for this resource
+                 var assignedId = Guid.NewGuid().ToString();
+@@ -80,9 +81,18 @@
+             foreach (var entry in entries.Where(e => e.RawJson != null))
+             {
+                 var json = JsonNode.Parse(entry.RawJson!);
+-                RewriteReferences(json, reference => IsUrnUuid(reference)
+-                    ? context.ResolveReference(reference) ?? throw new BadRequestException($"Unresolved transaction reference '{reference}'.")
+-                    : reference);
++                var typeStart = entry.FullUrl?.LastIndexOf($"/{entry.ResourceType}/", StringComparison.Ordinal) ?? -1;
++                var root = typeStart < 0 ? "" : entry.FullUrl![..(typeStart + 1)];
++                RewriteReferences(json, reference => context.ResolveReference(reference)
++                    ?? context.ResolveReference(root + reference)
++                    ?? (IsUrnUuid(reference)
++                        ? throw new BadRequestException($"Unresolved transaction reference '{reference}'.")
++                        : reference));
++                RewriteLinks(json, text =>
++                    context.ResolveReference(text) is { } resolved ? baseUrl + resolved
++                    : entries.Any(other => string.Equals(other.FullUrl, text, StringComparison.OrdinalIgnoreCase))
++                        ? throw new BadRequestException($"Unresolved transaction link '{text}'.")
++                        : text);
+                 entry.RawJson = json!.ToJsonString();
+             }
+         }
+@@ -95,7 +105,50 @@
+     }
+ 
+     internal static bool RewriteReferenceAliases(JsonNode? node, IReadOnlyDictionary<string, string> aliases) =>
+-        RewriteReferences(node, reference => aliases.TryGetValue(reference, out var resolved) ? resolved : reference);
++        RewriteReferences(node, reference => aliases.TryGetValue(reference, out var resolved) ? resolved : reference)
++        | RewriteLinks(node, text => aliases.FirstOrDefault(alias => text.EndsWith("/" + alias.Key, StringComparison.Ordinal)) is { Key: not null } match
++            ? text[..^match.Key.Length] + match.Value
++            : text);
++
++    // By property name, not by element type: enough for the bound, not for a release.
++    private static bool RewriteLinks(JsonNode? node, Func<string, string> resolve)
++    {
++        var changed = false;
++        if (node is JsonArray array)
++        {
++            foreach (var item in array)
++            {
++                changed |= RewriteLinks(item, resolve);
++            }
++        }
++        else if (node is JsonObject obj)
++        {
++            foreach (var (name, value) in obj.ToList())
++            {
++                if (value is not JsonValue || value.GetValueKind() != System.Text.Json.JsonValueKind.String)
++                {
++                    changed |= RewriteLinks(value, resolve);
++                    continue;
++                }
++
++                var text = value.GetValue<string>();
++                var rewritten = name switch
++                {
++                    "valueUri" or "url" => resolve(text),
++                    "div" => System.Text.RegularExpressions.Regex.Replace(
++                        text, "(?<=href=\")[^\"]*", match => resolve(match.Value)),
++                    _ => text
++                };
++                if (rewritten != text)
++                {
++                    obj[name] = rewritten;
++                    changed = true;
++                }
++            }
++        }
++
++        return changed;
++    }
+ 
+     private static bool RewriteReferences(JsonNode? node, Func<string, string> resolve)
+     {
+--- a/src/Application/Ignixa.Application/Features/Bundle/ReferenceResolutionContext.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/ReferenceResolutionContext.cs
+@@ -40,12 +40,6 @@
+             throw new ArgumentNullException(nameof(actualId), "Actual ID cannot be null or whitespace");
+         }
+ 
+-        // Ensure urn:uuid format
+-        if (!urnUuid.StartsWith("urn:uuid:", StringComparison.OrdinalIgnoreCase))
+-        {
+-            throw new ArgumentException($"Invalid urn:uuid format: {urnUuid}", nameof(urnUuid));
+-        }
+-
+         if (!_referenceMap.TryAdd(urnUuid, actualId))
+         {
+             throw new BadRequestException($"Duplicate transaction fullUrl alias '{urnUuid}'.");

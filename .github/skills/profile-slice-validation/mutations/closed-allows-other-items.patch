@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -213,7 +213,7 @@
+     {
+         foreach (var i in unmatched)
+         {
+-            if (_isClosed)
++            if (_isClosed && candidates.Count > 1)
+             {
+                 issues.Add(new ValidationIssue(
+                     IssueSeverity.Error,
