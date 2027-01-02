@@ -56,6 +56,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         var stored = await CurrentWithIdentifierAsync(fixture, id);
         output.WriteLine($"4. PUT Patient?{Criteria(TwoCriteria, id)} returned {(int)status}.");
         output.WriteLine($"5. Current patients with that identifier: {string.Join(", ", stored)}.");
+        status.ShouldNotBe(HttpStatusCode.Created);
         stored.ShouldBe([id]);
     }
 
@@ -114,10 +115,14 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
             await Task.WhenAll(conditional, plain);
             using var response = await plain;
             await RequireAsync(response, HttpStatusCode.OK, HttpStatusCode.PreconditionFailed);
-            duplicated += (await CurrentWithIdentifierAsync(fixture, id)).Count > 1 ? 1 : 0;
+            var stored = await CurrentWithIdentifierAsync(fixture, id);
+            if (await conditional == HttpStatusCode.Created || stored.Count > 1)
+            {
+                duplicated++;
+            }
         }
 
-        output.WriteLine($"{pairs} overlapping pairs: {duplicated} left two current patients with one identifier.");
+        output.WriteLine($"{pairs} overlapping pairs: {duplicated} returned 201 or left two current patients with one identifier.");
         duplicated.ShouldBe(0);
     }
 

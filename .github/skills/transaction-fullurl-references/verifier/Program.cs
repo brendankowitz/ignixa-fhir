@@ -12,7 +12,7 @@ Server? server = null;
 try
 {
     server = await Server.StartAsync(args[0], args[1], connection.ConnectionString);
-    var checker = new Checker(server);
+    var checker = new Checker(server, ReadVersionsAsync);
     List<Violation> violations = [];
     var transactions = 0;
     foreach (var test in Case.All())
@@ -57,6 +57,18 @@ finally
     server?.Dispose();
     SqlConnection.ClearAllPools();
     await ExecuteAsync($"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database}]");
+}
+
+// This verifier is the only writer in its throwaway database. Include history and tombstones, not search indexes.
+async Task<string> ReadVersionsAsync()
+{
+    await using var sqlConnection = new SqlConnection(connection.ConnectionString);
+    await sqlConnection.OpenAsync();
+    await using var command = new SqlCommand("""
+        SELECT ISNULL((SELECT ResourceTypeId, ResourceId, Version, ResourceSurrogateId, IsHistory, IsDeleted
+                       FROM dbo.Resource ORDER BY ResourceTypeId, ResourceSurrogateId FOR JSON PATH), N'[]')
+        """, sqlConnection);
+    return (string)(await command.ExecuteScalarAsync())!;
 }
 
 async Task ExecuteAsync(string sql)

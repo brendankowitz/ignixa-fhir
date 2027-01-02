@@ -13,6 +13,10 @@ dotnet run .github/skills/<skill>/<script>.cs [arguments]
 stopped with Ctrl+C cleans up and exits 2, whatever its programs returned; a second Ctrl+C ends it at once. `dotnet run`
 itself exits 1 when a script does not compile, after printing the build errors: that is no answer either.
 
+`Mutations.Check` runs the unmodified copy once per selected argument list, even for a single named patch.
+Known findings are allowed. New or changed findings, or a result that already matches a selected patch, stop the
+run with exit 1 before any patch is applied. A baseline that gives no answer stops it with exit 2.
+
 ## Containers
 
 Scripts that need SQL Server start a throwaway one in a container pinned by digest, bound to 127.0.0.1, and remove it

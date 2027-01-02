@@ -24,6 +24,29 @@ public static class Mutations
             : [.. names.Select(name => mutations.FirstOrDefault(m => m.Name == name) ?? throw new NoAnswerException($"Unknown patch {name}."))];
         string log = Path.Combine(Skill.Here, ".scratch", "mutate.log");
         using ScratchTree tree = ScratchTree.Copy(paths);
+        foreach (var bound in selected.GroupBy(m => string.Join('\0', m.Arguments), StringComparer.Ordinal))
+        {
+            var arguments = bound.First().Arguments;
+            int status = Skill.Logged(log, () => check(tree, arguments));
+            if (status == Skill.NoAnswer)
+            {
+                Lines.Print(File.ReadLines(log).TakeLast(20));
+                return Skill.NoAnswer;
+            }
+
+            // Known failures are allowed, but a patch cannot take credit for an outcome already present.
+            string[] baseline = File.ReadAllLines(log);
+            var already = bound.FirstOrDefault(m => Matches(m, status, baseline));
+            if (already != null || status == 3)
+            {
+                Console.WriteLine(already != null
+                    ? $"The unmodified copy already gives the expected result for {already.Name}."
+                    : "The unmodified copy has new or changed findings.");
+                Lines.Print(baseline.TakeLast(20));
+                return 1;
+            }
+        }
+
         bool unexpected = false;
         foreach (Mutation mutation in selected)
         {
@@ -38,7 +61,7 @@ public static class Mutations
                 return Skill.NoAnswer;
             }
 
-            bool expected = status == mutation.Expected && lines.Any(new Regex(mutation.Pattern).IsMatch);
+            bool expected = Matches(mutation, status, lines);
             unexpected |= !expected;
             Console.WriteLine($"{(expected ? "AS EXPECTED" : "UNEXPECTED"),-12} {mutation.Name} (exit {status})");
             if (report.After is int after)
@@ -54,4 +77,7 @@ public static class Mutations
 
         return unexpected ? 1 : 0;
     }
+
+    private static bool Matches(Mutation mutation, int status, string[] lines) =>
+        status == mutation.Expected && lines.Any(new Regex(mutation.Pattern).IsMatch);
 }

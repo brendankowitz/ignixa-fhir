@@ -1,9 +1,10 @@
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace Ignixa.TransactionFullUrlReferencesVerifier;
 
 /// <summary>Submits one transaction, then compares what the server stored with FHIR's rule for links to a fullUrl.</summary>
-internal sealed class Checker(Server server)
+internal sealed partial class Checker(Server server, Func<Task<string>> readVersions)
 {
     internal int Accepted { get; private set; }
 
@@ -34,10 +35,10 @@ internal sealed class Checker(Server server)
         var target = Submission.TargetEntry(test, tag, targetKey, targetUrl);
         var referrer = Submission.ReferrerEntry(test, tag, link, referrerId);
         var bundle = Submission.Bundle(test.TargetFirst ? [target, referrer] : [referrer, target]);
-        var (status, body) = await server.SendAsync(HttpMethod.Post, "", bundle);
+        var (status, body, partialWrite) = await SubmitAsync(bundle);
         if (status != 200)
         {
-            return await CheckRejectionAsync(test, tag, status, body);
+            return CheckRejection(test, status, body, partialWrite);
         }
 
         Accepted++;
@@ -111,15 +112,22 @@ internal sealed class Checker(Server server)
             resource["hasMember"] = new JsonArray(Submission.Reference(links[(index + 1) % 3]));
             return Submission.Entry("POST", "Observation", Submission.FullUrl(spelling, "Observation", keys[index]), resource);
         });
-        var (status, body) = await server.SendAsync(HttpMethod.Post, "", Submission.Bundle([.. entries]));
+        var (status, body, partialWrite) = await SubmitAsync(Submission.Bundle([.. entries]));
         if (status is not (200 or (>= 400 and < 500)))
         {
             throw new InvalidOperationException($"{name}: unexpected status {status} {body?.ToJsonString()}");
         }
 
+        List<Violation> violations = [];
         if (status != 200)
         {
-            return [new(spelling, "cycle", "Rejected", name, $"{status} {body?.ToJsonString()}")];
+            violations.Add(new(spelling, "cycle", "Rejected", name, $"{status} {body?.ToJsonString()}"));
+            if (partialWrite)
+            {
+                violations.Add(new(spelling, "cycle", "PartialWrite", name, $"status {status}"));
+            }
+
+            return violations;
         }
 
         Accepted++;
@@ -134,7 +142,6 @@ internal sealed class Checker(Server server)
             written[order[position]] = reference;
         }
 
-        List<Violation> violations = [];
         for (var index = 0; index < 3; index++)
         {
             if (await ReadIfStoredAsync(written[index]) is not { } resource)
@@ -156,7 +163,14 @@ internal sealed class Checker(Server server)
         return violations;
     }
 
-    private async Task<IReadOnlyList<Violation>> CheckRejectionAsync(Case test, string tag, int status, JsonNode? body)
+    private async Task<(int Status, JsonNode? Body, bool PartialWrite)> SubmitAsync(JsonObject bundle)
+    {
+        var before = await readVersions();
+        var (status, body) = await server.SendAsync(HttpMethod.Post, "", bundle);
+        return (status, body, status is >= 400 and < 500 && before != await readVersions());
+    }
+
+    private IReadOnlyList<Violation> CheckRejection(Case test, int status, JsonNode? body, bool partialWrite)
     {
         if (status is < 400 or >= 500)
         {
@@ -164,12 +178,7 @@ internal sealed class Checker(Server server)
         }
 
         List<Violation> violations = [];
-        var patients = await SearchAsync($"Patient?identifier={Submission.TagSystem}|{tag}");
-        var observations = await SearchAsync($"Observation?identifier={Submission.TagSystem}|{tag}");
-        var unchanged = patients.Count == (test.TargetExistsBefore ? 1 : 0) &&
-            observations.Count == (test.Referrer == "patch" ? 1 : 0) &&
-            patients.Concat(observations).All(entry => entry!["resource"]!["meta"]!["versionId"]!.GetValue<string>() == "1");
-        if (!unchanged)
+        if (partialWrite)
         {
             violations.Add(Report(test, "PartialWrite", $"status {status}"));
         }
@@ -221,7 +230,7 @@ internal sealed class Checker(Server server)
         resource["resourceType"]?.GetValue<string>() is { Length: > 0 } type &&
         resource["id"]?.GetValue<string>() is { Length: > 0 } id ? $"{type}/{id}" : null;
 
-    private static string? Written(JsonNode? response, int position, JsonObject? submitted = null)
+    private string? Written(JsonNode? response, int position, JsonObject? submitted = null)
     {
         if (response?["entry"] is not JsonArray entries || position >= entries.Count || entries[position] is not JsonObject entry)
         {
@@ -239,13 +248,14 @@ internal sealed class Checker(Server server)
 
         if (result["location"]?.GetValue<string>() is { } location)
         {
-            var segments = location.Split("/_history/")[0].Split('/');
-            if (segments is not [.., { Length: > 0 } type, { Length: > 0 } id])
+            var origin = new Uri(server.Base).GetLeftPart(UriPartial.Authority) + "/";
+            var path = location.StartsWith(origin, StringComparison.Ordinal) ? location[origin.Length..] : location;
+            if (LocalLocation().Match(path) is not { Success: true } match)
             {
                 return null;
             }
 
-            var located = $"{type}/{id}";
+            var located = match.Groups[1].Value;
             if (reference != null && reference != located)
             {
                 return null;
@@ -262,6 +272,9 @@ internal sealed class Checker(Server server)
 
         return reference;
     }
+
+    [GeneratedRegex(@"\A/?(?:tenant/1/)?((?:Patient|Observation)/[A-Za-z0-9.-]{1,64})(?:/_history/[A-Za-z0-9.-]{1,64})?\z")]
+    private static partial Regex LocalLocation();
 
     private async Task PutAsync(JsonObject resource)
     {

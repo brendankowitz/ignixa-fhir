@@ -26,7 +26,9 @@ try
         Console.WriteLine($"{scenario}:");
         // After SIGTERM the server exited in about 8 s, so that import has to take longer.
         var lines = scenario == "shutdown" ? 30_000 : 5_000;
-        var (name, job) = await StartAndFreezeMidImportAsync(server, scenario, lines);
+        await using var inventory = new SqlConnection(connection.ConnectionString);
+        await inventory.OpenAsync();
+        var (name, job) = await StartAndFreezeMidImportAsync(server, scenario, lines, inventory);
         switch (scenario)
         {
             case "uninterrupted":
@@ -63,7 +65,7 @@ try
 
         var result = await server.WaitForResultAsync(job);
         Console.WriteLine($"4. The import completed {elapsed.Elapsed.TotalSeconds:F0} s later.");
-        correct &= await ReportAsync(server, scenario, name, lines, updated, result);
+        correct &= await ReportAsync(server, scenario, name, lines, updated, result, await StoredPatientsAsync(inventory));
     }
 
     return correct ? 0 : 1;
@@ -80,13 +82,19 @@ finally
 }
 
 // Leaves the server frozen with some lines stored and no result for the file. Imports another file if it missed.
-async Task<(string Name, string Job)> StartAndFreezeMidImportAsync(Server running, string scenario, int lines)
+async Task<(string Name, string Job)> StartAndFreezeMidImportAsync(Server running, string scenario, int lines, SqlConnection inventory)
 {
     var directory = Directory.CreateDirectory(Path.Combine(scratch, "blobs", "import"));
     for (var attempt = 1; attempt <= 20; attempt++)
     {
         var name = $"{scenario}{attempt}";
         await File.WriteAllLinesAsync(Path.Combine(directory.FullName, $"{name}.ndjson"), Enumerable.Range(0, lines).Select(index => Json(name, index)));
+        // Earlier scenarios and missed freezes share the database. Exclude their rows, not patients missing an index.
+        await using var snapshot = new SqlCommand("""
+            DROP TABLE IF EXISTS #BeforeImport;
+            SELECT ResourceTypeId, ResourceSurrogateId INTO #BeforeImport FROM dbo.Resource WHERE IsHistory = 0;
+            """, inventory);
+        await snapshot.ExecuteNonQueryAsync();
         var job = await running.StartImportAsync($"import/{name}.ndjson");
         var deadline = Stopwatch.StartNew();
         while (await StoredWithIdAsync(name) == 0)
@@ -111,26 +119,50 @@ async Task<(string Name, string Job)> StartAndFreezeMidImportAsync(Server runnin
     throw new InvalidOperationException("No import could be frozen between its first batch and its result.");
 }
 
-async Task<bool> ReportAsync(Server running, string scenario, string name, int lines, string updated, JsonNode result)
+static async Task<List<(string Id, int Version, string Line)>> StoredPatientsAsync(SqlConnection inventory)
+{
+    await using var command = new SqlCommand("""
+        SELECT r.ResourceId, r.Version, DECOMPRESS(r.RawResource)
+        FROM dbo.Resource r JOIN dbo.ResourceType t ON r.ResourceTypeId = t.ResourceTypeId
+        WHERE t.Name = 'Patient' AND r.IsHistory = 0 AND r.IsDeleted = 0
+          AND NOT EXISTS (SELECT 1 FROM #BeforeImport b WHERE b.ResourceTypeId = r.ResourceTypeId
+                          AND b.ResourceSurrogateId = r.ResourceSurrogateId)
+        """, inventory);
+    await using var reader = await command.ExecuteReaderAsync();
+    List<(string, int, string)> patients = [];
+    while (await reader.ReadAsync())
+    {
+        var patient = JsonNode.Parse(await reader.GetFieldValueAsync<byte[]>(2));
+        var identifier = patient?["identifier"]?.AsArray().FirstOrDefault(id => (string?)id?["system"] == "urn:ignixa:replay:line");
+        patients.Add((reader.GetString(0), reader.GetInt32(1), (string?)identifier?["value"] ?? string.Empty));
+    }
+
+    return patients;
+}
+
+static async Task<bool> ReportAsync(Server running, string scenario, string name, int lines, string updated, JsonNode result,
+    List<(string Id, int Version, string Line)> stored)
 {
     var accepted = Enumerable.Range(0, lines).Where(index => !IsRejected(index)).ToDictionary(index => Line(name, index));
-    var stored = await running.SearchPatientsAsync(name);
-    var perLine = stored.GroupBy(patient => patient["identifier"]![0]!["value"]!.GetValue<string>()).ToDictionary(group => group.Key, group => group.Count());
+    var indexed = await running.SearchPatientsAsync(name);
+    var indexMatches = indexed.Select(patient => (string)patient["id"]!).Order(StringComparer.Ordinal)
+        .SequenceEqual(stored.Select(patient => patient.Id).Order(StringComparer.Ordinal));
+    var perLine = stored.CountBy(patient => patient.Line).ToDictionary();
     var count = result["output"]![0]!["count"]!.GetValue<int>();
     var rejected = result["error"]!.AsArray().Sum(entry => entry!["count"]!.GetValue<int>());
     var missing = accepted.Keys.Count(line => !perLine.ContainsKey(line));
     var unexpected = perLine.Keys.Count(line => !accepted.ContainsKey(line));
     var duplicated = perLine.Count(pair => pair.Value > 1);
     // The client's update is the updated patient's version 2; every other patient keeps version 1.
-    var extraVersions = stored.Count(patient => Server.Version(patient) != (patient["id"]!.GetValue<string>() == updated ? "2" : "1"));
+    var extraVersions = stored.Count(patient => patient.Version != (patient.Id == updated ? 2 : 1));
     var final = await running.ReadPatientIfStoredAsync(updated);
     var kept = final?["gender"]?.GetValue<string>() == "female";
     var update = final is null ? "LOST (patient gone)" : kept ? "kept" : $"LOST (now version {Server.Version(final)})";
     var wrongCounts = count != accepted.Count || rejected != lines - accepted.Count;
-    var correct = missing == 0 && unexpected == 0 && duplicated == 0 && extraVersions == 0 && kept && !wrongCounts;
+    var correct = missing == 0 && unexpected == 0 && duplicated == 0 && extraVersions == 0 && kept && !wrongCounts && indexMatches;
     Console.WriteLine($"{(correct ? "CORRECT" : "WRONG  ")} {scenario}: accepted lines {accepted.Count}, reported count {count}, patients stored {stored.Count}, " +
         $"missing {missing}, unexpected {unexpected}, lines stored twice or more {duplicated}, resources with an extra version {extraVersions}, " +
-        $"client update {update}, rejected {rejected} of {lines - accepted.Count}");
+        $"client update {update}, rejected {rejected} of {lines - accepted.Count}, family search matches storage {indexMatches}");
     return correct;
 }
 

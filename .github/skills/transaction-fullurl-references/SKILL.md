@@ -93,7 +93,8 @@ the repository documents, and a `urn:` in `Attachment.url`, because R4 `url` val
 Then 24 transactions of three created Observations that link in a cycle: 4 spellings in all 6 orders.
 
 For `subject`, the check also searches by the resolved reference, so a stale index is a violation. The returned resource
-must equal the stored one. After every refusal, no resource and no new version may exist.
+must equal the stored one. The verifier is the only writer in its database. It compares `dbo.Resource` identities
+and versions before and after each refusal, including history and tombstones, even if a write has no search index.
 
 **Not covered:** other FHIR versions, batches, versioned references, `<img src>`, `oid` and `uuid` elements, more than three
 entries, `PUT` targets with a fullUrl that is not a UUID, concurrent requests, other storage providers, and conditional
@@ -139,6 +140,7 @@ Each group prints a count and one example: the transaction, what was sent, what 
 
 For a direct PUT or PATCH, the request URL identifies the resource. A POST or conditional PUT must supply a location
 or a resource with an id. The direct URL, location, embedded resource and read-back must agree wherever supplied.
+Locations may name the local server with or without `/tenant/1/`, never another server or tenant.
 
 To decide whether it is a real bug, post the example with `curl` to a local server and read back the referrer. If the stored
 link is right, the mistake is in `verifier/Checker.cs`. If the server now refuses something on purpose, and the
