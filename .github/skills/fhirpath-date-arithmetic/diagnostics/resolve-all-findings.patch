@@ -1,0 +1,37 @@
+--- a/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
++++ b/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
+@@ -2449,6 +2449,7 @@
+         ThrowIfCalendarIncompatibleUnit(instanceType, quantity);
+ 
+         dateTimeStr = dateTimeStr.StartsWith("@", StringComparison.Ordinal) ? dateTimeStr.Substring(1) : dateTimeStr;
++        dateTimeStr = dateTimeStr.TrimEnd('T');
+ 
+         var isTimeOnly = instanceType == "time";
+         var parseStr = isTimeOnly && !dateTimeStr.StartsWith("T", StringComparison.Ordinal)
+@@ -2478,6 +2479,8 @@
+             unitPrecision.Value,
+             IsWeekUnit(quantity.Unit) ? 7 : 1,
+             operationPrecision);
++        if (precision == FhirTemporalPrecision.Second)
++            amount = Math.Truncate(amount);
+ 
+         DateTimeOffset result;
+ 
+@@ -2506,7 +2509,7 @@
+     {
+         if (precision > FhirTemporalPrecision.Month)
+         {
+-            return TryParseFhirDateTime(value, out result);
++            return TryParseFhirDateTime(precision == FhirTemporalPrecision.Hour ? value + ":00" : value, out result);
+         }
+ 
+         var anchor = FhirTemporal.GetLowerBound(value, precision);
+@@ -2523,7 +2526,7 @@
+             FhirTemporalPrecision.Day => value.AddDays(amount),
+             FhirTemporalPrecision.Hour => value.AddHours(amount),
+             FhirTemporalPrecision.Minute => value.AddMinutes(amount),
+-            FhirTemporalPrecision.Second => value.AddMilliseconds(amount * 1000),
++            FhirTemporalPrecision.Second => value.AddMilliseconds(Math.Round(amount * 1000, 3)),
+             _ => value.AddMilliseconds(amount)
+         };
+ 

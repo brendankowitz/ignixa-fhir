@@ -1,0 +1,10 @@
+--- a/src/Application/Ignixa.Application/Features/Bundle/BundleProcessor.cs
++++ b/src/Application/Ignixa.Application/Features/Bundle/BundleProcessor.cs
+@@ -412,7 +412,6 @@
+             }
+         }
+ 
+-        coordinator?.ResolveReferenceAliases(referenceAliases, _fhirVersionContext, cancellationToken);
+         cancellationToken.ThrowIfCancellationRequested();
+         if (coordinator != null)
+         {

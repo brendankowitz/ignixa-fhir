@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
++++ b/src/Core/Ignixa.Validation/Checks/SlicingCheck.cs
+@@ -187,7 +187,7 @@
+                 continue;
+             }
+ 
+-            if (_metadata.Ordered && matchedSlice < lastMatchedSliceIndex)
++            if (_metadata.Ordered && matchedSlice < lastMatchedSliceIndex && i == lastMatchedCandidate + 1)
+             {
+                 issues.Add(new ValidationIssue(
+                     IssueSeverity.Error,

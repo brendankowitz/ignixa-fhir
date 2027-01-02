@@ -1,0 +1,15 @@
+--- a/src/Core/Ignixa.Search.Sql/Lowering/ChainLoweringRule.cs
++++ b/src/Core/Ignixa.Search.Sql/Lowering/ChainLoweringRule.cs
+@@ -18,6 +18,12 @@
+         AccessConstraintApplier accessConstraints,
+         Func<Expression, StructuralContext, string, CteRef> lowerNode)
+     {
++        if (StructuralLoweringDispatcher.TryGetNegatedInner(chain.Expression) is { } negated)
++        {
++            var positive = new ChainedExpression(chain.ResourceTypes, chain.ReferenceSearchParameter, chain.TargetResourceTypes, chain.Reversed, negated);
++            return context.LowerNot(Lower(positive, context, accessConstraints, lowerNode), (chain.Reversed ? chain.TargetResourceTypes : chain.ResourceTypes)[0]);
++        }
++
+         if (chain.Reversed)
+         {
+             var referencingResourceType = chain.ResourceTypes switch

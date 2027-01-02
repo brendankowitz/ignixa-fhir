@@ -1,0 +1,11 @@
+--- a/src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures/MergeResources.sql
++++ b/src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures/MergeResources.sql
+@@ -138,6 +138,8 @@
+                                    WHERE  TypeId = ResourceTypeId
+                                           AND SurrogateId = ResourceSurrogateId);
+                     SET @AffectedRows += @@rowcount;
++                    COMMIT TRANSACTION;
++                    BEGIN TRANSACTION;
+                     DELETE dbo.TokenText
+                     WHERE  EXISTS (SELECT *
+                                    FROM   @PreviousSurrogateIds

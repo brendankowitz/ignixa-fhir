@@ -1,0 +1,4 @@
+# One line per known finding and view size: <size> <name> <what the bound shows>. See SKILL.md and Finding.cs.
+3 later-plain-select-drops-nested-selects 72 views 1452 checks 600 with another number of rows
+4 later-plain-select-drops-nested-selects 4536 views 83388 checks 43558 with another number of rows
+4 union-branch-with-nested-columns-rejected 5184 views 124416 checks 0 with another number of rows

@@ -1,0 +1,74 @@
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
+@@ -153,7 +153,7 @@
+                 var completed = false;
+                 try
+                 {
+-                    await ProduceResourcesAsync(input.FileUrl, channel.Writer, pipelineCancellation.Token);
++                    await ProduceResourcesAsync(input.JobId, input.FileUrl, channel.Writer, pipelineCancellation.Token);
+                     completed = true;
+                 }
+                 catch (OperationCanceledException) when (pipelineCancellation.IsCancellationRequested)
+@@ -199,7 +199,29 @@
+                                 }
+                             }
+                             while (entriesRead < batchSize && channel.Reader.TryRead(out nextEntry));
+ 
++                            var importSource = $"urn:ignixa:import:{input.JobId}";
++                            var notYetWritten = new List<ParsedResource>();
++                            foreach (var parsed in resources)
++                            {
++                                var written = false;
++                                await foreach (var version in consumerRepository.GetResourceHistoryAsync(
++                                    new ResourceKey(parsed.Resource.ResourceType, parsed.Resource.Id), new HistoryQueryParameters(), pipelineCancellation.Token))
++                                {
++                                    written |= Encoding.UTF8.GetString(version.ResourceBytes.Span).Contains(importSource, StringComparison.Ordinal);
++                                }
++
++                                if (written)
++                                {
++                                    localSuccessCount++;
++                                    continue;
++                                }
++
++                                parsed.Resource.Meta.Source = importSource;
++                                notYetWritten.Add(parsed);
++                            }
++
++                            resources = notYetWritten;
+                             if (resources.Count > 0)
+                             {
+                                 pipelineCancellation.Token.ThrowIfCancellationRequested();
+@@ -291,6 +313,7 @@
+     /// Producer: Reads file from blob storage and streams resources to channel line-by-line.
+     /// </summary>
+     private async Task ProduceResourcesAsync(
++        string jobId,
+         string fileUrl,
+         ChannelWriter<ImportEntry> writer,
+         CancellationToken cancellationToken)
+@@ -319,7 +342,7 @@
+ 
+                 // Write to channel (blocks if channel is full - backpressure)
+                 await writer.WriteAsync(
+-                    new ImportEntry { LineNumber = lineNumber, ResourceJson = line },
++                    new ImportEntry { LineNumber = lineNumber, ResourceJson = line, IdSource = $"{jobId}|{fileUrl}|{lineNumber}" },
+                     cancellationToken);
+ 
+                 // Log progress periodically
+@@ -500,7 +523,7 @@
+             var id = jsonNode.Id;
+             if (string.IsNullOrEmpty(id))
+             {
+-                id = Guid.NewGuid().ToString("N");
++                id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(entry.IdSource)))[..32];
+                 jsonNode.Id = id;
+                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, id);
+             }
+@@ -573,5 +596,6 @@
+     {
+         public int LineNumber { get; init; }
+         public required string ResourceJson { get; init; }
++        public required string IdSource { get; init; }
+     }
+ }

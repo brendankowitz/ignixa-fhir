@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ignixa.SearchSqlLoweringVerifier</RootNamespace>
+    <!-- CA2100: running compiler-emitted SQL is the purpose. CA1303, CA1849: a console tool, not localized, whose writes may block. -->
+    <NoWarn>$(NoWarn);CA2100;CA1303;CA1849</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.SqlClient" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\..\src\Core\Ignixa.Search.Sql\Ignixa.Search.Sql.csproj" />
+  </ItemGroup>
+
+</Project>

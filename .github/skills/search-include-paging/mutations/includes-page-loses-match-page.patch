@@ -1,0 +1,10 @@
+--- a/src/Application/Ignixa.Application/Features/Resource/IncludesResourceHandler.cs
++++ b/src/Application/Ignixa.Application/Features/Resource/IncludesResourceHandler.cs
+@@ -80,6 +80,7 @@
+         var searchOptionsForIncludes = new SearchOptions(request.SearchOptions)
+         {
+             // Match the original search's probe exclusion and include-seed boundary.
++            ContinuationToken = null,
+             ProbeExtraRow = true,
+             Total = TotalType.None,
+         };

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>Ignixa.Skills</RootNamespace>
+    <!-- CA1303, CA1849: console tooling, not localized, whose writes may block. -->
+    <NoWarn>$(NoWarn);CA1303;CA1849</NoWarn>
+  </PropertyGroup>
+
+</Project>

@@ -1,0 +1,7 @@
+# One line per known finding and longest array: <length> <name> <what the bound shows>. See SKILL.md and Finding.cs.
+2 absence-slice-takes-items-with-the-element 4782 profiles 66952 checks 11340 valid rejected 9690 invalid accepted
+2 differential-second-slice-loses-its-children 2956 profiles 26322 checks 3882 valid rejected 6868 invalid accepted
+2 differential-second-slice-loses-its-children+absence-slice-takes-items-with-the-element 708 profiles 2304 checks 336 valid rejected 112 invalid accepted
+3 absence-slice-takes-items-with-the-element 4952 profiles 504684 checks 60866 valid rejected 60964 invalid accepted
+3 differential-second-slice-loses-its-children 3062 profiles 185948 checks 22244 valid rejected 37624 invalid accepted
+3 differential-second-slice-loses-its-children+absence-slice-takes-items-with-the-element 812 profiles 35400 checks 2752 valid rejected 2124 invalid accepted

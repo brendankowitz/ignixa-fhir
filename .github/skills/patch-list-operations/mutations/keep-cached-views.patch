@@ -1,0 +1,10 @@
+--- a/src/Application/Ignixa.Application/Features/Patch/FhirPatchEngine.cs
++++ b/src/Application/Ignixa.Application/Features/Patch/FhirPatchEngine.cs
+@@ -83,7 +83,6 @@
+             }
+ 
+             // Cached element views must not hide this operation's writes from the next one.
+-            resource.InvalidateCaches();
+         }
+ 
+         _logger.LogDebug("Successfully applied {OperationCount} patch operations",

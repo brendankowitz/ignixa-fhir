@@ -1,0 +1,289 @@
+# One line per failing case: kind, link, spelling, methods and entry order, or cycle order and source.
+OtherResource link=contained spelled=relative target=post referrer=post order=referrer,target
+OtherResource link=contained spelled=relative target=post referrer=post order=target,referrer
+OtherResource link=contained spelled=relative target=post referrer=put order=referrer,target
+OtherResource link=contained spelled=relative target=post referrer=put order=target,referrer
+OtherResource link=contained spelled=relative target=post-exists referrer=post order=referrer,target
+OtherResource link=contained spelled=relative target=post-exists referrer=post order=target,referrer
+OtherResource link=contained spelled=relative target=post-exists referrer=put order=referrer,target
+OtherResource link=contained spelled=relative target=post-exists referrer=put order=target,referrer
+OtherResource link=contained spelled=relative target=post-none-exist referrer=post order=referrer,target
+OtherResource link=contained spelled=relative target=post-none-exist referrer=post order=target,referrer
+OtherResource link=contained spelled=relative target=post-none-exist referrer=put order=referrer,target
+OtherResource link=contained spelled=relative target=post-none-exist referrer=put order=target,referrer
+OtherResource link=extension spelled=relative target=post referrer=post order=referrer,target
+OtherResource link=extension spelled=relative target=post referrer=post order=target,referrer
+OtherResource link=extension spelled=relative target=post referrer=put order=referrer,target
+OtherResource link=extension spelled=relative target=post referrer=put order=target,referrer
+OtherResource link=extension spelled=relative target=post-exists referrer=post order=referrer,target
+OtherResource link=extension spelled=relative target=post-exists referrer=post order=target,referrer
+OtherResource link=extension spelled=relative target=post-exists referrer=put order=referrer,target
+OtherResource link=extension spelled=relative target=post-exists referrer=put order=target,referrer
+OtherResource link=extension spelled=relative target=post-none-exist referrer=post order=referrer,target
+OtherResource link=extension spelled=relative target=post-none-exist referrer=post order=target,referrer
+OtherResource link=extension spelled=relative target=post-none-exist referrer=put order=referrer,target
+OtherResource link=extension spelled=relative target=post-none-exist referrer=put order=target,referrer
+OtherResource link=subject spelled=relative target=post referrer=patch order=referrer,target
+OtherResource link=subject spelled=relative target=post referrer=patch order=target,referrer
+OtherResource link=subject spelled=relative target=post referrer=post order=referrer,target
+OtherResource link=subject spelled=relative target=post referrer=post order=target,referrer
+OtherResource link=subject spelled=relative target=post referrer=put order=referrer,target
+OtherResource link=subject spelled=relative target=post referrer=put order=target,referrer
+OtherResource link=subject spelled=relative target=post-exists referrer=patch order=referrer,target
+OtherResource link=subject spelled=relative target=post-exists referrer=patch order=target,referrer
+OtherResource link=subject spelled=relative target=post-exists referrer=post order=referrer,target
+OtherResource link=subject spelled=relative target=post-exists referrer=post order=target,referrer
+OtherResource link=subject spelled=relative target=post-exists referrer=put order=referrer,target
+OtherResource link=subject spelled=relative target=post-exists referrer=put order=target,referrer
+OtherResource link=subject spelled=relative target=post-none-exist referrer=patch order=referrer,target
+OtherResource link=subject spelled=relative target=post-none-exist referrer=patch order=target,referrer
+OtherResource link=subject spelled=relative target=post-none-exist referrer=post order=referrer,target
+OtherResource link=subject spelled=relative target=post-none-exist referrer=post order=target,referrer
+OtherResource link=subject spelled=relative target=post-none-exist referrer=put order=referrer,target
+OtherResource link=subject spelled=relative target=post-none-exist referrer=put order=target,referrer
+Unresolved link=attachment-url spelled=url target=post referrer=post order=referrer,target
+Unresolved link=attachment-url spelled=url target=post referrer=post order=target,referrer
+Unresolved link=attachment-url spelled=url target=post referrer=put order=referrer,target
+Unresolved link=attachment-url spelled=url target=post referrer=put order=target,referrer
+Unresolved link=attachment-url spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=attachment-url spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=attachment-url spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=attachment-url spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=attachment-url spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=attachment-url spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=attachment-url spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=attachment-url spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=contained spelled=oid target=post referrer=post order=referrer,target
+Unresolved link=contained spelled=oid target=post referrer=post order=target,referrer
+Unresolved link=contained spelled=oid target=post referrer=put order=referrer,target
+Unresolved link=contained spelled=oid target=post referrer=put order=target,referrer
+Unresolved link=contained spelled=oid target=post-exists referrer=post order=referrer,target
+Unresolved link=contained spelled=oid target=post-exists referrer=post order=target,referrer
+Unresolved link=contained spelled=oid target=post-exists referrer=put order=referrer,target
+Unresolved link=contained spelled=oid target=post-exists referrer=put order=target,referrer
+Unresolved link=contained spelled=oid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=contained spelled=oid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=contained spelled=oid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=contained spelled=oid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=contained spelled=url target=post referrer=post order=referrer,target
+Unresolved link=contained spelled=url target=post referrer=post order=target,referrer
+Unresolved link=contained spelled=url target=post referrer=put order=referrer,target
+Unresolved link=contained spelled=url target=post referrer=put order=target,referrer
+Unresolved link=contained spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=contained spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=contained spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=contained spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=contained spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=contained spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=contained spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=contained spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=cycle spelled=oid order=0,1,2 source=0
+Unresolved link=cycle spelled=oid order=0,1,2 source=1
+Unresolved link=cycle spelled=oid order=0,1,2 source=2
+Unresolved link=cycle spelled=oid order=0,2,1 source=0
+Unresolved link=cycle spelled=oid order=0,2,1 source=1
+Unresolved link=cycle spelled=oid order=0,2,1 source=2
+Unresolved link=cycle spelled=oid order=1,0,2 source=0
+Unresolved link=cycle spelled=oid order=1,0,2 source=1
+Unresolved link=cycle spelled=oid order=1,0,2 source=2
+Unresolved link=cycle spelled=oid order=1,2,0 source=0
+Unresolved link=cycle spelled=oid order=1,2,0 source=1
+Unresolved link=cycle spelled=oid order=1,2,0 source=2
+Unresolved link=cycle spelled=oid order=2,0,1 source=0
+Unresolved link=cycle spelled=oid order=2,0,1 source=1
+Unresolved link=cycle spelled=oid order=2,0,1 source=2
+Unresolved link=cycle spelled=oid order=2,1,0 source=0
+Unresolved link=cycle spelled=oid order=2,1,0 source=1
+Unresolved link=cycle spelled=oid order=2,1,0 source=2
+Unresolved link=cycle spelled=relative order=0,1,2 source=0
+Unresolved link=cycle spelled=relative order=0,1,2 source=1
+Unresolved link=cycle spelled=relative order=0,1,2 source=2
+Unresolved link=cycle spelled=relative order=0,2,1 source=0
+Unresolved link=cycle spelled=relative order=0,2,1 source=1
+Unresolved link=cycle spelled=relative order=0,2,1 source=2
+Unresolved link=cycle spelled=relative order=1,0,2 source=0
+Unresolved link=cycle spelled=relative order=1,0,2 source=1
+Unresolved link=cycle spelled=relative order=1,0,2 source=2
+Unresolved link=cycle spelled=relative order=1,2,0 source=0
+Unresolved link=cycle spelled=relative order=1,2,0 source=1
+Unresolved link=cycle spelled=relative order=1,2,0 source=2
+Unresolved link=cycle spelled=relative order=2,0,1 source=0
+Unresolved link=cycle spelled=relative order=2,0,1 source=1
+Unresolved link=cycle spelled=relative order=2,0,1 source=2
+Unresolved link=cycle spelled=relative order=2,1,0 source=0
+Unresolved link=cycle spelled=relative order=2,1,0 source=1
+Unresolved link=cycle spelled=relative order=2,1,0 source=2
+Unresolved link=cycle spelled=url order=0,1,2 source=0
+Unresolved link=cycle spelled=url order=0,1,2 source=1
+Unresolved link=cycle spelled=url order=0,1,2 source=2
+Unresolved link=cycle spelled=url order=0,2,1 source=0
+Unresolved link=cycle spelled=url order=0,2,1 source=1
+Unresolved link=cycle spelled=url order=0,2,1 source=2
+Unresolved link=cycle spelled=url order=1,0,2 source=0
+Unresolved link=cycle spelled=url order=1,0,2 source=1
+Unresolved link=cycle spelled=url order=1,0,2 source=2
+Unresolved link=cycle spelled=url order=1,2,0 source=0
+Unresolved link=cycle spelled=url order=1,2,0 source=1
+Unresolved link=cycle spelled=url order=1,2,0 source=2
+Unresolved link=cycle spelled=url order=2,0,1 source=0
+Unresolved link=cycle spelled=url order=2,0,1 source=1
+Unresolved link=cycle spelled=url order=2,0,1 source=2
+Unresolved link=cycle spelled=url order=2,1,0 source=0
+Unresolved link=cycle spelled=url order=2,1,0 source=1
+Unresolved link=cycle spelled=url order=2,1,0 source=2
+Unresolved link=extension spelled=oid target=post referrer=post order=referrer,target
+Unresolved link=extension spelled=oid target=post referrer=post order=target,referrer
+Unresolved link=extension spelled=oid target=post referrer=put order=referrer,target
+Unresolved link=extension spelled=oid target=post referrer=put order=target,referrer
+Unresolved link=extension spelled=oid target=post-exists referrer=post order=referrer,target
+Unresolved link=extension spelled=oid target=post-exists referrer=post order=target,referrer
+Unresolved link=extension spelled=oid target=post-exists referrer=put order=referrer,target
+Unresolved link=extension spelled=oid target=post-exists referrer=put order=target,referrer
+Unresolved link=extension spelled=oid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=extension spelled=oid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=extension spelled=oid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=extension spelled=oid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=extension spelled=url target=post referrer=post order=referrer,target
+Unresolved link=extension spelled=url target=post referrer=post order=target,referrer
+Unresolved link=extension spelled=url target=post referrer=put order=referrer,target
+Unresolved link=extension spelled=url target=post referrer=put order=target,referrer
+Unresolved link=extension spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=extension spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=extension spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=extension spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=extension spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=extension spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=extension spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=extension spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=narrative spelled=oid target=post referrer=post order=referrer,target
+Unresolved link=narrative spelled=oid target=post referrer=post order=target,referrer
+Unresolved link=narrative spelled=oid target=post referrer=put order=referrer,target
+Unresolved link=narrative spelled=oid target=post referrer=put order=target,referrer
+Unresolved link=narrative spelled=oid target=post-exists referrer=post order=referrer,target
+Unresolved link=narrative spelled=oid target=post-exists referrer=post order=target,referrer
+Unresolved link=narrative spelled=oid target=post-exists referrer=put order=referrer,target
+Unresolved link=narrative spelled=oid target=post-exists referrer=put order=target,referrer
+Unresolved link=narrative spelled=oid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=narrative spelled=oid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=narrative spelled=oid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=narrative spelled=oid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=narrative spelled=url target=post referrer=post order=referrer,target
+Unresolved link=narrative spelled=url target=post referrer=post order=target,referrer
+Unresolved link=narrative spelled=url target=post referrer=put order=referrer,target
+Unresolved link=narrative spelled=url target=post referrer=put order=target,referrer
+Unresolved link=narrative spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=narrative spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=narrative spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=narrative spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=narrative spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=narrative spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=narrative spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=narrative spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=conditional-put-none referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=conditional-put-none referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=conditional-put-none referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=conditional-put-none referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=conditional-put-one referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=conditional-put-one referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=conditional-put-one referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=conditional-put-one referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=post referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=post referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=post referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=post referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=post-exists referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=post-exists referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=post-exists referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=post-exists referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=narrative spelled=uuid target=put referrer=post order=referrer,target
+Unresolved link=narrative spelled=uuid target=put referrer=post order=target,referrer
+Unresolved link=narrative spelled=uuid target=put referrer=put order=referrer,target
+Unresolved link=narrative spelled=uuid target=put referrer=put order=target,referrer
+Unresolved link=subject spelled=oid target=post referrer=patch order=referrer,target
+Unresolved link=subject spelled=oid target=post referrer=patch order=target,referrer
+Unresolved link=subject spelled=oid target=post referrer=post order=referrer,target
+Unresolved link=subject spelled=oid target=post referrer=post order=target,referrer
+Unresolved link=subject spelled=oid target=post referrer=put order=referrer,target
+Unresolved link=subject spelled=oid target=post referrer=put order=target,referrer
+Unresolved link=subject spelled=oid target=post-exists referrer=patch order=referrer,target
+Unresolved link=subject spelled=oid target=post-exists referrer=patch order=target,referrer
+Unresolved link=subject spelled=oid target=post-exists referrer=post order=referrer,target
+Unresolved link=subject spelled=oid target=post-exists referrer=post order=target,referrer
+Unresolved link=subject spelled=oid target=post-exists referrer=put order=referrer,target
+Unresolved link=subject spelled=oid target=post-exists referrer=put order=target,referrer
+Unresolved link=subject spelled=oid target=post-none-exist referrer=patch order=referrer,target
+Unresolved link=subject spelled=oid target=post-none-exist referrer=patch order=target,referrer
+Unresolved link=subject spelled=oid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=subject spelled=oid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=subject spelled=oid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=subject spelled=oid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=subject spelled=url target=post referrer=patch order=referrer,target
+Unresolved link=subject spelled=url target=post referrer=patch order=target,referrer
+Unresolved link=subject spelled=url target=post referrer=post order=referrer,target
+Unresolved link=subject spelled=url target=post referrer=post order=target,referrer
+Unresolved link=subject spelled=url target=post referrer=put order=referrer,target
+Unresolved link=subject spelled=url target=post referrer=put order=target,referrer
+Unresolved link=subject spelled=url target=post-exists referrer=patch order=referrer,target
+Unresolved link=subject spelled=url target=post-exists referrer=patch order=target,referrer
+Unresolved link=subject spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=subject spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=subject spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=subject spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=subject spelled=url target=post-none-exist referrer=patch order=referrer,target
+Unresolved link=subject spelled=url target=post-none-exist referrer=patch order=target,referrer
+Unresolved link=subject spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=subject spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=subject spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=subject spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=uri spelled=oid target=post referrer=post order=referrer,target
+Unresolved link=uri spelled=oid target=post referrer=post order=target,referrer
+Unresolved link=uri spelled=oid target=post referrer=put order=referrer,target
+Unresolved link=uri spelled=oid target=post referrer=put order=target,referrer
+Unresolved link=uri spelled=oid target=post-exists referrer=post order=referrer,target
+Unresolved link=uri spelled=oid target=post-exists referrer=post order=target,referrer
+Unresolved link=uri spelled=oid target=post-exists referrer=put order=referrer,target
+Unresolved link=uri spelled=oid target=post-exists referrer=put order=target,referrer
+Unresolved link=uri spelled=oid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=uri spelled=oid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=uri spelled=oid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=uri spelled=oid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=uri spelled=url target=post referrer=post order=referrer,target
+Unresolved link=uri spelled=url target=post referrer=post order=target,referrer
+Unresolved link=uri spelled=url target=post referrer=put order=referrer,target
+Unresolved link=uri spelled=url target=post referrer=put order=target,referrer
+Unresolved link=uri spelled=url target=post-exists referrer=post order=referrer,target
+Unresolved link=uri spelled=url target=post-exists referrer=post order=target,referrer
+Unresolved link=uri spelled=url target=post-exists referrer=put order=referrer,target
+Unresolved link=uri spelled=url target=post-exists referrer=put order=target,referrer
+Unresolved link=uri spelled=url target=post-none-exist referrer=post order=referrer,target
+Unresolved link=uri spelled=url target=post-none-exist referrer=post order=target,referrer
+Unresolved link=uri spelled=url target=post-none-exist referrer=put order=referrer,target
+Unresolved link=uri spelled=url target=post-none-exist referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=conditional-put-none referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=conditional-put-none referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=conditional-put-none referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=conditional-put-none referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=conditional-put-one referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=conditional-put-one referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=conditional-put-one referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=conditional-put-one referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=post referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=post referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=post referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=post referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=post-exists referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=post-exists referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=post-exists referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=post-exists referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=post-none-exist referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=post-none-exist referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=post-none-exist referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=post-none-exist referrer=put order=target,referrer
+Unresolved link=uri spelled=uuid target=put referrer=post order=referrer,target
+Unresolved link=uri spelled=uuid target=put referrer=post order=target,referrer
+Unresolved link=uri spelled=uuid target=put referrer=put order=referrer,target
+Unresolved link=uri spelled=uuid target=put referrer=put order=target,referrer

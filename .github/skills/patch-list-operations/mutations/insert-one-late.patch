@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
++++ b/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
+@@ -547,7 +547,7 @@
+ 
+         // Deep clone to avoid "node already has a parent" error
+         var clonedValue = JsonNode.Parse(value.ToJsonString());
+-        targetArray.Insert(index, clonedValue);
++        targetArray.Insert(Math.Min(index + 1, targetArray.Count), clonedValue);
+     }
+ 
+     /// <inheritdoc />

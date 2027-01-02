@@ -1,0 +1,113 @@
+--- a/src/Core/Ignixa.Search.Sql/Builders/ShapeEmitter.cs
++++ b/src/Core/Ignixa.Search.Sql/Builders/ShapeEmitter.cs
+@@ -147,7 +147,7 @@
+ 
+         if (plan.IncludesCountOnly)
+         {
+-            EmitIncludesCount(includes, writer);
++            EmitIncludesCount(plan, includes, writer);
+             return;
+         }
+ 
+@@ -178,8 +178,8 @@
+     /// counted at all. Stated once because every arm — the two assemblies, each in its projected and
+     /// unprojected form, and the count — must exclude on exactly the same key.
+     /// </summary>
+-    private const string ExcludeMatchPageRows =
+-        $"WHERE NOT EXISTS (SELECT 1 FROM {MatchPage} m WHERE m.T1 = i.T1 AND m.Sid1 = i.Sid1)";
++    private static string ExcludeMatchPageRows(QueryPlan plan) =>
++        $"WHERE NOT EXISTS (SELECT 1 FROM {CteName(plan, plan.IncludeSeed!.Value.Index)} m WHERE m.T1 = i.T1 AND m.Sid1 = i.Sid1)";
+ 
+     /// <summary>
+     /// Emits the outer global-page SELECT for an IncludesOnly page: <c>SELECT DISTINCT TOP (Limit + 1)
+@@ -236,10 +236,10 @@
+     /// page does. The UNION deduplicates on <c>(T1, Sid1)</c>, so a resource reachable through two stages is
+     /// counted once. No TOP, no resume boundary and no ORDER BY: the count is of the whole include set.
+     /// </summary>
+-    private static void EmitIncludesCount(IReadOnlyList<IncludeStage> includes, SqlTextWriter writer)
++    private static void EmitIncludesCount(QueryPlan plan, IReadOnlyList<IncludeStage> includes, SqlTextWriter writer)
+     {
+         var arms = Enumerable.Range(0, includes.Count)
+-            .Select(i => $"SELECT i.T1, i.Sid1 FROM {IncludeLabel(i)} i\n{ExcludeMatchPageRows}");
++            .Select(i => $"SELECT i.T1, i.Sid1 FROM {IncludeLabel(i)} i\n{ExcludeMatchPageRows(plan)}");
+ 
+         using (writer.Section(IncludeCount, SqlRangeKind.IncludeCount))
+         {
+@@ -274,9 +274,9 @@
+             arms.Add(hasActiveProjection
+                 ? $"SELECT i.T1, i.Sid1, CAST(0 AS bit){isMatchAlias}{projectionCols} FROM {IncludeLabel(i)} i\n" +
+                   $"INNER JOIN dbo.Resource r ON r.ResourceTypeId = i.T1 AND r.ResourceSurrogateId = i.Sid1{projectionJoinFilter}\n" +
+-                  ExcludeMatchPageRows
++                  ExcludeMatchPageRows(plan)
+                 : $"SELECT i.T1, i.Sid1, CAST(0 AS bit){isMatchAlias} FROM {IncludeLabel(i)} i\n" +
+-                  ExcludeMatchPageRows);
++                  ExcludeMatchPageRows(plan));
+         }
+ 
+         return arms;
+@@ -379,9 +379,9 @@
+             arms.Add(hasActiveProjection
+                 ? $"SELECT i.T1, i.Sid1, CAST(0 AS bit){isMatchAlias}, i.IsPartial{nullSortColumns}{projectionCols} FROM {IncludeLimitLabel(i)} i\n" +
+                   $"INNER JOIN dbo.Resource r ON r.ResourceTypeId = i.T1 AND r.ResourceSurrogateId = i.Sid1{projectionJoinFilter}\n" +
+-                  ExcludeMatchPageRows
++                  ExcludeMatchPageRows(plan)
+                 : $"SELECT i.T1, i.Sid1, CAST(0 AS bit){isMatchAlias}, i.IsPartial{nullSortColumns} FROM {IncludeLimitLabel(i)} i\n" +
+-                  ExcludeMatchPageRows);
++                  ExcludeMatchPageRows(plan));
+         }
+ 
+         return arms;
+--- a/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
++++ b/src/DataLayer/Ignixa.DataLayer.SqlServer/Search/SqlServerCompiledSearchService.cs
+@@ -390,7 +390,7 @@
+         var matchIdentities = new HashSet<(string ResourceType, string ResourceId)>();
+         foreach (var result in valuedResults)
+         {
+-            if (result.SearchMode == SearchEntryMode.Match)
++            if (result.SearchMode == SearchEntryMode.Match && !result.IsPagingProbe)
+             {
+                 matchIdentities.Add((result.ResourceType, result.ResourceId));
+             }
+@@ -398,7 +398,7 @@
+ 
+         foreach (var result in missingResults)
+         {
+-            if (result.SearchMode == SearchEntryMode.Match)
++            if (result.SearchMode == SearchEntryMode.Match && !result.IsPagingProbe)
+             {
+                 matchIdentities.Add((result.ResourceType, result.ResourceId));
+             }
+@@ -409,6 +409,12 @@
+ 
+         void EmitCanonicalOccurrence(SearchEntryResult result)
+         {
++            if (result.IsPagingProbe)
++            {
++                merged.Add(result);
++                return;
++            }
++
+             var identity = (result.ResourceType, result.ResourceId);
+ 
+             // An identity known to be a genuine Match somewhere: only ITS OWN Match occurrence is
+@@ -617,6 +623,7 @@
+         // The first row per identity decides IsMatch, exactly as the former rows.First lookup did, but in
+         // one pass: include/revinclude row sets are not capped by the query, so a per-identity linear scan
+         // was quadratic in the raw row count.
++        var includeIdentities = rows.Where(row => row.IsMatch is false).Select(row => (row.ResourceTypeId, row.SurrogateId)).ToHashSet();
+         var firstRowByIdentity = new Dictionary<(short ResourceTypeId, long SurrogateId), MatchRow>(rows.Count);
+         var surrogateIds = new List<(short ResourceTypeId, long SurrogateId)>(rows.Count);
+         foreach (var row in rows)
+@@ -654,6 +661,12 @@
+                 }
+ 
+                 var matchRow = firstRowByIdentity[(resourceTypeId, surrogateId)];
++                if (isProbeRow && includeIdentities.Contains((resourceTypeId, surrogateId)))
++                {
++                    yield return PagingProbeSentinel;
++                    isProbeRow = false;
++                    matchRow = matchRow with { IsMatch = false };
++                }
+ 
+                 // Iterator methods cannot yield inside a try block that has a catch clause, so the
+                 // decompress-and-build step (the one piece of this that can actually throw, on a

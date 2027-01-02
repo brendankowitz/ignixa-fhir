@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
++++ b/src/Core/Ignixa.SqlOnFhir/Evaluation/SqlOnFhirEvaluationVisitor.cs
+@@ -273,7 +273,7 @@
+             var iterContext = context.WithEnvironmentVariable("rowIndex", new PrimitiveValueElement(i));
+             var row = EvaluateColumns(node.Columns, items[i], iterContext);
+             var rowsForItem = ProcessNestedSelects([row], node.NestedSelect, items[i], iterContext);
+-            rowsForItem = ProcessUnionAll(rowsForItem, node.UnionAll, items[i], iterContext);
++            rowsForItem = ProcessUnionAll(rowsForItem, node.UnionAll, items[i], context);
+             forEachRows.AddRange(rowsForItem);
+         }
+ 

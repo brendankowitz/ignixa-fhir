@@ -1,0 +1,11 @@
+--- a/src/Application/Ignixa.Application.BackgroundOperations/Export/Orchestrations/ExportOrchestration.cs
++++ b/src/Application/Ignixa.Application.BackgroundOperations/Export/Orchestrations/ExportOrchestration.cs
+@@ -138,7 +138,7 @@
+             ExportWorkerOutput[] completedWorkers;
+             try
+             {
+-                completedWorkers = await Task.WhenAll(allWorkerTasks);
++                completedWorkers = [await await Task.WhenAny(allWorkerTasks)];
+             }
+             catch (Exception ex)
+             {

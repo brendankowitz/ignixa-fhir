@@ -1,0 +1,11 @@
+--- a/src/Application/Ignixa.Application/Features/Patch/FhirPatchEngine.cs
++++ b/src/Application/Ignixa.Application/Features/Patch/FhirPatchEngine.cs
+@@ -54,7 +54,7 @@
+             operations.Length, resource.ResourceType, resource.Id);
+ 
+         // Apply each operation in-place using the strategy pattern
+-        foreach (var operation in operations)
++        foreach (var operation in operations.AsEnumerable().Reverse())
+         {
+             if (!_executors.TryGetValue(operation.Type, out var executor))
+             {

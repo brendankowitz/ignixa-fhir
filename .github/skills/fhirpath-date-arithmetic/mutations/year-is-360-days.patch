@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
++++ b/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
+@@ -2268,7 +2268,7 @@
+                 FhirTemporalPrecision.Second => (amount / 60, FhirTemporalPrecision.Minute),
+                 FhirTemporalPrecision.Minute => (amount / 60, FhirTemporalPrecision.Hour),
+                 FhirTemporalPrecision.Hour => (amount / 24, FhirTemporalPrecision.Day),
+-                FhirTemporalPrecision.Day when target == FhirTemporalPrecision.Year => (amount / 365, FhirTemporalPrecision.Year),
++                FhirTemporalPrecision.Day when target == FhirTemporalPrecision.Year => (amount / 360, FhirTemporalPrecision.Year),
+                 FhirTemporalPrecision.Day => (amount / 30, FhirTemporalPrecision.Month),
+                 FhirTemporalPrecision.Month => (amount / 12, FhirTemporalPrecision.Year),
+                 _ => (amount, target)

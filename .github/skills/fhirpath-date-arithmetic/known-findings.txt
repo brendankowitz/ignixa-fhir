@@ -1,0 +1,5 @@
+# One line per known finding: <name> <number of expressions in the bound that show it>. See SKILL.md and Finding.cs.
+fraction-loses-millisecond 2232
+hour-literal-gives-empty 31620
+part-second-subtracts-whole-second 8646
+trailing-T-literal-gives-empty 27329

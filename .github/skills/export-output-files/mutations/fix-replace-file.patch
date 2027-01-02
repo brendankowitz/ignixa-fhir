@@ -1,0 +1,23 @@
+--- a/src/DataLayer/Ignixa.DataLayer.BlobStorage/BlobStorageExportStreamWriter.cs
++++ b/src/DataLayer/Ignixa.DataLayer.BlobStorage/BlobStorageExportStreamWriter.cs
+@@ -24,6 +24,7 @@
+     private readonly int _bufferSizeBytes;
+     private MemoryStream _buffer;
+     private long _bytesWritten;
++    private bool _replaced;
+     private bool _disposed;
+ 
+     /// <summary>
+@@ -89,6 +90,12 @@
+ 
+         // Write buffer to blob storage
+         _buffer.Position = 0;
++        if (!_replaced)
++        {
++            await _blobStorage.DeleteBlobAsync(_outputPath, cancellationToken);
++            _replaced = true;
++        }
++
+         await _blobStorage.AppendBlobAsync(_outputPath, _buffer, cancellationToken);
+ 
+         var flushedBytes = _buffer.Length;

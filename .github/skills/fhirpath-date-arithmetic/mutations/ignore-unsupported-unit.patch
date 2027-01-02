@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
++++ b/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
+@@ -2221,7 +2221,7 @@
+     /// </remarks>
+     private static void ThrowIfUnsupportedUnit(string instanceType, FhirQuantity quantity)
+     {
+-        if (!IsTemporalInstanceType(instanceType))
++        if (instanceType != "dateTime")
+         {
+             return;
+         }

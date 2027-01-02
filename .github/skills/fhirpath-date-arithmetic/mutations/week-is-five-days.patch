@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
++++ b/src/Core/Ignixa.FhirPath/Evaluation/FhirPathEvaluator.cs
+@@ -2476,7 +2476,7 @@
+         var amount = ConvertQuantityToPrecision(
+             (double)quantity.Value * (add ? 1 : -1),
+             unitPrecision.Value,
+-            IsWeekUnit(quantity.Unit) ? 7 : 1,
++            IsWeekUnit(quantity.Unit) ? 5 : 1,
+             operationPrecision);
+ 
+         DateTimeOffset result;

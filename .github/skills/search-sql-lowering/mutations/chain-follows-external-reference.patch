@@ -1,0 +1,11 @@
+--- a/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
++++ b/src/Core/Ignixa.Search.Sql/Builders/CteEmitter.cs
+@@ -234,7 +234,7 @@
+                     $"rsp.SearchParamId = {cj.ReferenceSearchParamId}",
+                     $"rsp.ReferenceResourceTypeId = {cj.InnerResourceTypeId}",
+                     outputFilter,
+-                    "rsp.BaseUri IS NULL",
++                    "1 = 1",
+                 ],
+             }.Render(),
+             ChainDirection.Reverse => new SelectBlock

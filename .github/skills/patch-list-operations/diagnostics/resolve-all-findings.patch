@@ -1,0 +1,182 @@
+--- a/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
++++ b/src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs
+@@ -434,7 +434,11 @@
+         var targetNode = EvaluateSingle(resource, fhirPathExpression, cancellationToken);
+ 
+         // Check if array element or property
+-        if (targetNode.Parent is JsonArray array)
++        if (LocateItem(targetNode) is { } item)
++        {
++            RemoveItem(item.Owner, item.Name, item.Index);
++        }
++        else if (targetNode.Parent is JsonArray array)
+         {
+             // Remove from array
+             var index = array.IndexOf(targetNode);
+@@ -461,6 +465,79 @@
+             var (parent, propertyName) = parentInfo.Value;
+             parent.Remove(propertyName);
+         }
++    }
++
++    /// <summary>Finds the object, the property and the index of a list item, also when the match is its "_property" part.</summary>
++    private static (JsonObject Owner, string Name, int Index)? LocateItem(JsonNode node)
++    {
++        if (node.Parent is not JsonArray array || array.Parent is not JsonObject owner)
++        {
++            return null;
++        }
++
++        var key = owner.First(property => ReferenceEquals(property.Value, array)).Key;
++        return (owner, key.TrimStart('_'), array.IndexOf(node));
++    }
++
++    /// <summary>Takes an item out of a list, with its "_property" part, and leaves no empty array behind.</summary>
++    private static (JsonNode? Value, JsonNode? Extension) RemoveItem(JsonObject owner, string name, int index)
++    {
++        var parts = new JsonNode?[2];
++        string[] keys = [name, "_" + name];
++        for (var part = 0; part < 2; part++)
++        {
++            if (owner[keys[part]] is not JsonArray array || index >= array.Count)
++            {
++                continue;
++            }
++
++            parts[part] = array[index];
++            array.RemoveAt(index);
++            if (array.All(entry => entry is null))
++            {
++                owner.Remove(keys[part]);
++            }
++        }
++
++        return (parts[0], parts[1]);
++    }
++
++    private static void InsertItem(JsonObject owner, string name, int index, JsonNode? value, JsonNode? extension)
++    {
++        if (owner[name] is not JsonArray values)
++        {
++            owner[name] = values = [];
++        }
++
++        if (extension is not null && owner["_" + name] is not JsonArray)
++        {
++            owner["_" + name] = new JsonArray([.. values.Select(_ => (JsonNode?)null)]);
++        }
++
++        values.Insert(index, value);
++        if (owner["_" + name] is JsonArray extensions)
++        {
++            while (extensions.Count < index)
++            {
++                extensions.Add((JsonNode?)null);
++            }
++
++            extensions.Insert(index, extension);
++        }
++    }
++
++    /// <summary>Moves one item within its list. A null destination is the end of the list.</summary>
++    public static void MoveItem(JsonNode item, int? destination)
++    {
++        var (owner, name, index) = LocateItem(item) ?? throw new InvalidOperationException("The source is not a list item");
++        var count = Math.Max((owner[name] as JsonArray)?.Count ?? 0, (owner["_" + name] as JsonArray)?.Count ?? 0);
++        if (destination < 0 || destination >= count)
++        {
++            throw new InvalidOperationException("The destination is outside the list");
++        }
++
++        var (value, extension) = RemoveItem(owner, name, index);
++        InsertItem(owner, name, destination ?? count - 1, value, extension);
+     }
+ 
+     /// <inheritdoc />
+@@ -516,6 +593,7 @@
+             }
+ 
+             (targetParent, propertyName) = parentInfo.Value;
++            propertyName = propertyName.TrimStart('_');
+         }
+ 
+         // Access the array property on the parent
+@@ -547,7 +625,7 @@
+ 
+         // Deep clone to avoid "node already has a parent" error
+         var clonedValue = JsonNode.Parse(value.ToJsonString());
+-        targetArray.Insert(index, clonedValue);
++        InsertItem(targetParent, propertyName, index, clonedValue, null);
+     }
+ 
+     /// <inheritdoc />
+@@ -562,6 +640,13 @@
+         ArgumentNullException.ThrowIfNull(value);
+ 
+         var targetNode = EvaluateSingle(resource, fhirPathExpression, cancellationToken);
++
++        if (LocateItem(targetNode) is { } item)
++        {
++            RemoveItem(item.Owner, item.Name, item.Index);
++            InsertItem(item.Owner, item.Name, item.Index, JsonNode.Parse(value.ToJsonString()), null);
++            return;
++        }
+ 
+         if (targetNode.Parent is not JsonArray parentArray)
+         {
+--- a/src/Application/Ignixa.Application/Features/Patch/FhirPatchParametersParser.cs
++++ b/src/Application/Ignixa.Application/Features/Patch/FhirPatchParametersParser.cs
+@@ -117,8 +117,8 @@
+             ValueType = valueType,
+             ValueParts = valueParts,
+             Index = indexPart?.GetValueAs<int?>("valueInteger"),
+-            Source = sourcePart?.GetValueAs<string>("valueString"),
+-            Destination = destinationPart?.GetValueAs<string>("valueString"),
++            Source = sourcePart?.GetValueAs<string>("valueString") ?? sourcePart?.MutableNode["valueInteger"]?.ToJsonString(),
++            Destination = destinationPart?.GetValueAs<string>("valueString") ?? destinationPart?.MutableNode["valueInteger"]?.ToJsonString(),
+         };
+     }
+ 
+--- a/src/Application/Ignixa.Application/Features/Patch/Executors/DeleteOperationExecutor.cs
++++ b/src/Application/Ignixa.Application/Features/Patch/Executors/DeleteOperationExecutor.cs
+@@ -39,6 +39,11 @@
+ 
+         try
+         {
++            if (!mutator.Evaluate(resource, operation.Path, cancellationToken).Any())
++            {
++                return Task.FromResult(resource);
++            }
++
+             mutator.DeleteProperty(resource, operation.Path, cancellationToken);
+             logger.LogDebug("Deleted element at {Path}", operation.Path.SanitizeExpressionForLog());
+         }
+--- a/src/Application/Ignixa.Application/Features/Patch/Executors/MoveOperationExecutor.cs
++++ b/src/Application/Ignixa.Application/Features/Patch/Executors/MoveOperationExecutor.cs
+@@ -39,6 +39,17 @@
+ 
+         try
+         {
++            var isIndex = int.TryParse(operation.Source, out _);
++            var sourcePath = isIndex ? $"{operation.Path}[{operation.Source}]" : operation.Source;
++            var destinationPath = isIndex ? $"{operation.Path}[{operation.Destination}]" : operation.Destination;
++            var list = sourcePath[..Math.Max(0, sourcePath.LastIndexOf('['))];
++            if (destinationPath == list || destinationPath.StartsWith(list + "[", StringComparison.Ordinal))
++            {
++                int? destination = destinationPath == list ? null : int.Parse(destinationPath[(list.Length + 1)..^1], System.Globalization.CultureInfo.InvariantCulture);
++                JsonNodeMutator.MoveItem(mutator.EvaluateSingle(resource, sourcePath, cancellationToken), destination);
++                return resource;
++            }
++
+             // Get source value using IJsonNodeMutator
+             var sourceValue = mutator.EvaluateSingle(resource, operation.Source, cancellationToken);
+ 
+@@ -49,6 +60,8 @@
+                 Path = operation.Source,
+             };
+             resource = await deleteExecutor.ExecuteAsync(resource, deleteOp, cancellationToken);
++
++            resource.InvalidateCaches();
+ 
+             // Add to destination
+             var addOp = new FhirPatchOperation
