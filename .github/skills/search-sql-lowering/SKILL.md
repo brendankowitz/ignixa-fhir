@@ -124,11 +124,12 @@ come back, the ids that did, and the compiled plan.
 dotnet run .github/skills/search-sql-lowering/mutate.cs
 ```
 
-This applies each patch in `mutations/` to a scratch copy, never to the checkout, and exits 0 only if the check reports
-a violation for every one, or 2 if a run gives no answer. Pass patch paths or names to run only some. A patch that no
-longer applies means the covered code moved: regenerate it against the new code.
+The unmodified scratch copy must pass first. If it fails, the script exits 1 without applying any patches.
+Then the script applies each patch in `mutations/` to that copy, never to the checkout. It exits 0 only if every
+patch causes a violation. If any run gives no answer, the script exits 2. Pass patch paths or names to run only some.
+A patch that no longer applies means the covered code moved: regenerate it against the new code.
 
-At the sync commit all six are caught, in about 28 minutes. The unmodified code passes.
+At the sync commit all six are caught. Allow time for seven runs of the check, including the unmodified copy.
 
 | Mutation | Failing queries | Shortest one |
 |---|---|---|

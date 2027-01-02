@@ -44,7 +44,7 @@ internal sealed class Checker(Server server)
         var expected = Written(body, test.TargetFirst ? 0 : 1, target);
         if (expected is null)
         {
-            return [Report(test, "TargetMisreported", "the response names no target")];
+            return [Report(test, "TargetMisreported", "missing or conflicting target identity")];
         }
 
         if (await ReadIfStoredAsync(expected) is not { } storedTarget)
@@ -52,7 +52,7 @@ internal sealed class Checker(Server server)
             return [Report(test, "TargetMisreported", $"the response names {expected}, which does not exist")];
         }
 
-        if (!HasIdentity(storedTarget, "Patient", tag))
+        if (!HasIdentity(storedTarget, expected, "Patient", tag))
         {
             return [Report(test, "TargetMisreported", $"the response names {expected}, which is not the target")];
         }
@@ -61,7 +61,7 @@ internal sealed class Checker(Server server)
         var referrerReference = Written(body, referrerPosition, referrer);
         if (referrerReference is null)
         {
-            return [Report(test, "ReferrerMisreported", "the response names no referrer")];
+            return [Report(test, "ReferrerMisreported", "missing or conflicting referrer identity")];
         }
 
         if (await ReadIfStoredAsync(referrerReference) is not { } storedReferrer)
@@ -69,7 +69,7 @@ internal sealed class Checker(Server server)
             return [Report(test, "ReferrerMisreported", $"the response names {referrerReference}, which does not exist")];
         }
 
-        if (!HasIdentity(storedReferrer, "Observation", tag))
+        if (!HasIdentity(storedReferrer, referrerReference, "Observation", tag))
         {
             return [Report(test, "ReferrerMisreported", $"the response names {referrerReference}, which is not the referrer")];
         }
@@ -84,9 +84,11 @@ internal sealed class Checker(Server server)
         if (test.Place == "subject" && violations.Count == 0)
         {
             var id = referrerReference.Split('/')[1];
-            if ((await SearchAsync($"Observation?_id={id}&subject={expected}")).Count != 1)
+            var query = $"Observation?_id={id}&subject={expected}";
+            var results = await SearchAsync(query);
+            if (results.Count != 1 || !JsonNode.DeepEquals(results[0]?["resource"], storedReferrer))
             {
-                violations.Add(Report(test, "NotIndexed", $"Observation?_id={id}&subject={expected} finds nothing"));
+                violations.Add(Report(test, "NotIndexed", $"{query} did not return exactly the stored {referrerReference}"));
             }
         }
 
@@ -126,7 +128,7 @@ internal sealed class Checker(Server server)
         {
             if (Written(body, position) is not { } reference)
             {
-                return [new(spelling, "cycle", "ReferrerMisreported", name, $"entry {position} names no Observation")];
+                return [new(spelling, "cycle", "ReferrerMisreported", name, $"entry {position} has a missing or conflicting Observation identity")];
             }
 
             written[order[position]] = reference;
@@ -141,7 +143,7 @@ internal sealed class Checker(Server server)
                 continue;
             }
 
-            if (!HasIdentity(resource, "Observation", tag) || resource["code"]?["text"]?.GetValue<string>() != keys[index])
+            if (!HasIdentity(resource, written[index], "Observation", tag) || resource["code"]?["text"]?.GetValue<string>() != keys[index])
             {
                 violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which another entry wrote"));
                 continue;
@@ -210,10 +212,14 @@ internal sealed class Checker(Server server)
     private static Violation Report(Case test, string kind, string detail) =>
         new(test.Spelling, test.Place, kind, test.ToString(), detail);
 
-    private static bool HasIdentity(JsonNode resource, string type, string tag) =>
-        resource["resourceType"]?.GetValue<string>() == type &&
+    private static bool HasIdentity(JsonNode resource, string reference, string type, string tag) =>
+        resource["resourceType"]?.GetValue<string>() == type && ResourceReference(resource) == reference &&
         resource["identifier"] is JsonArray identifiers &&
         identifiers.Any(id => id?["system"]?.GetValue<string>() == Submission.TagSystem && id?["value"]?.GetValue<string>() == tag);
+
+    private static string? ResourceReference(JsonNode resource) =>
+        resource["resourceType"]?.GetValue<string>() is { Length: > 0 } type &&
+        resource["id"]?.GetValue<string>() is { Length: > 0 } id ? $"{type}/{id}" : null;
 
     private static string? Written(JsonNode? response, int position, JsonObject? submitted = null)
     {
@@ -222,22 +228,39 @@ internal sealed class Checker(Server server)
             return null;
         }
 
-        if (entry["response"]?["location"]?.GetValue<string>() is { } location)
+        // Every identity supplied must agree. Only a direct PUT or PATCH can identify a minimal response.
+        var request = submitted?["request"];
+        string? reference = request?["method"]?.GetValue<string>() is "PUT" or "PATCH" &&
+            request["url"]?.GetValue<string>() is { } url && !url.Contains('?', StringComparison.Ordinal) ? url : null;
+        if (entry["response"] is not JsonObject result)
+        {
+            return null;
+        }
+
+        if (result["location"]?.GetValue<string>() is { } location)
         {
             var segments = location.Split("/_history/")[0].Split('/');
-            return segments is [.., { Length: > 0 } type, { Length: > 0 } id] ? $"{type}/{id}" : null;
+            if (segments is not [.., { Length: > 0 } type, { Length: > 0 } id])
+            {
+                return null;
+            }
+
+            var located = $"{type}/{id}";
+            if (reference != null && reference != located)
+            {
+                return null;
+            }
+
+            reference = located;
         }
 
         if (entry["resource"] is { } resource)
         {
-            return resource["resourceType"]?.GetValue<string>() is { Length: > 0 } type &&
-                resource["id"]?.GetValue<string>() is { Length: > 0 } id ? $"{type}/{id}" : null;
+            var embedded = ResourceReference(resource);
+            return reference == null || reference == embedded ? embedded : null;
         }
 
-        // Only a direct PUT or PATCH identifies the resource in the request itself.
-        var request = submitted?["request"];
-        return entry["response"] is JsonObject && request?["method"]?.GetValue<string>() is "PUT" or "PATCH" &&
-            request["url"]?.GetValue<string>() is { } url && !url.Contains('?', StringComparison.Ordinal) ? url : null;
+        return reference;
     }
 
     private async Task PutAsync(JsonObject resource)

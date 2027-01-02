@@ -2,11 +2,21 @@
 using Ignixa.Skills;
 
 // Proves the check can fail. Applies each mutations/*.patch (or those named) to a scratch copy of the working tree,
-// never to the checkout, and runs run.cs there. Exit 0 only if every mutation makes the check report a violation.
+// never to the checkout. Exit 0 only if the unmodified copy passes and every mutation produces a violation.
 // Exit 2: a run gave no answer.
 return Skill.Main(() =>
 {
     using ScratchTree tree = ScratchTree.Copy();
+    string baselineLog = Path.Combine(Skill.Here, ".scratch", "unmutated.log");
+    int baseline = Skill.Logged(baselineLog, () => Check(tree));
+    if (baseline != 0)
+    {
+        Console.WriteLine("The unmutated check did not pass. No mutations were run.");
+        Lines.Print(File.ReadLines(baselineLog).TakeLast(20));
+        return baseline;
+    }
+
+    Console.WriteLine("PASS     unmutated");
     int survived = 0;
     IEnumerable<string> mutations = args.Length > 0
         ? args.Select(Patch)
