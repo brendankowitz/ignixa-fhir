@@ -34,7 +34,12 @@ internal sealed class Checker(SearchClient client)
 
                 BundlePage page = await GetAsync(url, trace, cancellationToken);
                 List<string> matches = [.. page.Entries.Where(e => e.Mode == "match").Select(e => e.Id)];
-                List<string> includes = [.. page.Entries.Where(e => e.Mode != "match").Select(e => e.Id)];
+                List<string> includes = [.. page.Entries.Where(e => e.Mode == "include").Select(e => e.Id)];
+                if (matches.Count + includes.Count != page.Entries.Count)
+                {
+                    Report(ViolationKind.WrongIncludesPage, $"unexpected search.mode on page {pages.Count + 1}: {page}");
+                }
+
                 if (includes.Count > (query.IncludesCount ?? int.MaxValue))
                 {
                     Report(ViolationKind.WrongIncludesPage, $"page {pages.Count + 1} holds {includes.Count} includes");

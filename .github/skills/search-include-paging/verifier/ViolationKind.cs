@@ -17,7 +17,7 @@ internal enum ViolationKind
     /// <summary>The match pages are not a full, exact split of the graph.</summary>
     WrongMatches,
 
-    /// <summary>An $includes page holds a match, or a page holds more includes than _includesCount.</summary>
+    /// <summary>A page has an unexpected search mode or more includes than _includesCount.</summary>
     WrongIncludesPage,
 
     /// <summary>Links did not end within the number of pages any correct answer needs.</summary>

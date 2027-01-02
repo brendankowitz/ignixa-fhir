@@ -134,11 +134,24 @@ internal sealed class Server : IDisposable
         throw new TimeoutException($"Import {jobId} did not end within 10 minutes.");
     }
 
-    internal async Task<JsonNode> ReadPatientAsync(string id)
+    internal async Task<JsonNode> ReadPatientAsync(string id) =>
+        await ReadPatientIfStoredAsync(id) ?? throw new InvalidOperationException($"Patient/{id} does not exist.");
+
+    /// <summary>Null when the server says the patient does not exist; any other failure to read it is no answer.</summary>
+    internal async Task<JsonNode?> ReadPatientIfStoredAsync(string id)
     {
         using var response = await _client.GetAsync(new Uri($"/tenant/1/Patient/{id}", UriKind.Relative));
-        response.EnsureSuccessStatusCode();
-        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        {
+            return null;
+        }
+
+        if (response.StatusCode != HttpStatusCode.OK || JsonNode.Parse(await response.Content.ReadAsStringAsync()) is not JsonObject patient)
+        {
+            throw new InvalidOperationException($"GET Patient/{id} returned {(int)response.StatusCode} without a readable patient.");
+        }
+
+        return patient;
     }
 
     /// <summary>

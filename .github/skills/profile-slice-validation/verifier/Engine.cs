@@ -37,7 +37,7 @@ internal sealed partial class Engine(IEnumerable<(string Url, Form Form, Slicing
 
     /// <summary>
     /// The broken slicing rules that the product reports, sorted. A slicing it says it did not enforce is <c>deferred</c>.
-    /// Any other problem means that the check itself is wrong, so it throws.
+    /// Unexpected issues and inconsistent verdicts cannot match a known slicing rule.
     /// </summary>
     public List<string> Broken(string patient)
     {
@@ -45,9 +45,12 @@ internal sealed partial class Engine(IEnumerable<(string Url, Form Form, Slicing
         var schema = _setup.SchemaResolver.ResolveForElement(element) ?? throw new InvalidOperationException("No schema.");
         var result = schema.Validate(element, Full);
         var broken = result.Issues.Select(Rule).OfType<string>().Distinct().Order(StringComparer.Ordinal).ToList();
-        return result.IsValid == broken.All(rule => rule == "deferred")
-            ? broken
-            : throw new InvalidOperationException($"IsValid is {result.IsValid}, but the issues are {string.Join("; ", broken)}.");
+        if (result.IsValid != broken.All(rule => rule == "deferred"))
+        {
+            broken.Add($"IsValid={result.IsValid}");
+        }
+
+        return broken;
     }
 
     /// <summary>The R4 Patient snapshot, which has one telecom element and no children under it, with that element sliced.</summary>
@@ -83,7 +86,7 @@ internal sealed partial class Engine(IEnumerable<(string Url, Form Form, Slicing
 
         var isProblem = issue.Severity is IssueSeverity.Error or IssueSeverity.Fatal
             || issue.Code == "unresolvable-profile" || issue.Code.StartsWith("slicing", StringComparison.Ordinal);
-        return isProblem ? throw new InvalidOperationException($"Unexpected {issue.Code} at {issue.Path}: {issue.Message}") : null;
+        return isProblem ? $"other {issue.Code}" : null;
     }
 
     [GeneratedRegex(@"telecom\[\d+\]$")]

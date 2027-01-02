@@ -1,7 +1,9 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Ignixa.Application.BackgroundOperations.Reindex;
+using Ignixa.Application.BackgroundOperations.Reindex.Models;
 using Ignixa.Application.Features.Conformance;
 using Ignixa.Conformance.Events.Models;
 using Ignixa.DataLayer.SqlServer;
@@ -24,6 +26,7 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
 {
     private const int TenantId = 1;
     private static readonly TimeSpan Limit = TimeSpan.FromSeconds(90);
+    private static readonly TimeSpan DrainHold = TimeSpan.FromSeconds(30);
 
     // Control: the same held writer, released before the activation, so its row is there to be reindexed.
     [Fact]
@@ -46,39 +49,32 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
 
         fixture.Gate.Arm();
         var slowWrite = PutAsync(fixture.Client, slow, marker);
-        var transactionId = await fixture.Gate.Held.WaitAsync(Limit);
-        output.WriteLine($"1. PUT Patient/{slow} allocated transaction {transactionId} and has not merged.");
-        if (!late)
+        long transactionId;
+        try
+        {
+            transactionId = await fixture.Gate.Held.WaitAsync(Limit);
+            output.WriteLine($"1. PUT Patient/{slow} allocated transaction {transactionId} and has not merged.");
+            if (!late)
+            {
+                fixture.Gate.Release();
+                await RequireCreatedAsync(slowWrite, slow);
+            }
+
+            await ReindexAsync(fixture, code, canonical, transactionId, late);
+        }
+        finally
         {
             fixture.Gate.Release();
-            await RequireCreatedAsync(slowWrite, slow);
         }
 
-        var activation = await fixture.Services.GetRequiredService<PackageActivationPipeline>()
-            .ActivateAsync(code, "1.0.0", CancellationToken.None);
-        Require(activation.Success, $"Activating {code} failed: {string.Join("; ", activation.Issues)}");
-        var jobId = activation.ReindexJobId ?? throw new InvalidOperationException($"Activating {code} started no reindex job.");
-        var jobs = fixture.Services.GetRequiredService<IBackgroundJobRepository<ReindexJobDefinition>>();
-        BackgroundJob<ReindexJobDefinition>? job = null;
-        await WaitAsync(() => $"the job to end; it is {job?.Status}: {job?.ErrorMessage} {job?.Progress}", async () =>
-        {
-            job = (await jobs.ListAsync((int)BackgroundJobType.Reindex, CancellationToken.None)).Single(candidate => candidate.JobId == jobId);
-            return job?.Status is "Completed" or "Failed" or "Cancelled";
-        });
-        Require(job!.Status == "Completed", $"Reindex job {jobId} ended {job.Status}: {job.ErrorMessage}");
-        var parameter = fixture.Services.GetRequiredService<ConformanceState>().FindByCanonical(canonical)!;
-        Require(parameter.Status == SearchParameterStatus.Enabled, $"The parameter is {parameter.Status}, so no Enabled parameter can miss a write.");
-        output.WriteLine($"2. Reindex job {jobId}: {job.Status}. Parameter: {parameter.Status}.");
-        var completed = await ScalarAsync(fixture, "SELECT CAST(IsCompleted AS int) FROM dbo.Transactions WHERE SurrogateIdRangeFirstValue = @Value", transactionId);
-        output.WriteLine($"3. Transaction {transactionId} IsCompleted, before release: {completed}.");
-        Require(!late || completed == 1, "The held transaction is not completed, so the writer would not merge after the watcher completed it.");
-
-        fixture.Gate.Release();
-        await RequireCreatedAsync(slowWrite, slow);
-        output.WriteLine($"4. PUT Patient/{slow}: 201.");
+        var status = await slowWrite;
+        var refused = late && status is HttpStatusCode.Conflict or HttpStatusCode.PreconditionFailed;
+        Require(refused || status == HttpStatusCode.Created, $"PUT Patient/{slow} returned {(int)status}.");
+        output.WriteLine($"4. PUT Patient/{slow}: {(int)status}.");
         using (var read = await fixture.Client.GetAsync(new Uri($"/tenant/1/Patient/{slow}", UriKind.Relative)))
         {
-            Require(read.StatusCode == HttpStatusCode.OK, $"GET Patient/{slow} returned {(int)read.StatusCode}.");
+            Require(refused ? read.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone : read.StatusCode == HttpStatusCode.OK,
+                $"GET Patient/{slow} returned {(int)read.StatusCode} after PUT returned {(int)status}.");
         }
 
         output.WriteLine($"5. Rows indexed for the new parameter on the slow resource: {await ScalarAsync(fixture, "SELECT COUNT(*) FROM dbo.TokenSearchParam t JOIN dbo.SearchParam p ON p.SearchParamId = t.SearchParamId WHERE p.Uri LIKE '%cutoff-%' AND t.ResourceSurrogateId = @Value", transactionId)}.");
@@ -95,10 +91,66 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
         output.WriteLine($"6. Patient?{code}= : {string.Join(", ", found)}");
         output.WriteLine($"7. Patient?identifier= : {string.Join(", ", builtIn)}");
 
-        Require(
-            builtIn.Count == 2 && builtIn.Contains(existing) && builtIn.Contains(slow),
-            $"Patient?identifier= found [{string.Join(", ", builtIn)}], so a write is missing, not only its index.");
-        found.ShouldBe([existing, slow], ignoreOrder: true);
+        Require(builtIn.Count == (refused ? 1 : 2) && builtIn.Contains(existing) && (refused || builtIn.Contains(slow)),
+            $"Patient?identifier= found [{string.Join(", ", builtIn)}], inconsistent with the writes.");
+        found.ShouldBe(builtIn, ignoreOrder: true);
+    }
+
+    private async Task ReindexAsync(ReplayFixture fixture, string code, string canonical, long transactionId, bool late)
+    {
+        var activation = await fixture.Services.GetRequiredService<PackageActivationPipeline>()
+            .ActivateAsync(code, "1.0.0", CancellationToken.None);
+        Require(activation.Success, $"Activating {code} failed: {string.Join("; ", activation.Issues)}");
+        var jobId = activation.ReindexJobId ?? throw new InvalidOperationException($"Activating {code} started no reindex job.");
+        var jobs = fixture.Services.GetRequiredService<IBackgroundJobRepository<ReindexJobDefinition>>();
+        BackgroundJob<ReindexJobDefinition>? job = null;
+        async Task<bool> FinishedAsync()
+        {
+            job = (await jobs.ListAsync((int)BackgroundJobType.Reindex, CancellationToken.None)).Single(candidate => candidate.JobId == jobId);
+            return job.Status is "Completed" or "Failed" or "Cancelled";
+        }
+
+        string WaitingFor() => $"the job to end; it is {job?.Status}: {job?.ErrorMessage} {job?.Progress}";
+        Stopwatch? draining = null;
+        bool releasedDuringDrain = false;
+        await WaitAsync(WaitingFor, async () =>
+        {
+            if (await FinishedAsync())
+            {
+                return true;
+            }
+
+            // A drain that protects live writers cannot finish while we hold this merge. Give the 3 s watcher
+            // several scans first, and never release early during startup or the reindex scan.
+            if (late && ReindexProgress.FromJson(job!.Progress)?.Tenants.Any(tenant =>
+                tenant.TenantId == TenantId && tenant.Status == ReindexTenantStatus.Draining && tenant.CutoffTransactionId >= transactionId) == true)
+            {
+                draining ??= Stopwatch.StartNew();
+                releasedDuringDrain = draining.Elapsed >= DrainHold;
+                return releasedDuringDrain;
+            }
+
+            draining = null;
+            return false;
+        });
+
+        if (releasedDuringDrain)
+        {
+            output.WriteLine($"Releasing transaction {transactionId} while its tenant is still draining.");
+            fixture.Gate.Release();
+            await WaitAsync(WaitingFor, FinishedAsync);
+        }
+
+        Require(job!.Status == "Completed", $"Reindex job {jobId} ended {job.Status}: {job.ErrorMessage}");
+        var parameter = fixture.Services.GetRequiredService<ConformanceState>().FindByCanonical(canonical)!;
+        Require(parameter.Status == SearchParameterStatus.Enabled, $"The parameter is {parameter.Status}, so no Enabled parameter can miss a write.");
+        output.WriteLine($"2. Reindex job {jobId}: {job.Status}. Parameter: {parameter.Status}.");
+        if (late && !releasedDuringDrain)
+        {
+            var completed = await ScalarAsync(fixture, "SELECT CAST(IsCompleted AS int) FROM dbo.Transactions WHERE SurrogateIdRangeFirstValue = @Value", transactionId);
+            output.WriteLine($"3. Transaction {transactionId} IsCompleted, before release: {completed}.");
+            Require(completed == 1, "The held transaction is not completed, so the writer would not merge after the watcher completed it.");
+        }
     }
 
     private static void Require(bool condition, string failure)

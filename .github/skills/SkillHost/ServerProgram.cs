@@ -22,10 +22,9 @@ public static class ServerProgram
 
     private static string WebDirectory(string root)
     {
-        string bin = Path.Combine(root, "src", "Application", "Ignixa.Web", "bin", "Release");
-        string? web = Directory.Exists(bin)
-            ? Directory.EnumerateFiles(bin, "Ignixa.Web.dll", SearchOption.AllDirectories).FirstOrDefault()
-            : null;
-        return Path.GetDirectoryName(web) ?? throw new NoAnswerException($"No Ignixa.Web.dll under {bin}.");
+        string output = Path.Combine(root, "src", "Application", "Ignixa.Web", "bin", "Release", "net10.0");
+        return File.Exists(Path.Combine(output, "Ignixa.Web.dll"))
+            ? output
+            : throw new NoAnswerException($"No Ignixa.Web.dll in {output}.");
     }
 }

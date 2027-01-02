@@ -9,6 +9,7 @@ namespace Ignixa.Skills;
 public static class TestReplay
 {
     private static readonly XNamespace _trx = "http://microsoft.com/schemas/VisualStudio/TeamTest/2010";
+    private static readonly string[] IncompleteCounters = ["error", "timeout", "aborted", "passedButRunAborted", "disconnected", "notRunnable", "notExecuted", "inconclusive", "inProgress", "pending"];
 
     /// <summary>Prints the lines of the test log that <paramref name="shows"/> selects. Exit 0: every test passed. Exit 1: some failed an assertion.</summary>
     public static int Run(string skill, IEnumerable<string> arguments, Func<string, bool> shows)
@@ -54,10 +55,25 @@ public static class TestReplay
             throw new NoAnswerException($"The replay gave no results; read {log}.");
         }
 
-        XDocument document = XDocument.Load(trx);
-        if ((int?)document.Descendants(_trx + "Counters").SingleOrDefault()?.Attribute("executed") is null or 0)
+        return Classify(XDocument.Load(trx), status, log);
+    }
+
+    private static int Classify(XDocument document, int status, string log)
+    {
+        XElement? summary = document.Root?.Element(_trx + "ResultSummary");
+        if (summary?.Element(_trx + "Counters") is not { } counters || (int?)counters.Attribute("executed") is not > 0)
         {
             throw new NoAnswerException($"No replay test ran; read {log}.");
+        }
+
+        // A host crash can leave a Failed summary with zero aborts. xUnit also logs each failed test as a run error.
+        string? outcome = (string?)summary.Attribute("outcome");
+        bool runError = summary.Descendants(_trx + "RunInfo").Any(info =>
+            (string?)info.Attribute("outcome") == "Error" && !IsTestFailure(info.Element(_trx + "Text")?.Value));
+        if (runError || IncompleteCounters.Any(key => (int?)counters.Attribute(key) > 0)
+            || (status == 0 ? outcome is not ("Completed" or "Passed") || (int?)counters.Attribute("failed") != 0 : outcome != "Failed"))
+        {
+            throw new NoAnswerException($"The replay did not finish, so this is no answer; read {log}.");
         }
 
         if (status == 0)
@@ -71,8 +87,12 @@ public static class TestReplay
                 .Where(result => (string?)result.Attribute("outcome") == "Failed")
                 .Select(result => (string?)result.Element(_trx + "Output")?.Element(_trx + "ErrorInfo")?.Element(_trx + "Message") ?? string.Empty),
         ];
-        return failures.Length > 0 && failures.All(message => message.StartsWith("Shouldly.ShouldAssertException", StringComparison.Ordinal))
+        return failures.Length > 0 && failures.Length == (int?)counters.Attribute("failed")
+            && failures.All(message => message.StartsWith("Shouldly.ShouldAssertException", StringComparison.Ordinal))
             ? 1
             : throw new NoAnswerException($"A replay failed without failing an assertion, so this is no answer; read {log}.");
     }
+
+    private static bool IsTestFailure(string? text) =>
+        text?.StartsWith("[xUnit.net ", StringComparison.Ordinal) == true && text.EndsWith(" [FAIL]", StringComparison.Ordinal);
 }

@@ -10,18 +10,24 @@ internal sealed class Engine(IElement placeholder)
     private readonly FhirPathParser _parser = new();
     private readonly FhirPathEvaluator _evaluator = new();
 
+    /// <summary>
+    /// The value, <c>empty</c>, <c>error</c> for a FHIRPath error, or <c>threw</c> and the type for any other exception,
+    /// which no rule allows.
+    /// </summary>
     public string Evaluate(string expression, IElement? resource)
     {
-        // A parse failure is not an answer to the question, so it propagates and stops the run.
-        var parsed = _parser.Parse(expression);
         List<IElement> result;
         try
         {
-            result = _evaluator.Evaluate(resource ?? placeholder, parsed).ToList();
+            result = _evaluator.Evaluate(resource ?? placeholder, _parser.Parse(expression)).ToList();
         }
         catch (FhirPathEvaluationException)
         {
             return Oracle.Error;
+        }
+        catch (Exception exception) when (exception is not (OperationCanceledException or OutOfMemoryException))
+        {
+            return $"threw {exception.GetType().Name}";
         }
 
         return result.Count switch

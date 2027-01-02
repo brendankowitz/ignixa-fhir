@@ -131,11 +131,14 @@ Each group prints a count and one example: the transaction, what was sent, what 
 | `WrongTarget` | The link was changed, but to the wrong id. |
 | `NotIndexed` | The stored link is right, but searching by it does not find the referrer. |
 | `ResponseDiffers` | The response shows a different link from the stored one. |
-| `TargetMisreported` | The response names another resource, or none that exists, as the one the target entry wrote or matched. |
-| `ReferrerMisreported` | The response names a resource that does not exist, or one another entry wrote, as the one a referrer entry wrote. |
+| `TargetMisreported` | The target entry does not identify this transaction's Patient. |
+| `ReferrerMisreported` | The referrer entry does not identify this transaction's Observation, including in a cycle. |
 | `CanonicalChanged` | A canonical was rewritten. |
 | `Rejected` | The server refused a transaction that it has no permission to refuse. |
 | `PartialWrite` | The server refused the transaction but stored part of it. |
+
+For a minimal response to a direct PUT or PATCH, the request URL identifies the resource. A POST or conditional PUT
+must supply a location or a resource with an id; the submitted id is not proof of what was stored.
 
 To decide whether it is a real bug, post the example with `curl` to a local server and read back the referrer. If the stored
 link is right, the mistake is in `verifier/Checker.cs`. If the server now refuses something on purpose, and the
