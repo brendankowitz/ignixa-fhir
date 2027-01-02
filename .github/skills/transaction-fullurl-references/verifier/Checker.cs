@@ -156,7 +156,7 @@ internal sealed partial class Checker(Server server, Func<Task<string>> readVers
         {
             if (Written(body, position) is not { } reference)
             {
-                return [new(spelling, "cycle", "ReferrerMisreported", name, $"entry {position} has a missing or conflicting Observation identity")];
+                return [new(spelling, "cycle", "ReferrerMisreported", $"{name} source={order[position]}", $"entry {position} has a missing or conflicting Observation identity")];
             }
 
             written[order[position]] = reference;
@@ -164,20 +164,21 @@ internal sealed partial class Checker(Server server, Func<Task<string>> readVers
 
         for (var index = 0; index < 3; index++)
         {
+            var source = $"{name} source={index}";
             if (await ReadIfStoredAsync(written[index]) is not { } resource)
             {
-                violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which does not exist"));
+                violations.Add(new(spelling, "cycle", "ReferrerMisreported", source, $"the response names {written[index]}, which does not exist"));
                 continue;
             }
 
             if (!HasIdentity(resource, written[index], "Observation", tag) || resource["code"]?["text"]?.GetValue<string>() != keys[index])
             {
-                violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which another entry wrote"));
+                violations.Add(new(spelling, "cycle", "ReferrerMisreported", source, $"the response names {written[index]}, which another entry wrote"));
                 continue;
             }
 
             var stored = Submission.LinkIn(resource, "cycle");
-            violations.AddRange(Judge(spelling, "cycle", name, links[(index + 1) % 3], stored, written[(index + 1) % 3]));
+            violations.AddRange(Judge(spelling, "cycle", source, links[(index + 1) % 3], stored, written[(index + 1) % 3]));
         }
 
         return violations;

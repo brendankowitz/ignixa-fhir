@@ -32,20 +32,22 @@ try
     }
 
     Console.WriteLine($"{transactions} transactions: {checker.Accepted} accepted, {checker.PermittedRejections} refused where permitted.");
-    foreach (var group in violations.GroupBy(violation => violation.Key))
+    List<Violation> existing = [];
+    List<Violation> added = [];
+    foreach (var violation in violations)
     {
-        Console.WriteLine($"{(known.Contains(group.Key) ? "KNOWN" : "NEW  ")} {group.Key}: {group.Count()}");
-        Console.WriteLine($"        {group.First().Case}");
-        Console.WriteLine($"        {group.First().Detail}");
+        (known.Remove(violation.Key) ? existing : added).Add(violation);
     }
 
-    foreach (var absent in known.Except(violations.Select(violation => violation.Key)))
+    Print("KNOWN", existing);
+    Print("NEW", added);
+    foreach (var absent in known)
     {
         Console.WriteLine($"GONE  {absent}: no longer happens");
     }
 
     Console.WriteLine(violations.Count == 0 ? "PASS" : $"FAIL: {violations.Count} violations");
-    return violations.Count == 0 ? 0 : violations.All(violation => known.Contains(violation.Key)) ? 1 : 3;
+    return violations.Count == 0 ? 0 : added.Count == 0 ? 1 : 3;
 }
 catch (Exception exception) when (exception is InvalidOperationException or HttpRequestException or TaskCanceledException)
 {
@@ -57,6 +59,16 @@ finally
     server?.Dispose();
     SqlConnection.ClearAllPools();
     await ExecuteAsync($"ALTER DATABASE [{database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database}]");
+}
+
+static void Print(string label, List<Violation> violations)
+{
+    foreach (var group in violations.GroupBy(violation => violation.Group))
+    {
+        Console.WriteLine($"{label,-5} {group.Key}: {group.Count()}");
+        Console.WriteLine($"        {group.First().Case}");
+        Console.WriteLine($"        {group.First().Detail}");
+    }
 }
 
 // This verifier is the only writer in its throwaway database. Include history and tombstones, not search indexes.

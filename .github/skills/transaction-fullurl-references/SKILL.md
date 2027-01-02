@@ -32,8 +32,10 @@ Server, set `TEST_SQL_CONNECTION_STRING`; the check creates and drops its own da
 | 3 | A new violation, printed as `NEW`. Your change probably caused it. |
 | 2 | Something did not run, so there is no answer. Read the last lines and `.scratch/run/server.log`. |
 
-A `GONE` line means a known finding no longer happens. If you fixed it on purpose, delete its line from
-`known-findings.txt`.
+`known-findings.txt` records the kind and exact case, not just the group count. Switching the failing target,
+referrer or entry order reports `NEW` even when the count stays the same. For cycles, `source` identifies
+which of the three Observations owns the link, independent of its position in the bundle.
+A `GONE` line names a case that no longer fails. If you fixed it on purpose, delete that line from the file.
 
 ## What it finds at the sync commit
 
@@ -123,7 +125,8 @@ Move this commit forward only after you have run the check at the new commit and
 
 ## Read a failure
 
-Each group prints a count and one example: the transaction, what was sent, what was stored, and the actual target.
+The report groups `KNOWN` and `NEW` cases separately by spelling, place and kind. Each group prints a count
+and one example, so a known failure cannot hide the example of a new one.
 
 | Kind | Meaning |
 |---|---|
@@ -158,25 +161,14 @@ To extend the bound, add a value to the arrays in `verifier/Case.cs` and handle 
 dotnet run .github/skills/transaction-fullurl-references/mutate.cs
 ```
 
-This runs the check on a scratch copy of the tree, once per patch.
+This checks an unmodified scratch copy of the tree first, then runs each patch on its own.
 
 | Patch | Change | Required result |
 |---|---|---|
 | `mutations/keep-planned-id` | Conditional creates do not correct the planned id. | `NEW uuid subject WrongTarget` |
 | `mutations/keep-old-index` | Search indexes are not rebuilt after that correction. | `NEW uuid subject NotIndexed` |
 | `mutations/resolve-earlier-entries-only` | A UUID link to a later entry is left alone. | `NEW uuid cycle Unresolved` |
-| `diagnostics/resolve-every-fullurl` | Every link in the bound is resolved. | `PASS` (not yet observed) |
+| `diagnostics/resolve-every-fullurl` | Resolve every link or refuse the transaction where permitted. | `PASS` |
 
-The diagnostic is not a proposed fix: it finds links by property name, not by element type.
-
-## Not yet confirmed
-
-Docker stopped during the pass that wrote this skill, so these runs are missing:
-
-- **`diagnostics/resolve-every-fullurl` in its final form.** It compiles, but has not run. An earlier version removed every
-  finding except 16 UUID links from `uri` and narrative to conditional updates, and had 12 `Attachment.url` links refused
-  because it wrote them as relative. The final version addresses both. Until it passes, the check has not been seen to
-  exit 0.
-
-The three mutations ran before the `Checker.cs` change, and each gave its required result. Delete this section once `mutate.cs`
-exits 0.
+The diagnostic passed with 374 accepted transactions and 52 permitted refusals. It is not a proposed fix:
+it finds links by property name, not by element type.

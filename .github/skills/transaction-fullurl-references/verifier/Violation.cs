@@ -8,5 +8,6 @@ namespace Ignixa.TransactionFullUrlReferencesVerifier;
 /// </summary>
 internal sealed record Violation(string Spelling, string Place, string Kind, string Case, string Detail)
 {
-    internal string Key => $"{Spelling} {Place} {Kind}";
+    internal string Key => $"{Kind} {Case}";
+    internal string Group => $"{Spelling} {Place} {Kind}";
 }
