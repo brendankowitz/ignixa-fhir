@@ -141,11 +141,19 @@ internal sealed class Server : IDisposable
         return JsonNode.Parse(await response.Content.ReadAsStringAsync())!;
     }
 
-    /// <summary>Reads a patient, sets its gender, and writes it back on condition that nobody changed it in between.</summary>
+    /// <summary>
+    /// Reads a patient that still has only its imported version, sets its gender, and writes it back on condition that
+    /// nobody changed it in between.
+    /// </summary>
     internal async Task<string> SetGenderAsync(string id, string gender)
     {
         var patient = await ReadPatientAsync(id);
         var readVersion = Version(patient);
+        if (readVersion != "1")
+        {
+            throw new InvalidOperationException($"Patient/{id} was at version {readVersion} before the client update, so its line was already written twice.");
+        }
+
         patient["gender"] = gender;
         using var request = new HttpRequestMessage(HttpMethod.Put, new Uri($"/tenant/1/Patient/{id}", UriKind.Relative)) { Content = Fhir(patient) };
         request.Headers.TryAddWithoutValidation("If-Match", $"W/\"{readVersion}\"");

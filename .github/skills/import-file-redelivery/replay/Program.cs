@@ -121,7 +121,8 @@ async Task<bool> ReportAsync(Server running, string scenario, string name, int l
     var missing = accepted.Keys.Count(line => !perLine.ContainsKey(line));
     var unexpected = perLine.Keys.Count(line => !accepted.ContainsKey(line));
     var duplicated = perLine.Count(pair => pair.Value > 1);
-    var extraVersions = stored.Count(patient => patient["id"]!.GetValue<string>() != updated && Server.Version(patient) != "1");
+    // The client's update is the updated patient's version 2; every other patient keeps version 1.
+    var extraVersions = stored.Count(patient => Server.Version(patient) != (patient["id"]!.GetValue<string>() == updated ? "2" : "1"));
     var final = await running.ReadPatientAsync(updated);
     var kept = final["gender"]?.GetValue<string>() == "female";
     var wrongCounts = count != accepted.Count || rejected != lines - accepted.Count;

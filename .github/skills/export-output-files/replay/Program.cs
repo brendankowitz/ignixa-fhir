@@ -201,12 +201,14 @@ bool Report(string scenario, JsonNode? manifest)
     return correct;
 }
 
-// The resource's id, or null for a line that is not a resource with a string id.
+// The Patient's id, or null for a line that is not a Patient with a string id.
 static string? IdOf(string line)
 {
     try
     {
-        return JsonNode.Parse(line) is JsonObject resource && resource["id"] is JsonValue id && id.TryGetValue(out string? text) ? text : null;
+        return JsonNode.Parse(line) is JsonObject resource
+            && resource["resourceType"] is JsonValue type && type.TryGetValue(out string? typeName) && typeName == "Patient"
+            && resource["id"] is JsonValue id && id.TryGetValue(out string? text) ? text : null;
     }
     catch (JsonException)
     {

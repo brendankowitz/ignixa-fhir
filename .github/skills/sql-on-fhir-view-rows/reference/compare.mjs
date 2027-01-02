@@ -8,7 +8,8 @@ const canonical = (rows) =>
 let resources
 let views = 0
 let same = 0
-const different = new Map()
+let different = 0
+let first
 for await (const line of createInterface({ input: process.stdin })) {
   if (!resources) {
     resources = JSON.parse(line)
@@ -21,18 +22,19 @@ for await (const line of createInterface({ input: process.stdin })) {
     try {
       actual = canonical(evaluate(view, [resource]))
     } catch (error) {
-      actual = [`error: ${error.message}`]
+      // Every view in the bound is valid, so a runner error says nothing about the oracle: no answer.
+      console.error(`The reference runner failed on ${JSON.stringify({ view, resource })}`)
+      throw error
     }
     if (JSON.stringify(actual) === JSON.stringify(expected[index])) {
       same++
       return
     }
-    const kind = actual[0]?.startsWith('error: ') ? actual[0].split(/[:[\n]/, 2).join(':') : 'other rows'
-    const seen = different.get(kind)
-    different.set(kind, { count: (seen?.count ?? 0) + 1, first: seen?.first ?? { view, resource, actual, expected: expected[index] } })
+    different++
+    first ??= { view, resource, actual, expected: expected[index] }
   })
 }
 console.log(`${views} views, ${same} checks agree`)
-for (const [kind, { count, first }] of different) console.log(`DIFFERENT ${count} ${kind}\n${JSON.stringify(first)}`)
-// Node exits 1 on an uncaught error, a failed import included, so a difference exits 3.
-process.exitCode = views === 0 ? 2 : different.size === 0 ? 0 : 3
+if (different > 0) console.log(`DIFFERENT ${different}\n${JSON.stringify(first)}`)
+// Node exits 1 on an uncaught error, a failed import or evaluation included, so a difference exits 3.
+process.exitCode = views === 0 ? 2 : different === 0 ? 0 : 3

@@ -32,12 +32,12 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         var id = Marker();
         var search = Criteria(query, id);
         await PutAsync(fixture.Client, id, 1, HttpStatusCode.Created);
-        (await SearchAsync(fixture.Client, search)).ShouldBe([$"{id}/1"]);
+        Require((await SearchAsync(fixture.Client, search)).SequenceEqual([$"{id}/1"]), "The search before the update did not return version 1 once.");
 
         var found = await DuringUpdateAsync(fixture, id, () => SearchAsync(fixture.Client, search));
 
         output.WriteLine($"4. That search returned [{string.Join(", ", found)}].");
-        (await SearchAsync(fixture.Client, search)).ShouldBe([$"{id}/2"]);
+        Require((await SearchAsync(fixture.Client, search)).SequenceEqual([$"{id}/2"]), "The search after the update did not return version 2 once.");
         output.WriteLine($"5. The same search afterwards returned [{id}/2].");
         found.Select(IdOf).ShouldBe([id]);
     }

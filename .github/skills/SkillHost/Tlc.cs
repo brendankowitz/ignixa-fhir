@@ -41,18 +41,20 @@ public static partial class Tlc
         int failed = 0;
         foreach (ModelCase modelCase in selected)
         {
-            string output = RunCase(engine, work, jar, specification, heap, modelCase);
+            (int status, string output) = RunCase(engine, work, jar, specification, heap, modelCase);
             if (arguments.Count == 1)
             {
                 Console.Write(output);
             }
 
-            string result = output.Contains($"Invariant {modelCase.Invariant} is violated", StringComparison.Ordinal) ? "violated"
-                : output.Contains("Model checking completed. No error has been found.", StringComparison.Ordinal) ? "holds"
+            // TLC exits 0 when it finds no error and 12 when a safety property such as an invariant is violated.
+            string result = status == 12 && output.Contains($"Invariant {modelCase.Invariant} is violated", StringComparison.Ordinal) ? "violated"
+                : status == 0 && output.Contains("Model checking completed. No error has been found.", StringComparison.Ordinal) ? "holds"
                 : "broken";
             if (result == "broken")
             {
                 Lines.Print(output.Split('\n').TakeLast(20));
+                Console.Error.WriteLine($"TLC exit code {status}.");
                 return Skill.NoAnswer;
             }
 
@@ -95,7 +97,7 @@ public static partial class Tlc
         return constants;
     }
 
-    private static string RunCase(ContainerEngine engine, string work, string jar, string specification, string heap, ModelCase modelCase)
+    private static (int Status, string Output) RunCase(ContainerEngine engine, string work, string jar, string specification, string heap, ModelCase modelCase)
     {
         string directory = Path.Combine(work, modelCase.Name);
         Directories.Reset(directory);
@@ -118,9 +120,10 @@ public static partial class Tlc
         }
 
         string log = Path.Combine(directory, "out.log");
+        int status;
         using (StreamWriter output = new(log))
         {
-            engine.Run(
+            status = engine.Run(
                 [
                     "--rm", "-i", "--network", "none", JavaImage, "sh", "-c",
                     $"mkdir -p /tmp/w && cd /tmp/w && tar -xf - && exec java -Xmx{heap} -XX:+UseParallelGC -Djava.io.tmpdir=/tmp/w"
@@ -130,7 +133,7 @@ public static partial class Tlc
                 output);
         }
 
-        return File.ReadAllText(log);
+        return (status, File.ReadAllText(log));
     }
 
     private static string Jar(string work)

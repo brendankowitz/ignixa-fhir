@@ -69,7 +69,9 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
         var parameter = fixture.Services.GetRequiredService<ConformanceState>().FindByCanonical(canonical)!;
         Require(parameter.Status == SearchParameterStatus.Enabled, $"The parameter is {parameter.Status}, so no Enabled parameter can miss a write.");
         output.WriteLine($"2. Reindex job {jobId}: {job.Status}. Parameter: {parameter.Status}.");
-        output.WriteLine($"3. Transaction {transactionId} IsCompleted, before release: {await ScalarAsync(fixture, "SELECT CAST(IsCompleted AS int) FROM dbo.Transactions WHERE SurrogateIdRangeFirstValue = @Value", transactionId)}.");
+        var completed = await ScalarAsync(fixture, "SELECT CAST(IsCompleted AS int) FROM dbo.Transactions WHERE SurrogateIdRangeFirstValue = @Value", transactionId);
+        output.WriteLine($"3. Transaction {transactionId} IsCompleted, before release: {completed}.");
+        Require(!late || completed == 1, "The held transaction is not completed, so the writer would not merge after the watcher completed it.");
 
         fixture.Gate.Release();
         await RequireCreatedAsync(slowWrite, slow);

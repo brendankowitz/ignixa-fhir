@@ -164,4 +164,5 @@ mutations are caught.
 
 - `:iterate`, wildcard includes, includes across resource types, and FHIR versions other than R4.
 - `_total`, `_includesCount=0`, multiple sort keys, deleted resources and old versions.
+- The order of matches under `_sort`. Each page's includes are judged against the matches that page returned.
 - Writes between page reads, HTTP, `MergeResources`, indexing, other storage providers, and graphs larger than three.

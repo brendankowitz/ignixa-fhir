@@ -16,7 +16,15 @@ internal sealed class DirectSqlExecution(string connectionString) : ISqlExecutio
         SqlCommandIdempotency idempotency = SqlCommandIdempotency.Idempotent)
     {
         await using var connection = new SqlConnection(connectionString);
-        await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException)
+        {
+            throw new DatabaseUnavailableException(exception);
+        }
+
         command.Connection = connection;
         command.CommandTimeout = 120;
 

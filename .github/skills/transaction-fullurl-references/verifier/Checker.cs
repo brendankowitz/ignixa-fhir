@@ -89,6 +89,8 @@ internal sealed class Checker(Server server)
         var entries = order.Select(index =>
         {
             var resource = Submission.Observation(tag, keys[index]);
+            // POST ignores the id, so the key also goes where the stored resource keeps it.
+            resource["code"] = new JsonObject { ["text"] = keys[index] };
             resource["hasMember"] = new JsonArray(Submission.Reference(links[(index + 1) % 3]));
             return Submission.Entry("POST", "Observation", Submission.FullUrl(spelling, "Observation", keys[index]), resource);
         });
@@ -116,6 +118,12 @@ internal sealed class Checker(Server server)
             if (await ReadIfStoredAsync(written[index]) is not { } resource)
             {
                 violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which does not exist"));
+                continue;
+            }
+
+            if (resource["code"]?["text"]?.GetValue<string>() != keys[index])
+            {
+                violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which another entry wrote"));
                 continue;
             }
 

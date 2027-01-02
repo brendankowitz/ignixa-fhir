@@ -26,8 +26,8 @@ one database with a random name and drops it. Expect about 5 to 10 minutes and 3
 | Exit | Meaning |
 |---|---|
 | 0 | `PASS`. The property holds for the whole bound. |
-| 1 | `FAIL`. At least one query did not compile, was rejected by SQL Server, or returned the wrong rows. |
-| other | No answer: build failure, server not reachable, or an `UNDECIDED` query that timed out. Never read this as a pass. |
+| 1 | `FAIL`. At least one query did not compile, was rejected by SQL Server, or returned the wrong rows. Any `UNDECIDED` lines printed too do not change that. |
+| other | No answer: build failure, server not reachable, or an `UNDECIDED` query that timed out while no query failed. Never read this as a pass. |
 
 ## How it works
 

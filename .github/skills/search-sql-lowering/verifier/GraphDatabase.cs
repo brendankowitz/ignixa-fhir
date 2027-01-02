@@ -72,7 +72,15 @@ internal sealed partial class GraphDatabase : IAsyncDisposable
     public async Task<List<(short Type, long SurrogateId)>> RunAsync(CompiledSearch compiled, CancellationToken cancellationToken)
     {
         await using var connection = new SqlConnection(_connectionString);
-        await connection.OpenAsync(cancellationToken);
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+        }
+        catch (Exception exception) when (exception is SqlException or InvalidOperationException)
+        {
+            throw new DatabaseUnavailableException(exception);
+        }
+
         await using SqlCommand command = connection.CreateCommand();
         command.CommandText = compiled.Sql;
         command.CommandTimeout = 120;
