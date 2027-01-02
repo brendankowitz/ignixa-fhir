@@ -16,7 +16,10 @@ using Xunit.Abstractions;
 
 namespace Ignixa.SearchParameterReindexCutoffReplay;
 
-/// <summary>Replays the model's counterexample against the real server. Both facts assert the intended property.</summary>
+/// <summary>
+/// Replays the model's counterexample against the real server. Both facts assert the intended property, and only it is
+/// a Shouldly assertion. A failed setup step throws, which the replay script reports as no answer.
+/// </summary>
 public sealed class LateMergeReplay(ITestOutputHelper output)
 {
     private const int TenantId = 1;
@@ -39,7 +42,7 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
         var existing = $"existing-{marker}";
         var slow = $"slow-{marker}";
         await StoreParameterAsync(fixture.Services, code, canonical);
-        (await PutAsync(fixture.Client, existing, marker)).ShouldBe(HttpStatusCode.Created);
+        await RequireCreatedAsync(PutAsync(fixture.Client, existing, marker), existing);
 
         fixture.Gate.Arm();
         var slowWrite = PutAsync(fixture.Client, slow, marker);
@@ -48,13 +51,13 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
         if (!late)
         {
             fixture.Gate.Release();
-            (await slowWrite).ShouldBe(HttpStatusCode.Created);
+            await RequireCreatedAsync(slowWrite, slow);
         }
 
         var activation = await fixture.Services.GetRequiredService<PackageActivationPipeline>()
             .ActivateAsync(code, "1.0.0", CancellationToken.None);
-        activation.Success.ShouldBeTrue();
-        var jobId = activation.ReindexJobId.ShouldNotBeNull();
+        Require(activation.Success, $"Activating {code} failed: {string.Join("; ", activation.Issues)}");
+        var jobId = activation.ReindexJobId ?? throw new InvalidOperationException($"Activating {code} started no reindex job.");
         var jobs = fixture.Services.GetRequiredService<IBackgroundJobRepository<ReindexJobDefinition>>();
         BackgroundJob<ReindexJobDefinition>? job = null;
         await WaitAsync(() => $"the job to end; it is {job?.Status}: {job?.ErrorMessage} {job?.Progress}", async () =>
@@ -62,16 +65,20 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
             job = (await jobs.ListAsync((int)BackgroundJobType.Reindex, CancellationToken.None)).Single(candidate => candidate.JobId == jobId);
             return job?.Status is "Completed" or "Failed" or "Cancelled";
         });
-        job!.Status.ShouldBe("Completed");
+        Require(job!.Status == "Completed", $"Reindex job {jobId} ended {job.Status}: {job.ErrorMessage}");
         var parameter = fixture.Services.GetRequiredService<ConformanceState>().FindByCanonical(canonical)!;
-        parameter.Status.ShouldBe(SearchParameterStatus.Enabled);
+        Require(parameter.Status == SearchParameterStatus.Enabled, $"The parameter is {parameter.Status}, so no Enabled parameter can miss a write.");
         output.WriteLine($"2. Reindex job {jobId}: {job.Status}. Parameter: {parameter.Status}.");
         output.WriteLine($"3. Transaction {transactionId} IsCompleted, before release: {await ScalarAsync(fixture, "SELECT CAST(IsCompleted AS int) FROM dbo.Transactions WHERE SurrogateIdRangeFirstValue = @Value", transactionId)}.");
 
         fixture.Gate.Release();
-        (await slowWrite).ShouldBe(HttpStatusCode.Created);
+        await RequireCreatedAsync(slowWrite, slow);
         output.WriteLine($"4. PUT Patient/{slow}: 201.");
-        (await fixture.Client.GetAsync(new Uri($"/tenant/1/Patient/{slow}", UriKind.Relative))).StatusCode.ShouldBe(HttpStatusCode.OK);
+        using (var read = await fixture.Client.GetAsync(new Uri($"/tenant/1/Patient/{slow}", UriKind.Relative)))
+        {
+            Require(read.StatusCode == HttpStatusCode.OK, $"GET Patient/{slow} returned {(int)read.StatusCode}.");
+        }
+
         output.WriteLine($"5. Rows indexed for the new parameter on the slow resource: {await ScalarAsync(fixture, "SELECT COUNT(*) FROM dbo.TokenSearchParam t JOIN dbo.SearchParam p ON p.SearchParamId = t.SearchParamId WHERE p.Uri LIKE '%cutoff-%' AND t.ResourceSurrogateId = @Value", transactionId)}.");
 
         IReadOnlyList<string> found = [];
@@ -86,8 +93,24 @@ public sealed class LateMergeReplay(ITestOutputHelper output)
         output.WriteLine($"6. Patient?{code}= : {string.Join(", ", found)}");
         output.WriteLine($"7. Patient?identifier= : {string.Join(", ", builtIn)}");
 
-        builtIn.ShouldBe([existing, slow], ignoreOrder: true);
+        Require(
+            builtIn.Count == 2 && builtIn.Contains(existing) && builtIn.Contains(slow),
+            $"Patient?identifier= found [{string.Join(", ", builtIn)}], so a write is missing, not only its index.");
         found.ShouldBe([existing, slow], ignoreOrder: true);
+    }
+
+    private static void Require(bool condition, string failure)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(failure);
+        }
+    }
+
+    private static async Task RequireCreatedAsync(Task<HttpStatusCode> put, string id)
+    {
+        var status = await put;
+        Require(status == HttpStatusCode.Created, $"PUT Patient/{id} returned {(int)status}.");
     }
 
     private static async Task<HttpStatusCode> PutAsync(HttpClient client, string id, string marker)

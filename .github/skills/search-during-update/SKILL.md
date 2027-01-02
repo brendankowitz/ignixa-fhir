@@ -47,7 +47,7 @@ dotnet run .github/skills/search-during-update/mutate.cs        # about 7 to 15 
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
 | `model.cs` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.cs` | All 11 pass: the violation is fixed | **Expected today**, with the three failures below, sometimes a fourth | Build, database or server did not run, or a test failed other than on an assertion: no answer |
+| `replay.cs` | All 11 pass: the violation is fixed | **Expected today**, with the three failures below, sometimes a fourth | Build, database or server did not run, or a test failed in a setup step rather than on an assertion of the property: no answer |
 | `mutate.cs` | Unmutated searches pass and every mutation is caught | One of those is false | Something did not run: no answer |
 
 The three expected failures all have `rowVersioning: False` and two criteria:

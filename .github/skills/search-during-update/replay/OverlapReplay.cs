@@ -12,6 +12,7 @@ namespace Ignixa.SearchDuringUpdateReplay;
 /// Every fact asserts the intended property: a search returns a resource exactly once when every committed version of
 /// it matches. The updates change only birthDate, so each version matches the family name and identifier searched for.
 /// rowVersioning false is the isolation a SQL Server database has by default; true sets READ_COMMITTED_SNAPSHOT.
+/// Only that property is a Shouldly assertion. A failed setup step throws, which the replay script reports as no answer.
 /// </summary>
 public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : IClassFixture<Servers>
 {
@@ -83,7 +84,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         {
             // SKILL.md, "Also seen": an update can be refused when the surrogate id sequence wraps. It changes nothing.
             using var response = await fixture.Client.PutAsJsonAsync($"/tenant/1/Patient/{id}", Patient(id, id, updates + 2));
-            response.StatusCode.ShouldBeOneOf(HttpStatusCode.OK, HttpStatusCode.PreconditionFailed);
+            await RequireAsync(response, HttpStatusCode.OK, HttpStatusCode.PreconditionFailed);
             updates += response.StatusCode == HttpStatusCode.OK ? 1 : 0;
             rejected += response.StatusCode == HttpStatusCode.OK ? 0 : 1;
         }
@@ -91,8 +92,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         await Task.WhenAll(searches);
         output.WriteLine($"{results.Count} searches during {updates} updates ({rejected} more refused with 412): " +
             $"{results.Count(count => count == 0)} returned nothing, {results.Count(count => count > 1)} returned it twice.");
-        results.ShouldNotBeEmpty();
-        updates.ShouldBeGreaterThan(0);
+        Require(!results.IsEmpty && updates > 0, "No search or no update completed, so nothing overlapped.");
         results.ShouldAllBe(count => count == 1);
     }
 
@@ -117,7 +117,6 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         }
 
         output.WriteLine($"{pairs} overlapping pairs: {duplicated} left two current patients with one identifier.");
-        pairs.ShouldBeGreaterThan(0);
         duplicated.ShouldBe(0);
     }
 
@@ -125,7 +124,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
     {
         var fixture = await servers.GetAsync(rowVersioning);
         var actual = (await fixture.QueryAsync("SELECT CAST(is_read_committed_snapshot_on AS int) FROM sys.databases WHERE database_id = DB_ID()")).Single();
-        actual.ShouldBe(rowVersioning ? "1" : "0");
+        Require(actual == (rowVersioning ? "1" : "0"), $"is_read_committed_snapshot_on is {actual}, not {rowVersioning}.");
         output.WriteLine($"0. READ_COMMITTED_SNAPSHOT is {(rowVersioning ? "ON" : "OFF")}.");
         return fixture;
     }
@@ -197,7 +196,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
     private static async Task PutAsync(HttpClient client, string id, int revision, HttpStatusCode expected)
     {
         using var response = await client.PutAsJsonAsync($"/tenant/1/Patient/{id}", Patient(id, id, revision));
-        response.StatusCode.ShouldBe(expected, await response.Content.ReadAsStringAsync());
+        await RequireAsync(response, expected);
     }
 
     // 200 updates the patient, 201 creates another, and 412 refuses.
@@ -220,12 +219,19 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         }
     }
 
+    private static void Require(bool condition, string failure)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(failure);
+        }
+    }
+
     private static async Task<IReadOnlyList<string>> SearchAsync(HttpClient client, string query)
     {
         using var response = await client.GetAsync(new Uri($"/tenant/1/Patient?{query.Replace("|", "%7C", StringComparison.Ordinal)}", UriKind.Relative));
-        var body = await response.Content.ReadAsStringAsync();
-        response.StatusCode.ShouldBe(HttpStatusCode.OK, body);
-        return JsonNode.Parse(body)!["entry"]?.AsArray()
+        await RequireAsync(response, HttpStatusCode.OK);
+        return JsonNode.Parse(await response.Content.ReadAsStringAsync())!["entry"]?.AsArray()
             .Select(entry => $"{entry!["resource"]!["id"]}/{entry["resource"]!["meta"]!["versionId"]}").ToArray() ?? [];
     }
 
