@@ -11,11 +11,14 @@ internal sealed class Server : IDisposable
 {
     private readonly Process _process;
     private readonly HttpClient _client;
+    private readonly TextWriter _log;
+    private bool _disposed;
 
-    private Server(Process process, HttpClient client)
+    private Server(Process process, HttpClient client, TextWriter log)
     {
         _process = process;
         _client = client;
+        _log = log;
     }
 
     internal static async Task<Server> StartAsync(string name, string webDirectory, string scratch, string connectionString)
@@ -53,7 +56,7 @@ internal sealed class Server : IDisposable
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        var server = new Server(process, new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromMinutes(3) });
+        var server = new Server(process, new HttpClient { BaseAddress = new Uri(address), Timeout = TimeSpan.FromMinutes(3) }, log);
         var deadline = Stopwatch.StartNew();
         while (true)
         {
@@ -151,14 +154,23 @@ internal sealed class Server : IDisposable
         _process.WaitForExit();
     }
 
+    // Closes the log only after the output is drained. Windows does not let the next server open a log still open here.
     public void Dispose()
     {
-        if (!_process.HasExited)
+        if (_disposed)
         {
-            Kill();
+            return;
         }
 
+        _disposed = true;
+        if (!_process.HasExited)
+        {
+            _process.Kill();
+        }
+
+        _process.WaitForExit();
         _process.Dispose();
         _client.Dispose();
+        _log.Dispose();
     }
 }
