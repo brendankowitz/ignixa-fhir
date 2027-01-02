@@ -7,6 +7,8 @@ from `global.json`, on Windows or Linux, including WSL:
 dotnet run .github/skills/<skill>/<script>.cs [arguments]
 ```
 
+Run one script at a time per checkout. Concurrent builds can lock shared MSBuild output files.
+
 ## Exit codes
 
 0 and 1, and 3 where a skill keeps known findings, are answers; 2 means the check did not run, and says why. A run

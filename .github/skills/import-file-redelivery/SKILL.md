@@ -62,9 +62,9 @@ dotnet run .github/skills/import-file-redelivery/mutate.cs                      
 | `replay.cs` | Every import was correct | **Expected today**: `crash` and `shutdown` are `WRONG` | Build, database, server or job failed: no answer |
 | `mutate.cs` | The break was caught and the fix probes behaved as listed | One did not | Something did not run: no answer |
 
-The replay snapshots current SQL rows before each attempt. It reads line identifiers from the newly stored
-Patient bodies and versions from `dbo.Resource`, then compares their ids with the family search. A missing
-search index cannot hide a duplicate.
+The replay snapshots current SQL rows before each attempt. It reads line identifiers and versions from all newly
+stored resources in `dbo.Resource`. Every non-Patient is unexpected, even if the job reported the right rejection
+count. It compares the Patient ids with the family search so a missing index cannot hide a duplicate.
 
 Read each `replay.cs` line, not only the exit code:
 

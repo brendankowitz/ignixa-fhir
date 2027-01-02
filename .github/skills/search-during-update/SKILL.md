@@ -57,7 +57,9 @@ The three expected failures all have `rowVersioning: False` and two criteria:
 - `GivenOrdinaryTraffic_WhenAPatientIsUpdatedRepeatedly...`: some searches returned nothing.
 
 `GivenOrdinaryTraffic_WhenUpdatesAndConditionalUpdatesOverlap...` with `rowVersioning: False` can also fail, with
-`duplicated` above 0. That is the same defect without a forced hold.
+`duplicated` above 0. That is the same defect without a forced hold. Both conditional replays check for a 201 and
+read identifiers from current Patient bodies in `dbo.Resource`. Only the original patient may match, even if a
+duplicate has no token index.
 
 Any other failure is new. Read the assertion in `.scratch/replay.log` before calling it a product bug. A failure in
 "Nothing was blocked by session" means the hold no longer stops the update where it should: that is a harness problem.

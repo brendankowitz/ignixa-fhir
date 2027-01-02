@@ -105,7 +105,7 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
     public async Task GivenOrdinaryTraffic_WhenUpdatesAndConditionalUpdatesOverlap_ThenNoSecondPatientIsCreated(bool rowVersioning)
     {
         var fixture = await StartAsync(rowVersioning);
-        var (pairs, duplicated) = (0, 0);
+        var (pairs, duplicated, missing) = (0, 0, 0);
         for (var elapsed = Stopwatch.StartNew(); elapsed.Elapsed < TrafficTime; pairs++)
         {
             var id = Marker();
@@ -120,10 +120,16 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
             {
                 duplicated++;
             }
+
+            if (!stored.Contains(id))
+            {
+                missing++;
+            }
         }
 
-        output.WriteLine($"{pairs} overlapping pairs: {duplicated} returned 201 or left two current patients with one identifier.");
+        output.WriteLine($"{pairs} overlapping pairs: {duplicated} returned 201 or left two current patients with one identifier, {missing} lost the original.");
         duplicated.ShouldBe(0);
+        missing.ShouldBe(0);
     }
 
     private async Task<ReplayFixture> StartAsync(bool rowVersioning)
@@ -243,8 +249,12 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
 
     private static Task<IReadOnlyList<string>> CurrentWithIdentifierAsync(ReplayFixture fixture, string identifier) =>
         fixture.QueryAsync("""
-            SELECT DISTINCT r.ResourceId FROM dbo.TokenSearchParam t
-            JOIN dbo.Resource r ON r.ResourceTypeId = t.ResourceTypeId AND r.ResourceSurrogateId = t.ResourceSurrogateId
-            WHERE t.Code = @Identifier AND r.IsHistory = 0 AND r.IsDeleted = 0
+            SELECT r.ResourceId FROM dbo.Resource r
+            JOIN dbo.ResourceType t ON r.ResourceTypeId = t.ResourceTypeId
+            WHERE t.Name = 'Patient' AND r.IsHistory = 0 AND r.IsDeleted = 0
+              AND EXISTS (
+                  SELECT 1 FROM OPENJSON(CONVERT(varchar(max), DECOMPRESS(r.RawResource)), '$.identifier')
+                  WITH ([system] nvarchar(max), [value] nvarchar(max)) i
+                  WHERE i.[system] = 'urn:race' AND i.[value] = @Identifier)
             """, ("@Identifier", identifier));
 }

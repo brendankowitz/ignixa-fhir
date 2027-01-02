@@ -22,9 +22,19 @@ internal sealed partial class Checker(Server server, Func<Task<string>> readVers
             await PutAsync(Submission.Tagged("Patient", "a different patient that was already here", targetKey));
         }
 
+        string? seededTarget = null;
+        string? seededVersion = null;
         if (test.TargetExistsBefore)
         {
-            await PutAsync(Submission.Tagged("Patient", tag, Guid.NewGuid().ToString()));
+            var id = Guid.NewGuid().ToString();
+            await PutAsync(Submission.Tagged("Patient", tag, id));
+            seededTarget = $"Patient/{id}";
+            if (test.Target == "post-exists")
+            {
+                var seed = await ReadIfStoredAsync(seededTarget);
+                seededVersion = seed?["meta"]?["versionId"]?.GetValue<string>()
+                    ?? throw new InvalidOperationException($"Could not read the original version of {seededTarget}.");
+            }
         }
 
         if (test.Referrer == "patch")
@@ -48,6 +58,11 @@ internal sealed partial class Checker(Server server, Func<Task<string>> readVers
             return [Report(test, "TargetMisreported", "missing or conflicting target identity")];
         }
 
+        if (seededTarget != null && expected != seededTarget)
+        {
+            return [Report(test, "TargetMisreported", $"the response names {expected} instead of the existing {seededTarget}")];
+        }
+
         if (await ReadIfStoredAsync(expected) is not { } storedTarget)
         {
             return [Report(test, "TargetMisreported", $"the response names {expected}, which does not exist")];
@@ -56,6 +71,11 @@ internal sealed partial class Checker(Server server, Func<Task<string>> readVers
         if (!HasIdentity(storedTarget, expected, "Patient", tag))
         {
             return [Report(test, "TargetMisreported", $"the response names {expected}, which is not the target")];
+        }
+
+        if (seededVersion != null && storedTarget["meta"]?["versionId"]?.GetValue<string>() != seededVersion)
+        {
+            return [Report(test, "TargetChanged", $"conditional POST did not preserve version {seededVersion} of {expected}")];
         }
 
         var referrerPosition = test.TargetFirst ? 1 : 0;

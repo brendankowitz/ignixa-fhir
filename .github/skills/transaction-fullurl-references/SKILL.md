@@ -133,6 +133,7 @@ Each group prints a count and one example: the transaction, what was sent, what 
 | `NotIndexed` | The stored link is right, but searching by it does not return exactly the stored Observation. |
 | `ResponseDiffers` | The response shows a different link from the stored one. |
 | `TargetMisreported` | The target entry does not identify this transaction's Patient. |
+| `TargetChanged` | A conditional POST matched a Patient but did not preserve its version. |
 | `ReferrerMisreported` | The referrer entry does not identify this transaction's Observation, including in a cycle. |
 | `CanonicalChanged` | A canonical was rewritten. |
 | `Rejected` | The server refused a transaction that it has no permission to refuse. |
@@ -141,6 +142,8 @@ Each group prints a count and one example: the transaction, what was sent, what 
 For a direct PUT or PATCH, the request URL identifies the resource. A POST or conditional PUT must supply a location
 or a resource with an id. The direct URL, location, embedded resource and read-back must agree wherever supplied.
 Locations may name the local server with or without `/tenant/1/`, never another server or tenant.
+When a conditional POST or PUT matches a seeded Patient, the target must be that Patient. A conditional POST
+must also leave its version unchanged.
 
 To decide whether it is a real bug, post the example with `curl` to a local server and read back the referrer. If the stored
 link is right, the mistake is in `verifier/Checker.cs`. If the server now refuses something on purpose, and the
