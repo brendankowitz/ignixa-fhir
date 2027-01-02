@@ -58,6 +58,11 @@ public static class Proc
 
     private static Process Start(string program, IEnumerable<string> arguments, ProcOptions options)
     {
+        if (Skill.Interrupted && !options.Cleanup)
+        {
+            throw new NoAnswerException("Interrupted.");
+        }
+
         ProcessStartInfo info = new(program)
         {
             RedirectStandardInput = true,

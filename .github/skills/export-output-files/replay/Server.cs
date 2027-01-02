@@ -141,9 +141,9 @@ internal sealed class Server : IDisposable
         throw new TimeoutException($"Export {jobId} did not end within 10 minutes.");
     }
 
-    internal void Freeze() => Signal("STOP");
+    internal void Freeze() => ProcessSignal.Freeze(_process);
 
-    internal void Resume() => Signal("CONT");
+    internal void Resume() => ProcessSignal.Resume(_process);
 
     internal void Kill()
     {
@@ -160,15 +160,5 @@ internal sealed class Server : IDisposable
 
         _process.Dispose();
         _client.Dispose();
-    }
-
-    private void Signal(string name)
-    {
-        using var kill = Process.Start("kill", [$"-{name}", $"{_process.Id}"]);
-        kill.WaitForExit();
-        if (kill.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"kill -{name} failed.");
-        }
     }
 }

@@ -7,9 +7,18 @@ public static class Skill
 {
     public const int NoAnswer = 2;
 
+    private static int _interrupted;
+
     private static readonly Lazy<string> _here = new(() =>
         AppContext.GetData("EntryPointFileDirectoryPath") as string
         ?? throw new InvalidOperationException("Start a skill script with: dotnet run <script>.cs"));
+
+    // The first Ctrl+C reaches the programs the script runs and stops it starting more, so it cleans up and exits 2
+    // whatever they returned. A second one ends it at once.
+    static Skill() => Console.CancelKeyPress += (_, e) => e.Cancel = Interlocked.Exchange(ref _interrupted, 1) == 0;
+
+    /// <summary>Gets a value indicating whether Ctrl+C was pressed, after which the script can no longer answer.</summary>
+    public static bool Interrupted => Volatile.Read(ref _interrupted) == 1;
 
     /// <summary>Gets the directory of the running script, which is its skill's directory.</summary>
     public static string Here => _here.Value;
@@ -23,7 +32,8 @@ public static class Skill
         ArgumentNullException.ThrowIfNull(body);
         try
         {
-            return body();
+            int status = body();
+            return Interrupted ? NoAnswer : status;
         }
         catch (NoAnswerException e)
         {

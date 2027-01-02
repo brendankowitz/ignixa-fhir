@@ -30,6 +30,11 @@ internal sealed class Server : IDisposable
         {
             WorkingDirectory = webDirectory, RedirectStandardOutput = true, RedirectStandardError = true
         };
+        if (OperatingSystem.IsWindows())
+        {
+            start.CreateNewProcessGroup = true;
+        }
+
         foreach (var (key, value) in new Dictionary<string, string>
         {
             ["ASPNETCORE_ENVIRONMENT"] = "Replay",
@@ -171,16 +176,16 @@ internal sealed class Server : IDisposable
     /// <summary>Asks the server to stop, as a deployment or a scale-in does, and waits for it to exit.</summary>
     internal void Terminate()
     {
-        Signal("TERM");
+        ProcessSignal.Terminate(_process);
         if (!_process.WaitForExit(TimeSpan.FromMinutes(3)))
         {
-            throw new TimeoutException("The server did not exit within 3 minutes of SIGTERM.");
+            throw new TimeoutException("The server did not exit within 3 minutes of being asked to stop.");
         }
     }
 
-    internal void Freeze() => Signal("STOP");
+    internal void Freeze() => ProcessSignal.Freeze(_process);
 
-    internal void Resume() => Signal("CONT");
+    internal void Resume() => ProcessSignal.Resume(_process);
 
     internal void Kill()
     {
@@ -201,14 +206,4 @@ internal sealed class Server : IDisposable
 
     private static StringContent Fhir(object content) =>
         new(JsonSerializer.Serialize(content), Encoding.UTF8, "application/fhir+json");
-
-    private void Signal(string name)
-    {
-        using var kill = Process.Start("kill", [$"-{name}", $"{_process.Id}"]);
-        kill.WaitForExit();
-        if (kill.ExitCode != 0)
-        {
-            throw new InvalidOperationException($"kill -{name} failed.");
-        }
-    }
 }

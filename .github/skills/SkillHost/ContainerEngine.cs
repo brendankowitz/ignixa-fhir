@@ -80,7 +80,7 @@ public sealed partial class ContainerEngine
 
     public void Remove(string container)
     {
-        if (Proc.Run(_program, ["rm", "-f", container], new() { Output = TextWriter.Null }) != 0)
+        if (Proc.Run(_program, ["rm", "-f", container], new() { Output = TextWriter.Null, Cleanup = true }) != 0)
         {
             Console.Error.WriteLine($"Could not remove container {container}. Remove it with: \"{_program}\" rm -f {container}");
         }

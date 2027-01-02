@@ -9,7 +9,8 @@ dotnet run .github/skills/<skill>/<script>.cs [arguments]
 
 ## Exit codes
 
-0 and 1, and 3 where a skill keeps known findings, are answers; 2 means the check did not run, and says why. `dotnet run`
+0 and 1, and 3 where a skill keeps known findings, are answers; 2 means the check did not run, and says why. A run
+stopped with Ctrl+C cleans up and exits 2, whatever its programs returned; a second Ctrl+C ends it at once. `dotnet run`
 itself exits 1 when a script does not compile, after printing the build errors: that is no answer either.
 
 ## Containers

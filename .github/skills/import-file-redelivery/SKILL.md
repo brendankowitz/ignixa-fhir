@@ -34,7 +34,8 @@ At `c1f9b6b5` the property does **not** hold. `replay.cs` reproduces it on the r
 | `crash`, 5,000 lines | 4,950 | 4,950 | 5,000 | 50 | 48 | lost |
 | `shutdown`, 30,000 lines | 29,700 | 29,700 | 34,200 | 4,500 | 4,409 | lost |
 
-`shutdown` is an ordinary restart: the server exited 8 s after SIGTERM with the file unfinished.
+`shutdown` is an ordinary restart: the server exited 8 s after SIGTERM with the file unfinished. On Windows the replay
+sends Ctrl+Break instead, which .NET's host handles the same way.
 Nothing was missing in any run of the current code, and the model finds no order that loses a line.
 
 **For a fix:** ids derived from the job, file and line stop the duplicates but not the overwrites. In the model, only

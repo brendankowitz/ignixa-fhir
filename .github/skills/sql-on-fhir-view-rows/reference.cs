@@ -31,5 +31,6 @@ return Skill.Main(() =>
         throw new NoAnswerException($"The verifier did not list its cases: exit code {status}.");
     }
 
-    return Skill.Answer(Proc.Run("node", [Path.Combine(work, "compare.mjs")], new() { Input = Encoding.UTF8.GetBytes(cases) }), 0, 1);
+    int compared = Proc.Run("node", [Path.Combine(work, "compare.mjs")], new() { Input = Encoding.UTF8.GetBytes(cases) });
+    return compared == 3 ? 1 : Skill.Answer(compared, 0);
 });

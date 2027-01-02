@@ -16,4 +16,7 @@ public sealed record ProcOptions
     public TextWriter? Output { get; init; }
 
     public TextWriter? Errors { get; init; }
+
+    /// <summary>Gets a value indicating whether the program cleans up, so it starts even after Ctrl+C.</summary>
+    public bool Cleanup { get; init; }
 }

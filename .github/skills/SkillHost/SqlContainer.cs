@@ -102,7 +102,7 @@ public sealed class SqlContainer : IDisposable
         try
         {
             if (queried && engine.Exec(container, ["bash", "-c",
-                    "/opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -P \"$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b"]) != 0)
+                    "SQLCMDPASSWORD=\"$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -Q \"SELECT 1\" -b"]) != 0)
             {
                 throw new NoAnswerException("SQL Server started but did not answer a query.");
             }

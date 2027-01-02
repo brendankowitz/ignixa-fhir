@@ -15,6 +15,8 @@ await ExecuteAsync(connection.ConnectionString, $"CREATE DATABASE [{database}]")
 var master = connection.ConnectionString;
 connection.InitialCatalog = database;
 Server? server = null;
+// On Windows the server has its own process group, which Ctrl+C does not reach.
+Console.CancelKeyPress += (_, _) => server?.Dispose();
 try
 {
     server = await Server.StartAsync("server", webDirectory, scratch, connection.ConnectionString);
@@ -42,7 +44,7 @@ try
                 server.Resume();
                 var stopping = Stopwatch.StartNew();
                 server.Terminate();
-                Console.WriteLine($"2. Sent SIGTERM; the server exited after {stopping.Elapsed.TotalSeconds:F0} s. Started it again.");
+                Console.WriteLine($"2. Asked the server to stop; it exited after {stopping.Elapsed.TotalSeconds:F0} s. Started it again.");
                 server.Dispose();
                 server = await Server.StartAsync("server", webDirectory, scratch, connection.ConnectionString);
                 break;

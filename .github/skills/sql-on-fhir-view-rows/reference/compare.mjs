@@ -34,4 +34,5 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 console.log(`${views} views, ${same} checks agree`)
 for (const [kind, { count, first }] of different) console.log(`DIFFERENT ${count} ${kind}\n${JSON.stringify(first)}`)
-process.exitCode = views === 0 ? 2 : different.size === 0 ? 0 : 1
+// Node exits 1 on an uncaught error, a failed import included, so a difference exits 3.
+process.exitCode = views === 0 ? 2 : different.size === 0 ? 0 : 3
