@@ -33,23 +33,22 @@ that for this property only. `AGENTS.md` forbids changing the existing `MergeRes
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
-SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`). There, with WSL's
-default `net.ipv4.tcp_tw_reuse=2`, the connection-heavy `GivenOrdinaryTraffic...` replays lost a connection in every
-run, so `replay.sh` gave no answer; with `0`, it gave one. `model.sh` needs Docker:
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` and Docker or WSL containers (see
+`../SkillHost/README.md`). Inside WSL, with WSL's default `net.ipv4.tcp_tw_reuse=2`, the connection-heavy
+`GivenOrdinaryTraffic...` replays lost a connection in every run, so `replay.cs` gave no answer; with `0`, it gave one:
 
-```bash
-.github/skills/search-during-update/model.sh         # about 1 minute
-.github/skills/search-during-update/model.sh code    # one case, with TLC's full trace
-.github/skills/search-during-update/replay.sh        # about 4 to 9 minutes, 3 GB of memory
-.github/skills/search-during-update/mutate.sh        # about 7 to 15 minutes
+```shell
+dotnet run .github/skills/search-during-update/model.cs         # about 1 minute
+dotnet run .github/skills/search-during-update/model.cs code    # one case, with TLC's full trace
+dotnet run .github/skills/search-during-update/replay.cs        # about 4 to 9 minutes, 3 GB of memory
+dotnet run .github/skills/search-during-update/mutate.cs        # about 7 to 15 minutes
 ```
 
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
-| `model.sh` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.sh` | All 11 pass: the violation is fixed | **Expected today**, with the three failures below, sometimes a fourth | Build, database or server did not run, or a test failed other than on an assertion: no answer |
-| `mutate.sh` | Unmutated searches pass and every mutation is caught | One of those is false | Something did not run: no answer |
+| `model.cs` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
+| `replay.cs` | All 11 pass: the violation is fixed | **Expected today**, with the three failures below, sometimes a fourth | Build, database or server did not run, or a test failed other than on an assertion: no answer |
+| `mutate.cs` | Unmutated searches pass and every mutation is caught | One of those is false | Something did not run: no answer |
 
 The three expected failures all have `rowVersioning: False` and two criteria:
 
@@ -63,7 +62,7 @@ The three expected failures all have `rowVersioning: False` and two criteria:
 Any other failure is new. Read the assertion in `.scratch/replay.log` before calling it a product bug. A failure in
 "Nothing was blocked by session" means the hold no longer stops the update where it should: that is a harness problem.
 
-`replay.sh` passes extra arguments to `dotnet test`, for example `--filter DisplayName~GivenASearchStarted`. The SQL
+`replay.cs` passes extra arguments to `dotnet test`, for example `--filter DisplayName~GivenASearchStarted`. The SQL
 Server image often hangs on start, so the script retries. To use your own server, set `TEST_SQL_CONNECTION_STRING`;
 the replay creates and drops its own databases.
 
@@ -118,7 +117,7 @@ tables, every interleaving. Safety only.
 
 `one-criterion-twice` is a model result only. The replay has never seen a search return a patient twice.
 
-`mutate.sh` makes the `split-merge` and `fetch-current-only` changes to the real server, in a copy under `.scratch`.
+`mutate.cs` makes the `split-merge` and `fetch-current-only` changes to the real server, in a copy under `.scratch`.
 
 ## Limits
 
@@ -141,12 +140,8 @@ cause of the clock reading is not established. The traffic replay counts these r
 
 Last checked against `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`. To see what changed since:
 
-```bash
-git diff --stat c1f9b6b5 -- src/DataLayer/Ignixa.DataLayer.SqlServer/Search \
-  src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerMergeRepository.cs \
-  src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerFhirRepository.cs \
-  src/DataLayer/Ignixa.DataLayer.SqlServer.Database src/Core/Ignixa.Search.Sql/Builders \
-  src/Application/Ignixa.Application/Features/ConditionalOperations
+```shell
+git diff --stat c1f9b6b5 -- src/DataLayer/Ignixa.DataLayer.SqlServer/Search src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerMergeRepository.cs src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerFhirRepository.cs src/DataLayer/Ignixa.DataLayer.SqlServer.Database src/Core/Ignixa.Search.Sql/Builders src/Application/Ignixa.Application/Features/ConditionalOperations
 ```
 
 If the order or number of statements changed, update `Script` and the action table before trusting a pass. Move the

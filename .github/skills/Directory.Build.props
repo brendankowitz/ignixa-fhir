@@ -1,0 +1,10 @@
+<Project>
+
+  <!-- The skill scripts, SkillHost and the skills' projects build without GitVersion, which is slow and needs git history. -->
+  <PropertyGroup>
+    <DisableGitVersion>true</DisableGitVersion>
+  </PropertyGroup>
+
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+</Project>

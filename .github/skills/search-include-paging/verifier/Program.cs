@@ -6,7 +6,7 @@ if (args is not [var repositoryRoot, .. var options]
     || options.Except(["--sql", "--first"]).Any()
     || Environment.GetEnvironmentVariable("IGNIXA_PAGING_SQL") is not { Length: > 0 } connectionString)
 {
-    Console.Error.WriteLine("Usage: run.sh [--first] [--sql]. run.sh supplies the repository root and IGNIXA_PAGING_SQL.");
+    Console.Error.WriteLine("Usage: run.cs [--first] [--sql]. run.cs supplies the repository root and IGNIXA_PAGING_SQL.");
     return 2;
 }
 

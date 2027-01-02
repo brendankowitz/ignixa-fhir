@@ -11,15 +11,17 @@ processing algorithm gives: the same rows, the same number of times, with the sa
 **Harm.** Exports and the CLI write these rows to Parquet, CSV and NDJSON. A lost or repeated row makes every count
 downstream wrong, with no error.
 
-`run.sh` runs every view with the real parser and evaluator. There is no model of the product: no verifier runs on C#,
+`run.cs` runs every view with the real parser and evaluator. There is no model of the product: no verifier runs on C#,
 so the inputs are generated exhaustively within the bound. The expected rows come from `verifier/Oracle.cs`, which works
 on its own small records and uses no JSON, FHIRPath or Ignixa code.
 
 ## Run it
 
-```bash
-.github/skills/sql-on-fhir-view-rows/run.sh      # up to 4 selects in a view, about 2.5 minutes
-.github/skills/sql-on-fhir-view-rows/run.sh 3    # up to 3, about 10 seconds; cannot show the second finding
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` (see `../SkillHost/README.md`):
+
+```shell
+dotnet run .github/skills/sql-on-fhir-view-rows/run.cs      # up to 4 selects in a view, about 2.5 minutes
+dotnet run .github/skills/sql-on-fhir-view-rows/run.cs 3    # up to 3, about 10 seconds; cannot show the second finding
 ```
 
 It needs only the .NET 10 SDK.
@@ -102,7 +104,7 @@ Neither place is a product defect.
 - **`%rowIndex` in a select that does not iterate.** Step 2 sets it to 0. The "Behaviour" section says a `unionAll`
   branch inherits it, and `row_index.json` requires that. The check inherits it in nested selects too.
 
-`reference.sh` guards against a wrong oracle. It compares `Oracle.cs` with the `index.js` of the sql-on-fhir.js reference
+`reference.cs` guards against a wrong oracle. It compares `Oracle.cs` with the `index.js` of the sql-on-fhir.js reference
 runner, on all 277,746 views and the 8 resources with at most 2 elements. All 2,221,968 checks agree. It takes about a
 minute and needs Node.js and `git submodule update --init test/Ignixa.SqlOnFhir.Tests/sql-on-fhir-tests`. Its stand-ins
 for FHIRPath and schema validation are in `reference/`.
@@ -114,13 +116,13 @@ third column pair, and `r2` is its `%rowIndex`. Work out the rows by hand first:
 `unionAll` rows are multiplied together, and branches are added.
 
 - If the hand result is the expected rows, the product is wrong. Report it; do not change the oracle.
-- If it is the product's rows, `Oracle.cs` is wrong. Correct it, quote the sentence, and run `reference.sh`.
+- If it is the product's rows, `Oracle.cs` is wrong. Correct it, quote the sentence, and run `reference.cs`.
 - `Finding.cs` matches a known finding only on its exact wrong rows or its error message. Anything else is `NEW`, named
   `single` (one resource) or `batch` (all in one call).
 
 ## Prove it can fail
 
-`mutate.sh` works on a scratch copy, never on the checkout, and takes about 3 minutes. Pass names to run only some.
+`mutate.cs` works on a scratch copy, never on the checkout, and takes about 3 minutes. Pass names to run only some.
 
 | Patch | Change | Result |
 |---|---|---|
@@ -143,12 +145,12 @@ Sync commit: `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`.
 | `Evaluation/SqlOnFhirEvaluator.cs` | `Evaluate`, `EvaluateBatch` |
 | `Parsing/ViewDefinitionExpressionParser.cs` | `ParseSelectGroups`, `ParseNestedSelectGroups`, `ValidateUnionAllColumns`, `GetEffectiveColumns` |
 
-```bash
+```shell
 git diff c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Core/Ignixa.SqlOnFhir
 ```
 
 If a change is intended, update `Oracle.cs` from the specification and the fixtures, then `Bound.cs` if a new clause
-exists, then rerun `run.sh`, `reference.sh` and `mutate.sh`. A patch that no longer applies makes `mutate.sh` exit 2:
+exists, then rerun `run.cs`, `reference.cs` and `mutate.cs`. A patch that no longer applies makes `mutate.cs` exit 2:
 remake it against the new code. Move the sync commit forward only after you confirm that this file describes the code
 there.
 

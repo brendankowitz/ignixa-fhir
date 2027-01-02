@@ -12,11 +12,11 @@ resource that satisfies the query under FHIR search rules, once, and returns not
 
 ## Run it
 
-From the repository root, with the .NET SDK from `global.json` and Docker, or WSL containers with WSL's mirrored
-networking (see `../container-cli.sh`):
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` and Docker or WSL containers (see
+`../SkillHost/README.md`):
 
-```bash
-.github/skills/search-sql-lowering/run.sh
+```shell
+dotnet run .github/skills/search-sql-lowering/run.cs
 ```
 
 It starts a throwaway SQL Server container (pinned by digest, bound to 127.0.0.1) and removes it on exit. To use a
@@ -95,11 +95,11 @@ version's index rows. The verifier writes rows directly and does not run that pr
 
 To see whether the covered code has changed since then:
 
-```bash
+```shell
 git diff --stat c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Core/Ignixa.Search.Sql src/Core/Ignixa.Search/Expressions src/DataLayer/Ignixa.DataLayer.SqlServer.Database
 ```
 
-Move the sync commit forward only after `run.sh` passes at the new commit and you have confirmed that this table, the
+Move the sync commit forward only after `run.cs` passes at the new commit and you have confirmed that this table, the
 bounds and the `MergeResources` assumption still describe the code there.
 
 ## Read a failure
@@ -120,13 +120,13 @@ come back, the ids that did, and the compiled plan.
 
 ## Prove it can fail
 
-```bash
-.github/skills/search-sql-lowering/mutate.sh
+```shell
+dotnet run .github/skills/search-sql-lowering/mutate.cs
 ```
 
 This applies each patch in `mutations/` to a scratch copy, never to the checkout, and exits 0 only if the check reports
-a violation for every one. Pass patch paths to run only some. A patch that no longer applies means the covered code
-moved: regenerate it against the new code.
+a violation for every one, or 2 if a run gives no answer. Pass patch paths or names to run only some. A patch that no
+longer applies means the covered code moved: regenerate it against the new code.
 
 At the sync commit all six are caught, in about 28 minutes. The unmodified code passes.
 

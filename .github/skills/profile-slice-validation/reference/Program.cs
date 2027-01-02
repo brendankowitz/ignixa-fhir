@@ -13,14 +13,16 @@ const int ProfilesPerPackage = 100;
 var most = int.Parse(args[0], CultureInfo.InvariantCulture);
 var slicings = Bound.Slicings().ToList();
 var parser = new FhirJsonDeserializer();
-var core = new CachedResolver(ZipSource.CreateValidationSource());
+// Each package caches its own copy of the core profiles: validators sharing one copy break each other's schema loading.
+var core = ZipSource.CreateValidationSource();
+core.Prepare();
 long checks = 0, differ = 0, valid = 0, leftOut = 0;
 
 Parallel.ForEach(Enumerable.Range(0, slicings.Count).Chunk(ProfilesPerPackage), package =>
 {
     static string Url(int s) => $"http://example.org/StructureDefinition/sliced-{s}";
     var profiles = package.Select(s => parser.Deserialize<StructureDefinition>(Bound.Profile(Url(s), Form.Differential, Bound.Elements(slicings[s]))));
-    var source = new SnapshotSource(new CachedResolver(new MultiResolver(core, new InMemoryResourceResolver([.. profiles]))));
+    var source = new SnapshotSource(new CachedResolver(new MultiResolver(new CachedResolver(core), new InMemoryResourceResolver([.. profiles]))));
     var validator = new Validator(source, new LocalTerminologyService(source));
     foreach (var s in package)
     {

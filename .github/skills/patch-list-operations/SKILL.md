@@ -19,12 +19,14 @@ write are stand-ins. The expected lists come from `verifier/Oracle.cs`, written 
 
 ## Run it
 
-```bash
-.github/skills/patch-list-operations/run.sh
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` (see `../SkillHost/README.md`):
+
+```shell
+dotnet run .github/skills/patch-list-operations/run.cs
 ```
 
 It needs only the .NET SDK and takes under a minute at the sync commit, about three minutes when nothing is wrong.
-`run.sh --probe` prints single operations and the exact JSON that is saved.
+`run.cs --probe` prints single operations and the exact JSON that is saved.
 
 | Exit | Meaning |
 |---|---|
@@ -34,7 +36,7 @@ It needs only the .NET SDK and takes under a minute at the sync commit, about th
 | 2 | Something did not run, so there is no answer. |
 
 A sequence is made longer only while the product and the oracle agree. Fixing a finding therefore opens more sequences
-and changes the totals and other counts. Check each `NEW` line, then run `run.sh --accept`.
+and changes the totals and other counts. Check each `NEW` line, then run `run.cs --accept`.
 
 ## What it finds at the sync commit
 
@@ -92,7 +94,7 @@ last one were right. Apply them to the list by hand with the rules above.
 
 ## Prove it can fail
 
-`mutate.sh` works on a scratch copy, never on the checkout, and takes about 7 minutes. Pass names to run only some.
+`mutate.cs` works on a scratch copy, never on the checkout, and takes about 7 minutes. Pass names to run only some.
 
 | Patch | Change | Result |
 |---|---|---|
@@ -117,12 +119,12 @@ Sync commit: `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`.
 | `src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs` | `Evaluate`, `EvaluateSingle`, `DeleteProperty`, `InsertIntoArray`, `ReplaceArrayElement`, `AppendToArray`, `GetParentAndProperty` |
 | `src/Application/Ignixa.Application/Infrastructure/Behaviors/ValidationBehavior.cs` | Refuses an invalid result before the write |
 
-```bash
+```shell
 git diff c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Application/Ignixa.Application/Features/Patch src/Core/Ignixa.FhirMappingLanguage/Mutator/JsonNodeMutator.cs src/Application/Ignixa.Application/Infrastructure/Behaviors/ValidationBehavior.cs
 ```
 
 If a change is intended, update `Oracle.cs` from the specification text, then `Bound.cs` if there is a new operation or
-form, then rerun `run.sh` and `mutate.sh`. A patch that no longer applies makes `mutate.sh` exit 2: remake it against the
+form, then rerun `run.cs` and `mutate.cs`. A patch that no longer applies makes `mutate.cs` exit 2: remake it against the
 new code. Move the sync commit forward only after you confirm that this file describes the code there.
 
 ## Not covered

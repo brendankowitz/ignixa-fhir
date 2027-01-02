@@ -14,7 +14,7 @@ nothing to do with it, and nothing in the bundle says so.
 
 ## Known findings: this check fails today
 
-At the sync commit `run.sh` exits 1, with only these two kinds of violation. Any other kind, or a higher count, is new.
+At the sync commit `run.cs` exits 1, with only these two kinds of violation. Any other kind, or a higher count, is new.
 
 | Kind | Without `_sort` | With `_sort` |
 |---|---|---|
@@ -57,13 +57,13 @@ Finding 1 breaks Ignixa's own documentation and a FHIR recommendation. Finding 2
 
 ## Run it
 
-From the repository root, with the .NET SDK from `global.json` and Docker, or WSL containers with WSL's mirrored
-networking (see `../container-cli.sh`):
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` and Docker or WSL containers (see
+`../SkillHost/README.md`):
 
-```bash
-.github/skills/search-include-paging/run.sh           # whole bound, about 8 minutes, 3 GB of memory
-.github/skills/search-include-paging/run.sh --first   # stop at the first violation
-.github/skills/search-include-paging/run.sh --sql     # also print the SQL of each example
+```shell
+dotnet run .github/skills/search-include-paging/run.cs           # whole bound, about 8 minutes, 3 GB of memory
+dotnet run .github/skills/search-include-paging/run.cs --first   # stop at the first violation
+dotnet run .github/skills/search-include-paging/run.cs --sql     # also print the SQL of each example
 ```
 
 It starts a throwaway SQL Server container (pinned by digest, bound to 127.0.0.1) and removes it on exit. To use a
@@ -76,7 +76,7 @@ one database with a random name and drops it.
 | 1 | `FAIL`. Compare the kinds and counts with the known findings. |
 | other | No answer: build failure, server not reachable, or timeout. Never read this as a pass. |
 
-`--first` cannot tell a new violation from a known one. While the findings are open, use the full run, or `mutate.sh`,
+`--first` cannot tell a new violation from a known one. While the findings are open, use the full run, or `mutate.cs`,
 which removes them first.
 
 ## How it works
@@ -116,7 +116,7 @@ indexing are not checked.
 
 **Sync commit:** `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`
 
-```bash
+```shell
 git diff --stat c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Core/Ignixa.Search.Sql src/DataLayer/Ignixa.DataLayer.SqlServer/Search src/DataLayer/Ignixa.DataLayer.SqlServer.Database src/Application/Ignixa.Application/Features/Resource src/Application/Ignixa.Application/Features/Bundle/Serialization
 ```
 
@@ -141,14 +141,14 @@ Each example prints the graph, every URL read, and each bundle as `[id (role), .
 
 ## Prove it can pass and fail
 
-```bash
-.github/skills/search-include-paging/mutate.sh
+```shell
+dotnet run .github/skills/search-include-paging/mutate.cs
 ```
 
 On a scratch copy, never the checkout, this applies the patches in `diagnostics/`, which remove the two findings, and
 requires a full pass. It then applies each patch in `mutations/` alone on top and requires a violation. It exits 0
-only if all of that holds. The diagnostics show what causes the findings; they are not reviewed product fixes. A patch
-that no longer applies means the code moved: regenerate it.
+only if all of that holds, and 2 if a run gives no answer. The diagnostics show what causes the findings; they are
+not reviewed product fixes. A patch that no longer applies means the code moved: regenerate it.
 
 At the sync commit it exits 0 in about 10 minutes: the full bound passes with the diagnostics applied, and all four
 mutations are caught.

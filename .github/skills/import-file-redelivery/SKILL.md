@@ -18,7 +18,7 @@ may duplicate. The docs do not mention extra history versions, so treat those as
 
 ## Known violation
 
-At `c1f9b6b5` the property does **not** hold. `replay.sh` reproduces it on the real server:
+At `c1f9b6b5` the property does **not** hold. `replay.cs` reproduces it on the real server:
 
 1. `StreamingImportFileActivity` commits some batches of the file.
 2. The server is killed, or gets SIGTERM and exits before the file is finished. The task has no result.
@@ -44,24 +44,24 @@ procedures and TVPs. `mutations/fix-*.patch` are test probes, not proposed produ
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
-SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` and Docker or WSL containers (see
+`../SkillHost/README.md`):
 
-```bash
-.github/skills/import-file-redelivery/model.sh                       # 21 cases, about 2 minutes, 2 GB of memory
-.github/skills/import-file-redelivery/model.sh code-crash-duplicate  # one case, with TLC's full trace
-.github/skills/import-file-redelivery/replay.sh                      # uninterrupted, crash and shutdown: about 7 minutes
-.github/skills/import-file-redelivery/replay.sh crash                # one scenario
-.github/skills/import-file-redelivery/mutate.sh                      # about 10 minutes, on a scratch copy
+```shell
+dotnet run .github/skills/import-file-redelivery/model.cs                       # 21 cases, about 2 minutes, 2 GB of memory
+dotnet run .github/skills/import-file-redelivery/model.cs code-crash-duplicate  # one case, with TLC's full trace
+dotnet run .github/skills/import-file-redelivery/replay.cs                      # uninterrupted, crash and shutdown: about 7 minutes
+dotnet run .github/skills/import-file-redelivery/replay.cs crash                # one scenario
+dotnet run .github/skills/import-file-redelivery/mutate.cs                      # about 10 minutes, on a scratch copy
 ```
 
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
-| `model.sh` | Every case gave its expected result | Some case did not | A tool did not run: no answer |
-| `replay.sh` | Every import was correct | **Expected today**: `crash` and `shutdown` are `WRONG` | Build, database, server or job failed: no answer |
-| `mutate.sh` | The break was caught and the fix probes behaved as listed | One did not | Something did not run: no answer |
+| `model.cs` | Every case gave its expected result | Some case did not | A tool did not run: no answer |
+| `replay.cs` | Every import was correct | **Expected today**: `crash` and `shutdown` are `WRONG` | Build, database, server or job failed: no answer |
+| `mutate.cs` | The break was caught and the fix probes behaved as listed | One did not | Something did not run: no answer |
 
-Read each `replay.sh` line, not only the exit code:
+Read each `replay.cs` line, not only the exit code:
 
 - `uninterrupted` must be `CORRECT`. If it is `WRONG`, a change broke plain imports.
 - `missing` or `unexpected` above 0, or a wrong count, is always a new defect.
@@ -104,7 +104,7 @@ Model, at `c1f9b6b5`:
 
 The two `reach-*` cases must be violated: they prove the model reaches a third run and a write after completion.
 
-Real code, by `mutate.sh`:
+Real code, by `mutate.cs`:
 
 | Patch | Replay | Result |
 |---|---|---|
@@ -116,7 +116,7 @@ If a patch no longer applies, the code it changes has moved: re-make the patch a
 
 ## Is it a real bug?
 
-A TLC trace is a real bug only if each step maps to code in the action table and `replay.sh` shows it. If a trace needs a
+A TLC trace is a real bug only if each step maps to code in the action table and `replay.cs` shows it. If a trace needs a
 step the code forbids, fix the action. If the replay fails where the model holds, trust the replay and fix the model.
 
 ## Limits
@@ -140,14 +140,10 @@ Read in the code but not run, so unconfirmed:
 Last checked against `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`, with `Microsoft.DurableTask.SqlServer` 1.5.2. To see
 what changed since:
 
-```bash
-git diff --stat c1f9b6b5 -- src/Application/Ignixa.Application.BackgroundOperations/Import \
-  src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerFhirRepository.cs \
-  src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerMergeRepository.cs \
-  src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures/MergeResources.sql \
-  src/Application/Ignixa.Api/Endpoints/ImportEndpoints.cs src/Application/Ignixa.Api/Infrastructure Directory.Packages.props
+```shell
+git diff --stat c1f9b6b5 -- src/Application/Ignixa.Application.BackgroundOperations/Import src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerFhirRepository.cs src/DataLayer/Ignixa.DataLayer.SqlServer/SqlServerMergeRepository.cs src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures/MergeResources.sql src/Application/Ignixa.Api/Endpoints/ImportEndpoints.cs src/Application/Ignixa.Api/Infrastructure Directory.Packages.props
 ```
 
 Move that commit forward only after you confirm the action table still describes the code. When the violation is fixed,
-set the `code-*` cases in `model.sh` to the id source and marker the fix uses and expect `holds`, drop the `fix-*`
+set the `code-*` cases in `model.cs` to the id source and marker the fix uses and expect `holds`, drop the `fix-*`
 patches, and update this file.

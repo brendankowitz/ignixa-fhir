@@ -11,15 +11,17 @@ slice allows, and items out of order.
 
 **Harm.** A wrong answer rejects a valid resource, or accepts one that breaks the profile it claims to follow.
 
-`run.sh` loads each profile with `PackageBackedValidator` and validates real JSON. There is no model of the product: no
+`run.cs` loads each profile with `PackageBackedValidator` and validates real JSON. There is no model of the product: no
 verifier runs on C#, so the inputs are generated exhaustively within the bound. The expected rules come from
 `verifier/Oracle.cs`, which works on its own small records and uses no JSON, FHIRPath or Ignixa code.
 
 ## Run it
 
-```bash
-.github/skills/profile-slice-validation/run.sh      # arrays of up to 3 items, 4 to 7 minutes on 16 cores
-.github/skills/profile-slice-validation/run.sh 2    # up to 2, about a minute
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` (see `../SkillHost/README.md`):
+
+```shell
+dotnet run .github/skills/profile-slice-validation/run.cs      # arrays of up to 3 items, 4 to 7 minutes on 16 cores
+dotnet run .github/skills/profile-slice-validation/run.cs 2    # up to 2, about a minute
 ```
 
 It needs only the .NET 10 SDK.
@@ -82,7 +84,7 @@ element id. A profile that ships its own snapshot is not affected.
 - **8,400 profiles**: each slicing with its own correct snapshot (`Snapshot`), and with only a differential
   (`Differential`).
 - **Arrays** of 0 to 3 items: phone, email or url, with and without a period. Only what the slicing looks at varies.
-- **1,657,040 checks**, 334,496 of them on valid arrays. With `run.sh 2`: 287,280 and 68,708.
+- **1,657,040 checks**, 334,496 of them on valid arrays. With `run.cs 2`: 287,280 and 68,708.
 
 ## Where the rules come from
 
@@ -93,7 +95,7 @@ element id. A profile that ships its own snapshot is not affected.
 - R4 does not spell out how an `exists` slice says "absent". The check uses `min` 1 for present and `max` 0 for absent,
   as the HL7 Java validator does (`InstanceValidator`, `exists()` and `exists().not()`).
 
-`reference.sh` guards against a wrong oracle. It compares valid or invalid with Firely's validator 3.7.0, with no Ignixa
+`reference.cs` guards against a wrong oracle. It compares valid or invalid with Firely's validator 3.7.0, with no Ignixa
 code, on the differential profiles and arrays of up to 2 items. All 106,400 checks compared agree. It leaves out 37,240
 where an item without a period could enter a slice that requires one: Firely 3.7.0 accepts it there, and its authors
 fixed that after the release (commit `1635547d` of FirelyTeam/firely-validator-api). Slices that forbid the period, the
@@ -106,7 +108,7 @@ is one item with a period. Work it out by hand: put each item in the slice it fi
 items and the order.
 
 - If the hand result is the expected one, the product is wrong. Report it; do not change the oracle.
-- If it is the product's, `Oracle.cs` is wrong. Correct it, quote the sentence, and run `reference.sh`.
+- If it is the product's, `Oracle.cs` is wrong. Correct it, quote the sentence, and run `reference.cs`.
 - `Finding.cs` matches a known finding only on its exact wrong answer. Anything else is `NEW`, named `new`. A case that
   either cause explains counts for the differential one, so the counts divide the violations; they do not measure each
   defect alone.
@@ -115,7 +117,7 @@ items and the order.
 
 ## Prove it can fail
 
-`mutate.sh` works on a scratch copy, never on the checkout, and takes about 15 minutes. Pass names to run only some.
+`mutate.cs` works on a scratch copy, never on the checkout, and takes about 15 minutes. Pass names to run only some.
 
 | Patch | Change | New violations |
 |---|---|---|
@@ -142,12 +144,12 @@ Sync commit: `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`.
 | `Ignixa.PackageManagement/Infrastructure/ProfileLayeredSchemaProvider.cs` | Loading a profile, with or without a snapshot |
 | `Ignixa.PackageManagement/Validation/PackageBackedValidator.cs` | The entry point |
 
-```bash
+```shell
 git diff c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Core/Ignixa.Validation src/Core/Ignixa.PackageManagement
 ```
 
-If a change is intended, update `Oracle.cs` from the specification, then rerun `run.sh`, `reference.sh` and `mutate.sh`.
-A patch that no longer applies makes `mutate.sh` exit 2: remake it against the new code. Move the sync commit forward
+If a change is intended, update `Oracle.cs` from the specification, then rerun `run.cs`, `reference.cs` and `mutate.cs`.
+A patch that no longer applies makes `mutate.cs` exit 2: remake it against the new code. Move the sync commit forward
 only after you confirm that this file describes the code there.
 
 ## Not covered

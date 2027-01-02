@@ -10,7 +10,7 @@ const int SqlTimeout = -2;
 if (args is not [var repositoryRoot]
     || Environment.GetEnvironmentVariable("IGNIXA_LOWERING_SQL") is not { Length: > 0 } connectionString)
 {
-    Console.Error.WriteLine("Use run.sh, which supplies the repository root and IGNIXA_LOWERING_SQL.");
+    Console.Error.WriteLine("Use run.cs, which supplies the repository root and IGNIXA_LOWERING_SQL.");
     return 2;
 }
 

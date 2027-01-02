@@ -1,6 +1,6 @@
-# What run.sh finds at the sync commit in SKILL.md, one line per kind of wrong answer:
+# What run.cs finds at the sync commit in SKILL.md, one line per kind of wrong answer:
 # version and list | operation: what went wrong | how many patches | the shortest one, whose last operation is wrong.
-# The lines without "|" are the totals. After checking a change, rewrite this file with run.sh --accept.
+# The lines without "|" are the totals. After checking a change, rewrite this file with run.cs --accept.
 R4 Patient.telecom: 22128 patches, 14801 correct
 R4 Patient.telecom | Delete: refused: FhirPatchException: FHIRPath expression 'Patient.telecom[#]' did not match any elements | 428 times | []: delete [0] -> expected [], got the above
 R4 Patient.telecom | Delete: refused: ValidationException: ele-1 at Patient.telecom; invalid at Patient.telecom | 33 times | [A]: delete [0] -> expected [], got the above

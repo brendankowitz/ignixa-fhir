@@ -12,19 +12,18 @@ transaction and stores nothing.
 **Harm.** The server assigns new ids, so a link that is not updated names nothing, or names a different resource that
 already has the old id. An Observation can end up on the wrong patient, with a 200 response.
 
-`run.sh` posts 426 transactions to the shipped `Ignixa.Web` (R4 tenant, throwaway SQL Server) and reads back what was
+`run.cs` posts 426 transactions to the shipped `Ignixa.Web` (R4 tenant, throwaway SQL Server) and reads back what was
 stored. There is no model: the code under test is the product. No verifier runs on C#, so the inputs are generated
 exhaustively within the bound below.
 
 ## Run it
 
-```bash
-.github/skills/transaction-fullurl-references/run.sh
+```shell
+dotnet run .github/skills/transaction-fullurl-references/run.cs
 ```
 
-It needs the .NET SDK, about 4 minutes, and Docker or WSL containers with WSL's mirrored networking (see
-`../container-cli.sh`). To use your own SQL Server, set `TEST_SQL_CONNECTION_STRING`; the check creates and drops its own
-database.
+It needs the .NET SDK, about 4 minutes, and Docker or WSL containers (see `../SkillHost/README.md`). To use your own SQL
+Server, set `TEST_SQL_CONNECTION_STRING`; the check creates and drops its own database.
 
 | Exit | Meaning |
 |---|---|
@@ -115,7 +114,7 @@ Paths are under `src/Application/Ignixa.Application/Features/`.
 
 Last confirmed against `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`. To see whether the code has changed since:
 
-```bash
+```shell
 git diff --stat c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Application/Ignixa.Application/Features/{Bundle,ConditionalOperations}
 ```
 
@@ -146,8 +145,8 @@ To extend the bound, add a value to the arrays in `verifier/Case.cs` and handle 
 
 ## Show that it can fail and pass
 
-```bash
-.github/skills/transaction-fullurl-references/mutate.sh
+```shell
+dotnet run .github/skills/transaction-fullurl-references/mutate.cs
 ```
 
 This runs the check on a scratch copy of the tree, once per patch.
@@ -170,5 +169,5 @@ Docker stopped during the pass that wrote this skill, so these runs are missing:
   because it wrote them as relative. The final version addresses both. Until it passes, the check has not been seen to
   exit 0.
 
-The three mutations ran before the `Checker.cs` change, and each gave its required result. Delete this section once `mutate.sh`
+The three mutations ran before the `Checker.cs` change, and each gave its required result. Delete this section once `mutate.cs`
 exits 0.

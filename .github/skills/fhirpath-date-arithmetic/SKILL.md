@@ -11,15 +11,17 @@ the FHIRPath specification allows, at the precision of the left operand.
 **Harm.** Invariants, search parameter expressions and views compute due dates and ages this way. A wrong or empty sum
 gives a wrong answer with no error.
 
-`run.sh` evaluates 1,252,656 expressions with `FhirPathParser` and `FhirPathEvaluator`. There is no model: the code under
+`run.cs` evaluates 1,252,656 expressions with `FhirPathParser` and `FhirPathEvaluator`. There is no model: the code under
 test is the product. No verifier runs on C#, so the inputs are generated exhaustively within the bound. The expected
 answers come from `verifier/Oracle.cs` and `verifier/Civil.cs`, written from the specification with whole numbers only.
 They do not use `DateTime`, `double` or any Ignixa helper.
 
 ## Run it
 
-```bash
-.github/skills/fhirpath-date-arithmetic/run.sh
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` (see `../SkillHost/README.md`):
+
+```shell
+dotnet run .github/skills/fhirpath-date-arithmetic/run.cs
 ```
 
 It needs only the .NET SDK and takes about 90 seconds.
@@ -89,7 +91,7 @@ specification's rules first.
 
 ## Prove it can fail
 
-`mutate.sh` works on a scratch copy, never on the checkout, and takes about 11 minutes. Pass names to run only some.
+`mutate.cs` works on a scratch copy, never on the checkout, and takes about 11 minutes. Pass names to run only some.
 
 | Patch | Change | Result |
 |---|---|---|
@@ -115,12 +117,12 @@ Sync commit: `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`.
 | `src/Core/Ignixa.FhirPath/Parser/FhirPathTokenizer.cs` | Date, dateTime, time and quantity literals |
 | `src/Core/Ignixa.FhirPath/Types/CalendarDuration.cs` | Unit spellings |
 
-```bash
+```shell
 git diff c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0 -- src/Core/Ignixa.FhirPath src/Core/Ignixa.Abstractions/Structure/FhirTemporal.cs
 ```
 
 If a change is intended, update `Oracle.cs` from the specification text, then `Bound.cs` if a new unit, precision or
-literal form exists, then rerun `run.sh` and `mutate.sh`. A patch that no longer applies makes `mutate.sh` exit 2: remake
+literal form exists, then rerun `run.cs` and `mutate.cs`. A patch that no longer applies makes `mutate.cs` exit 2: remake
 it against the new code. Move the sync commit forward only after you confirm that this file describes the code there.
 
 ## Not covered

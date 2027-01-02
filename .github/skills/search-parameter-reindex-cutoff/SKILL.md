@@ -12,7 +12,7 @@ after its activation (`docs/features/reindex/spec.md` F2, §5.2, §9.1).
 
 ## Known violation
 
-At `c1f9b6b5` the property does **not** hold. `replay.sh` reproduces it on the real server:
+At `c1f9b6b5` the property does **not** hold. `replay.cs` reproduces it on the real server:
 
 1. A writer whose definitions predate the activation allocates transaction X, then stalls before `MergeResources`.
 2. X passes `StallThreshold`. `TransactionWatcherActivity` sets `IsCompleted = 1` without checking whether X has any rows.
@@ -33,19 +33,19 @@ the calling batch in `SqlServerMergeRepository`, atomic with the merge.
 
 ## Run it
 
-From the repository root, with Docker and the .NET SDK from `global.json`. Without Docker, `replay.sh` runs
-SQL Server in WSL containers, which needs WSL's mirrored networking (see `../container-cli.sh`); `model.sh` needs Docker:
+From the repository root, on Windows or Linux, with the .NET SDK from `global.json` and Docker or WSL containers (see
+`../SkillHost/README.md`):
 
-```bash
-.github/skills/search-parameter-reindex-cutoff/model.sh          # about 10 minutes, 4 GB of memory
-.github/skills/search-parameter-reindex-cutoff/model.sh code     # one case, with TLC's full trace
-.github/skills/search-parameter-reindex-cutoff/replay.sh         # about 3 to 8 minutes, 3 GB of memory
+```shell
+dotnet run .github/skills/search-parameter-reindex-cutoff/model.cs          # about 10 minutes, 4 GB of memory
+dotnet run .github/skills/search-parameter-reindex-cutoff/model.cs code     # one case, with TLC's full trace
+dotnet run .github/skills/search-parameter-reindex-cutoff/replay.cs         # about 3 to 8 minutes, 3 GB of memory
 ```
 
 | Script | Exit 0 | Exit 1 | Exit 2 |
 |---|---|---|---|
-| `model.sh` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
-| `replay.sh` | Both replays pass: the violation is fixed | **Expected today.** `...AfterTheWatcherCompletedIt...` fails because `found` lacks the `slow-` id | Build, database or server did not run, or a test failed other than on an assertion: no answer |
+| `model.cs` | Every case gave the result in its table | Some case did not | A tool did not run: no answer |
+| `replay.cs` | Both replays pass: the violation is fixed | **Expected today.** `...AfterTheWatcherCompletedIt...` fails because `found` lacks the `slow-` id | Build, database or server did not run, or a test failed other than on an assertion: no answer |
 
 A failure of the control replay, `...BeforeTheWatcherActs...`, means the harness is broken and the other result means
 nothing. To use your own server, set `TEST_SQL_CONNECTION_STRING`; the replay creates and drops its own databases.
@@ -108,11 +108,8 @@ between runs.
 
 Last checked against `c1f9b6b5bf6aab0c48091caa9c4b3765cf08ecb0`. To see what changed since:
 
-```bash
-git diff --stat c1f9b6b5 -- docs/features/reindex src/Application/Ignixa.Application.BackgroundOperations/Reindex \
-  src/Application/Ignixa.Application.BackgroundOperations/TransactionWatcher \
-  src/Application/Ignixa.Application/Features/Conformance src/DataLayer/Ignixa.DataLayer.SqlServer \
-  src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures
+```shell
+git diff --stat c1f9b6b5 -- docs/features/reindex src/Application/Ignixa.Application.BackgroundOperations/Reindex src/Application/Ignixa.Application.BackgroundOperations/TransactionWatcher src/Application/Ignixa.Application/Features/Conformance src/DataLayer/Ignixa.DataLayer.SqlServer src/DataLayer/Ignixa.DataLayer.SqlServer.Database/StoredProcedures
 ```
 
 When the violation is fixed, set `CompletedRefusesMerge=TRUE` in the `code` case, expect `holds`, and update this file.
