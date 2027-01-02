@@ -64,9 +64,17 @@ public sealed class SqlContainer : IDisposable
         {
             string container = engine.Start(arguments, environment);
             Teardown removal = new(() => engine.Remove(container));
-            if (!utf8Collation || ChangedCollation(engine, container))
+            try
             {
-                return Ready(engine, container, removal, utf8Collation, password);
+                if (!utf8Collation || ChangedCollation(engine, container))
+                {
+                    return Ready(engine, container, removal, utf8Collation, password);
+                }
+            }
+            catch
+            {
+                removal.Dispose();
+                throw;
             }
 
             removal.Dispose();
@@ -99,21 +107,13 @@ public sealed class SqlContainer : IDisposable
 
     private static SqlContainer Ready(ContainerEngine engine, string container, Teardown removal, bool queried, string password)
     {
-        try
+        if (queried && engine.Exec(container, ["bash", "-c",
+                "SQLCMDPASSWORD=\"$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -Q \"SELECT 1\" -b"]) != 0)
         {
-            if (queried && engine.Exec(container, ["bash", "-c",
-                    "SQLCMDPASSWORD=\"$MSSQL_SA_PASSWORD\" /opt/mssql-tools18/bin/sqlcmd -S localhost -C -l 30 -U sa -Q \"SELECT 1\" -b"]) != 0)
-            {
-                throw new NoAnswerException("SQL Server started but did not answer a query.");
-            }
+            throw new NoAnswerException("SQL Server started but did not answer a query.");
+        }
 
-            int port = engine.HostPort(container);
-            return new(removal, $"Server=127.0.0.1,{port};User ID=sa;Password={password};TrustServerCertificate=True");
-        }
-        catch
-        {
-            removal.Dispose();
-            throw;
-        }
+        int port = engine.HostPort(container);
+        return new(removal, $"Server=127.0.0.1,{port};User ID=sa;Password={password};TrustServerCertificate=True");
     }
 }

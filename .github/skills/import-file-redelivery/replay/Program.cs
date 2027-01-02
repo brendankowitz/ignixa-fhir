@@ -65,7 +65,7 @@ try
 
         var result = await server.WaitForResultAsync(job);
         Console.WriteLine($"4. The import completed {elapsed.Elapsed.TotalSeconds:F0} s later.");
-        correct &= await ReportAsync(server, scenario, name, lines, updated, result, await StoredResourcesAsync(inventory));
+        correct &= await ReportAsync(server, scenario, name, lines, updated, result, StoredResourcesAsync(inventory));
     }
 
     return correct ? 0 : 1;
@@ -119,7 +119,7 @@ async Task<(string Name, string Job)> StartAndFreezeMidImportAsync(Server runnin
     throw new InvalidOperationException("No import could be frozen between its first batch and its result.");
 }
 
-static async Task<List<(string Type, string Id, int Version, string Line)>> StoredResourcesAsync(SqlConnection inventory)
+static async IAsyncEnumerable<(string Type, string Id, int Version, JsonObject Body)> StoredResourcesAsync(SqlConnection inventory)
 {
     await using var command = new SqlCommand("""
         SELECT t.Name, r.ResourceId, r.Version, DECOMPRESS(r.RawResource)
@@ -129,42 +129,74 @@ static async Task<List<(string Type, string Id, int Version, string Line)>> Stor
                           AND b.ResourceSurrogateId = r.ResourceSurrogateId)
         """, inventory);
     await using var reader = await command.ExecuteReaderAsync();
-    List<(string, string, int, string)> resources = [];
     while (await reader.ReadAsync())
     {
-        var resource = JsonNode.Parse(await reader.GetFieldValueAsync<byte[]>(3));
-        var identifier = resource?["identifier"]?.AsArray().FirstOrDefault(id => (string?)id?["system"] == "urn:ignixa:replay:line");
-        resources.Add((reader.GetString(0), reader.GetString(1), reader.GetInt32(2), (string?)identifier?["value"] ?? string.Empty));
+        var resource = JsonNode.Parse(await reader.GetFieldValueAsync<byte[]>(3))!.AsObject();
+        yield return (reader.GetString(0), reader.GetString(1), reader.GetInt32(2), resource);
+    }
+}
+
+static bool MatchesInput(JsonObject body, string name, int index, string id, bool updated)
+{
+    var expected = JsonNode.Parse(Json(name, index))!.AsObject();
+    expected["id"] ??= id;
+    if (updated)
+    {
+        expected["gender"] = "female";
     }
 
-    return resources;
+    // The input has no meta. Storage stamps it, and the skip-written-lines probe adds meta.source.
+    body.Remove("meta");
+    return (string?)expected["id"] == id && JsonNode.DeepEquals(expected, body);
 }
 
 static async Task<bool> ReportAsync(Server running, string scenario, string name, int lines, string updated, JsonNode result,
-    List<(string Type, string Id, int Version, string Line)> resources)
+    IAsyncEnumerable<(string Type, string Id, int Version, JsonObject Body)> resources)
 {
     var accepted = Enumerable.Range(0, lines).Where(index => !IsRejected(index)).ToDictionary(index => Line(name, index));
-    var stored = resources.Where(resource => resource.Type == "Patient").ToList();
-    var otherResources = resources.Count - stored.Count;
+    List<string> stored = [];
+    Dictionary<string, int> perLine = [];
+    var (otherResources, extraVersions, changed) = (0, 0, 0);
+    await foreach (var (type, id, version, body) in resources)
+    {
+        if (type != "Patient")
+        {
+            otherResources++;
+            continue;
+        }
+
+        stored.Add(id);
+        var identifier = body["identifier"]?.AsArray().FirstOrDefault(item => (string?)item?["system"] == "urn:ignixa:replay:line");
+        var line = (string?)identifier?["value"] ?? string.Empty;
+        perLine[line] = perLine.GetValueOrDefault(line) + 1;
+        if (accepted.TryGetValue(line, out int index) && !MatchesInput(body, name, index, id, id == updated))
+        {
+            changed++;
+        }
+
+        if (version != (id == updated ? 2 : 1))
+        {
+            extraVersions++;
+        }
+    }
+
     var indexed = await running.SearchPatientsAsync(name);
     var indexMatches = indexed.Select(patient => (string)patient["id"]!).Order(StringComparer.Ordinal)
-        .SequenceEqual(stored.Select(patient => patient.Id).Order(StringComparer.Ordinal));
-    var perLine = stored.CountBy(patient => patient.Line).ToDictionary();
+        .SequenceEqual(stored.Order(StringComparer.Ordinal));
     var count = result["output"]![0]!["count"]!.GetValue<int>();
     var rejected = result["error"]!.AsArray().Sum(entry => entry!["count"]!.GetValue<int>());
     var missing = accepted.Keys.Count(line => !perLine.ContainsKey(line));
     var unexpected = otherResources + perLine.Keys.Count(line => !accepted.ContainsKey(line));
     var duplicated = perLine.Count(pair => pair.Value > 1);
-    // The client's update is the updated patient's version 2; every other patient keeps version 1.
-    var extraVersions = stored.Count(patient => patient.Version != (patient.Id == updated ? 2 : 1));
     var final = await running.ReadPatientIfStoredAsync(updated);
     var kept = final?["gender"]?.GetValue<string>() == "female";
     var update = final is null ? "LOST (patient gone)" : kept ? "kept" : $"LOST (now version {Server.Version(final)})";
     var wrongCounts = count != accepted.Count || rejected != lines - accepted.Count;
-    var correct = missing == 0 && unexpected == 0 && duplicated == 0 && extraVersions == 0 && kept && !wrongCounts && indexMatches;
+    var correct = missing == 0 && unexpected == 0 && duplicated == 0 && extraVersions == 0 && changed == 0 && kept && !wrongCounts && indexMatches;
     Console.WriteLine($"{(correct ? "CORRECT" : "WRONG  ")} {scenario}: accepted lines {accepted.Count}, reported count {count}, patients stored {stored.Count}, " +
         $"missing {missing}, unexpected {unexpected}, lines stored twice or more {duplicated}, resources with an extra version {extraVersions}, " +
-        $"client update {update}, rejected {rejected} of {lines - accepted.Count}, non-Patients stored {otherResources}, family search matches storage {indexMatches}");
+        $"client update {update}, rejected {rejected} of {lines - accepted.Count}, non-Patients stored {otherResources}, " +
+        $"changed bodies {changed}, family search matches storage {indexMatches}");
     return correct;
 }
 

@@ -1,6 +1,6 @@
 --- a/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
 +++ b/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
-@@ -148,7 +148,7 @@
+@@ -153,7 +153,7 @@
                  var completed = false;
                  try
                  {
@@ -9,7 +9,7 @@
                      completed = true;
                  }
                  catch (OperationCanceledException) when (pipelineCancellation.IsCancellationRequested)
-@@ -308,6 +308,7 @@
+@@ -291,6 +291,7 @@
      /// Producer: Reads file from blob storage and streams resources to channel line-by-line.
      /// </summary>
      private async Task ProduceResourcesAsync(
@@ -17,7 +17,7 @@
          string fileUrl,
          ChannelWriter<ImportEntry> writer,
          CancellationToken cancellationToken)
-@@ -336,7 +337,7 @@
+@@ -319,7 +320,7 @@
  
                  // Write to channel (blocks if channel is full - backpressure)
                  await writer.WriteAsync(
@@ -26,16 +26,16 @@
                      cancellationToken);
  
                  // Log progress periodically
-@@ -457,7 +458,7 @@
-             var resourceId = jsonNode.Id;
-             if (string.IsNullOrEmpty(resourceId))
+@@ -500,7 +501,7 @@
+             var id = jsonNode.Id;
+             if (string.IsNullOrEmpty(id))
              {
--                resourceId = Guid.NewGuid().ToString("N");
-+                resourceId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(entry.IdSource)))[..32];
-                 jsonNode.Id = resourceId;
-                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, resourceId);
+-                id = Guid.NewGuid().ToString("N");
++                id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(entry.IdSource)))[..32];
+                 jsonNode.Id = id;
+                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, id);
              }
-@@ -490,5 +491,6 @@
+@@ -573,5 +574,6 @@
      {
          public int LineNumber { get; init; }
          public required string ResourceJson { get; init; }

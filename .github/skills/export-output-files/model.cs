@@ -18,7 +18,8 @@ const string Cases = """
     no-wait                   violated NothingMissing  append   TRUE  WaitForAllWorkers=FALSE
     result-before-last-append violated NothingMissing  append   TRUE  AppendBeforeResult=FALSE
     reach-redelivery          violated NeverCompletesAfterRedelivery own-file TRUE
-    reach-late-writer         violated NeverWritesAfterCompletion    own-file TRUE
+    reach-late-writer         violated NeverWritesAfterCompletion    append TRUE
+    crash-no-late-append      holds    NeverWritesAfterCompletion    append FALSE
     """;
 
 return Skill.Main(() => Tlc.Check("ExportOutput", "2g", args, Tlc.Cases(Cases, columns => Tlc.Constants(

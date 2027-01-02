@@ -20,9 +20,10 @@ VARIABLES
     result,     \* [partition]: the delivery whose result is in history, 0 if none
     file,       \* [partition][file name][chunk]: copies in the file
     completed,  \* the job is Completed
+    lateAppend,
     manifest    \* [partition]: the delivery the published entry came from, 0 if not listed
 
-vars == <<pc, written, lease, result, file, completed, manifest>>
+vars == <<pc, written, lease, result, file, completed, lateAppend, manifest>>
 Deliveries == 1..MaxDeliveries
 Name(d) == IF Output = "own-file" THEN d ELSE 0
 Empty == [c \in 1..Chunks |-> 0]
@@ -34,6 +35,7 @@ Init ==
     /\ result = [p \in Partitions |-> 0]
     /\ file = [p \in Partitions |-> [n \in 0..MaxDeliveries |-> Empty]]
     /\ completed = FALSE
+    /\ lateAppend = FALSE
     /\ manifest = [p \in Partitions |-> 0]
 
 Deliver(p, d) ==
@@ -41,17 +43,18 @@ Deliver(p, d) ==
     /\ pc[p][d] = "none" /\ \A e \in 1..(d - 1) : pc[p][e] # "none"
     /\ pc' = [pc EXCEPT ![p][d] = "opened"]
     /\ lease' = [lease EXCEPT ![p] = d]
-    /\ UNCHANGED <<written, result, file, completed, manifest>>
+    /\ UNCHANGED <<written, result, file, completed, lateAppend, manifest>>
 
 Open(p, d) ==
     /\ pc[p][d] = "opened"
     /\ pc' = [pc EXCEPT ![p][d] = "writing"]
     /\ file' = IF Output = "truncate" THEN [file EXCEPT ![p][0] = Empty] ELSE file
-    /\ UNCHANGED <<written, lease, result, completed, manifest>>
+    /\ UNCHANGED <<written, lease, result, completed, lateAppend, manifest>>
 
 Append(p, d) ==
     /\ pc[p][d] = "writing" /\ written[p][d] < Chunks
     /\ written' = [written EXCEPT ![p][d] = @ + 1]
+    /\ lateAppend' = (lateAppend \/ completed)
     /\ file' = [file EXCEPT ![p][Name(d)][written[p][d] + 1] = @ + 1]
     /\ UNCHANGED <<pc, lease, result, completed, manifest>>
 
@@ -63,25 +66,25 @@ Return(p, d) ==
     /\ IF result[p] = 0
        THEN result' = [result EXCEPT ![p] = d] /\ lease' = [lease EXCEPT ![p] = 0]
        ELSE UNCHANGED <<result, lease>>
-    /\ UNCHANGED <<written, file, completed, manifest>>
+    /\ UNCHANGED <<written, file, completed, lateAppend, manifest>>
 
 Crash(p, d) ==
     /\ pc[p][d] \in {"opened", "writing"}
     /\ pc' = [pc EXCEPT ![p][d] = "dead"]
-    /\ UNCHANGED <<written, lease, result, file, completed, manifest>>
+    /\ UNCHANGED <<written, lease, result, file, completed, lateAppend, manifest>>
 
 LeaseExpires(p) ==
     /\ lease[p] # 0
     /\ LiveLeaseCanExpire \/ pc[p][lease[p]] = "dead"
     /\ lease' = [lease EXCEPT ![p] = 0]
-    /\ UNCHANGED <<pc, written, result, file, completed, manifest>>
+    /\ UNCHANGED <<pc, written, result, file, completed, lateAppend, manifest>>
 
 Complete ==
     /\ ~completed
     /\ WaitForAllWorkers => \A p \in Partitions : result[p] # 0
     /\ completed' = TRUE
     /\ manifest' = result
-    /\ UNCHANGED <<pc, written, lease, result, file>>
+    /\ UNCHANGED <<pc, written, lease, result, file, lateAppend>>
 
 Next ==
     \/ \E p \in Partitions, d \in Deliveries :
@@ -97,5 +100,5 @@ NothingRepeated == completed => \A p \in Partitions : manifest[p] # 0 => \A c \i
 
 \* Reachability probes: each must be violated, or the cases above prove nothing.
 NeverCompletesAfterRedelivery == ~(completed /\ \E p \in Partitions : manifest[p] = MaxDeliveries)
-NeverWritesAfterCompletion == ~(completed /\ \E p \in Partitions, d \in Deliveries : pc[p][d] = "writing")
+NeverWritesAfterCompletion == ~lateAppend
 =============================================================================

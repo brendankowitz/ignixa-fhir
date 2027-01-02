@@ -1,6 +1,6 @@
 --- a/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
 +++ b/src/Application/Ignixa.Application.BackgroundOperations/Import/Activities/StreamingImportFileActivity.cs
-@@ -148,7 +148,7 @@
+@@ -153,7 +153,7 @@
                  var completed = false;
                  try
                  {
@@ -9,17 +9,18 @@
                      completed = true;
                  }
                  catch (OperationCanceledException) when (pipelineCancellation.IsCancellationRequested)
-@@ -211,6 +211,28 @@
-                                 .Select((op, index) => (op.resourceType, op.resourceId, op.resource, op.searchIndexes, op.httpMethod, entryIndex: index))
-                                 .ToList();
+@@ -199,7 +199,29 @@
+                                 }
+                             }
+                             while (entriesRead < batchSize && channel.Reader.TryRead(out nextEntry));
  
 +                            var importSource = $"urn:ignixa:import:{input.JobId}";
-+                            var notYetWritten = new List<(string resourceType, string resourceId, ResourceJsonNode resource, IReadOnlyList<object> searchIndexes, string httpMethod, int entryIndex)>();
-+                            foreach (var operation in validOperations)
++                            var notYetWritten = new List<ParsedResource>();
++                            foreach (var parsed in resources)
 +                            {
 +                                var written = false;
 +                                await foreach (var version in consumerRepository.GetResourceHistoryAsync(
-+                                    new ResourceKey(operation.resourceType, operation.resourceId), new HistoryQueryParameters(), pipelineCancellation.Token))
++                                    new ResourceKey(parsed.Resource.ResourceType, parsed.Resource.Id), new HistoryQueryParameters(), pipelineCancellation.Token))
 +                                {
 +                                    written |= Encoding.UTF8.GetString(version.ResourceBytes.Span).Contains(importSource, StringComparison.Ordinal);
 +                                }
@@ -30,15 +31,15 @@
 +                                    continue;
 +                                }
 +
-+                                operation.resource.Meta.Source = importSource;
-+                                notYetWritten.Add(operation with { entryIndex = notYetWritten.Count });
++                                parsed.Resource.Meta.Source = importSource;
++                                notYetWritten.Add(parsed);
 +                            }
 +
-+                            validOperations = notYetWritten;
-                             if (validOperations.Count > 0)
++                            resources = notYetWritten;
+                             if (resources.Count > 0)
                              {
                                  pipelineCancellation.Token.ThrowIfCancellationRequested();
-@@ -308,6 +330,7 @@
+@@ -291,6 +313,7 @@
      /// Producer: Reads file from blob storage and streams resources to channel line-by-line.
      /// </summary>
      private async Task ProduceResourcesAsync(
@@ -46,7 +47,7 @@
          string fileUrl,
          ChannelWriter<ImportEntry> writer,
          CancellationToken cancellationToken)
-@@ -336,7 +359,7 @@
+@@ -319,7 +342,7 @@
  
                  // Write to channel (blocks if channel is full - backpressure)
                  await writer.WriteAsync(
@@ -55,16 +56,16 @@
                      cancellationToken);
  
                  // Log progress periodically
-@@ -457,7 +480,7 @@
-             var resourceId = jsonNode.Id;
-             if (string.IsNullOrEmpty(resourceId))
+@@ -500,7 +523,7 @@
+             var id = jsonNode.Id;
+             if (string.IsNullOrEmpty(id))
              {
--                resourceId = Guid.NewGuid().ToString("N");
-+                resourceId = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(entry.IdSource)))[..32];
-                 jsonNode.Id = resourceId;
-                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, resourceId);
+-                id = Guid.NewGuid().ToString("N");
++                id = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(entry.IdSource)))[..32];
+                 jsonNode.Id = id;
+                 _logger.LogDebug("Generated ID for {ResourceType}: {Id}", expectedResourceType, id);
              }
-@@ -490,5 +513,6 @@
+@@ -573,5 +596,6 @@
      {
          public int LineNumber { get; init; }
          public required string ResourceJson { get; init; }

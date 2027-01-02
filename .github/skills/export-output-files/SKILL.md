@@ -42,7 +42,7 @@ From the repository root, on Windows or Linux, with the .NET SDK from `global.js
 `../SkillHost/README.md`):
 
 ```shell
-dotnet run .github/skills/export-output-files/model.cs                      # 13 cases, about 2 minutes, 2 GB of memory
+dotnet run .github/skills/export-output-files/model.cs                      # 14 cases, 2 GB of memory
 dotnet run .github/skills/export-output-files/model.cs code-crash-repeated  # one case, with TLC's full trace
 dotnet run .github/skills/export-output-files/replay.cs                     # uninterrupted, crash and pause: about 7 minutes
 dotnet run .github/skills/export-output-files/replay.cs crash               # one scenario
@@ -81,19 +81,20 @@ partition. Safety only.
 
 ## Does the check notice a broken export?
 
-Model, at `c1f9b6b5`:
+Model of the behavior at `c1f9b6b5`:
 
 | Case | Changed from the code | Result |
 |---|---|---|
 | `code-crash-repeated`, `code-pause-repeated` | nothing | repeats |
-| `code-missing` | nothing | holds, 1,059,745 states |
+| `code-missing` | nothing | holds, 1,102,270 states |
 | `truncate-crash-*` | file emptied first, crashes only | holds, 27,725 states |
 | `truncate-pause-*` | file emptied first, stalls too | repeats, and loses |
-| `own-file-*` | one file per run | holds, 1,059,745 states |
+| `own-file-*` | one file per run | holds, 1,102,270 states |
 | `no-wait` | job completes before all partitions | loses |
 | `result-before-last-append` | result recorded before the last append | loses |
 
-The two `reach-*` cases must be violated: they prove the model reaches a third run and a write after completion.
+`reach-redelivery` must reach a third run. `reach-late-writer` must reach an `Append` after completion.
+`crash-no-late-append` checks that this cannot happen when only dead workers lose their leases.
 
 Real code, by `mutate.cs`:
 

@@ -24,7 +24,7 @@ At `c1f9b6b5` the property does **not** hold. `replay.cs` reproduces it on the r
 2. The server is killed, or gets SIGTERM and exits before the file is finished. The task has no result.
 3. A client reads an imported patient, updates it, and gets 200.
 4. After a restart the task's lock expires (about 2 minutes) and DurableTask runs the file again from line 1.
-5. `PrepareResource` gives a line without an id a new `Guid.NewGuid()`, so it becomes a second patient. A line with an
+5. `ParseResource` gives a line without an id a new `Guid.NewGuid()`, so it becomes a second patient. A line with an
    id is written as the next version, on top of the client's update.
 6. The job completes. `count` comes from the second run alone, so it looks right.
 
@@ -49,11 +49,11 @@ From the repository root, on Windows or Linux, with the .NET SDK from `global.js
 `../SkillHost/README.md`):
 
 ```shell
-dotnet run .github/skills/import-file-redelivery/model.cs                       # 21 cases, about 2 minutes, 2 GB of memory
+dotnet run .github/skills/import-file-redelivery/model.cs                       # 22 cases, 2 GB of memory
 dotnet run .github/skills/import-file-redelivery/model.cs code-crash-duplicate  # one case, with TLC's full trace
 dotnet run .github/skills/import-file-redelivery/replay.cs                      # uninterrupted, crash and shutdown: about 7 minutes
 dotnet run .github/skills/import-file-redelivery/replay.cs crash                # one scenario
-dotnet run .github/skills/import-file-redelivery/mutate.cs                      # about 10 minutes, on a scratch copy
+dotnet run .github/skills/import-file-redelivery/mutate.cs                      # baselines, then patches on a scratch copy
 ```
 
 | Script | Exit 0 | Exit 1 | Exit 2 |
@@ -65,11 +65,14 @@ dotnet run .github/skills/import-file-redelivery/mutate.cs                      
 The replay snapshots current SQL rows before each attempt. It reads line identifiers and versions from all newly
 stored resources in `dbo.Resource`. Every non-Patient is unexpected, even if the job reported the right rejection
 count. It compares the Patient ids with the family search so a missing index cannot hide a duplicate.
+It compares each stored Patient with the input, allowing generated ids only where the line omitted one,
+the client's `gender` change and server metadata. It checks versions separately.
 
 Read each `replay.cs` line, not only the exit code:
 
 - `uninterrupted` must be `CORRECT`. If it is `WRONG`, a change broke plain imports.
 - `missing` or `unexpected` above 0, or a wrong count, is always a new defect.
+- `changed bodies` counts stored Patients that differ from their expected contents. A lost update also counts here.
 - The number of lines stored twice varies with how far the first run got.
 - `NO ANSWER: The import ended before the client update` in `shutdown` means the file finished before the server
   exited. Raise the line count in `replay/Program.cs`.
@@ -94,12 +97,12 @@ or 2, at most 3 runs of the file, 1 client update, 1 consumer. Safety only.
 
 ## Does the check notice a broken import?
 
-Model, at `c1f9b6b5`:
+Model of the behavior at `c1f9b6b5`:
 
 | Cases | Changed from the code | Result |
 |---|---|---|
 | `code-crash-*` | nothing | duplicates, extra versions, lost update |
-| `code-missing`, `code-count` | nothing | hold, 273,089 states |
+| `code-missing`, `code-count` | nothing | hold, 292,058 states |
 | `code-one-run-*` | file runs once | hold, 134 states |
 | `line-id-*` | ids derived from the line | no duplicates; extra versions and lost update remain |
 | `late-marker-duplicate` | line recorded after its write | duplicates |
@@ -107,14 +110,15 @@ Model, at `c1f9b6b5`:
 | `marker-skips-uncounted` | same, but skipped lines not counted | wrong count |
 | `result-before-last-batch` | result recorded before the last batch | loses lines |
 
-The two `reach-*` cases must be violated: they prove the model reaches a third run and a write after completion.
+`reach-redelivery` must reach a third run. `reach-late-writer` must reach a `Merge` that writes at least one line
+after completion. `marker-no-late-write` checks that the atomic marker prevents that write even if a worker resumes.
 
 Real code, by `mutate.cs`:
 
 | Patch | Replay | Result |
 |---|---|---|
 | `break-drop-last-line-of-batch` | `uninterrupted` | WRONG: 50 of 4,950 missing |
-| `fix-id-from-line` | `crash` | WRONG: 0 lines stored twice, 98 extra versions, update lost |
+| `fix-id-from-line` | `crash` | WRONG: 0 lines stored twice, extra versions, update lost |
 | `fix-skip-written-lines` | `uninterrupted`, `crash` | CORRECT |
 
 If a patch no longer applies, the code it changes has moved: re-make the patch and recheck the table above.

@@ -26,7 +26,8 @@ const string Cases = """
     marker-skips-uncounted    violated CountIsLines       random    with-merge  FALSE CountSkipped=FALSE
     result-before-last-batch  violated NothingMissing     random    none        FALSE WriteBeforeResult=FALSE
     reach-redelivery          violated NeverCompletesAfterRedelivery random with-merge FALSE
-    reach-late-writer         violated NeverWritesAfterCompletion    random with-merge TRUE
+    reach-late-writer         violated NeverWritesAfterCompletion    random none       TRUE
+    marker-no-late-write      holds    NeverWritesAfterCompletion    random with-merge TRUE
     """;
 
 return Skill.Main(() => Tlc.Check("ImportFile", "2g", args, Tlc.Cases(Cases, columns => Tlc.Constants(

@@ -28,9 +28,10 @@ VARIABLES
     history,    \* [id]: who wrote each version, oldest first. <<line, 0>> is a fixed id, <<line, d>> a random one
     updates,
     completed,
+    lateWrite,
     total       \* output[0].count
 
-vars == <<pc, next, merged, count, lease, result, recorded, history, updates, completed, total>>
+vars == <<pc, next, merged, count, lease, result, recorded, history, updates, completed, lateWrite, total>>
 Lines == 1..N
 Deliveries == 1..MaxDeliveries
 Ids == Lines \X (0..MaxDeliveries)
@@ -46,13 +47,14 @@ Init ==
     /\ history = [i \in Ids |-> <<>>]
     /\ updates = 0
     /\ completed = FALSE /\ total = 0
+    /\ lateWrite = FALSE
 
 Deliver(d) ==
     /\ result = 0 /\ lease = 0
     /\ pc[d] = "none" /\ \A e \in 1..(d - 1) : pc[e] # "none"
     /\ pc' = [pc EXCEPT ![d] = "running"]
     /\ lease' = d
-    /\ UNCHANGED <<next, merged, count, result, recorded, history, updates, completed, total>>
+    /\ UNCHANGED <<next, merged, count, result, recorded, history, updates, completed, lateWrite, total>>
 
 Merge(d, size) ==
     /\ pc[d] = "running" /\ merged[d] = {}
@@ -63,6 +65,7 @@ Merge(d, size) ==
        IN /\ history' = [i \in Ids |->
                  IF \E l \in new : i = IdFor(l, d) THEN Append(history[i], "import") ELSE history[i]]
           /\ recorded' = IF Marker = "with-merge" THEN recorded \cup new ELSE recorded
+          /\ lateWrite' = (lateWrite \/ (completed /\ new # {}))
           /\ merged' = [merged EXCEPT ![d] = IF CountSkipped THEN batch ELSE new]
     /\ next' = [next EXCEPT ![d] = @ + size]
     /\ UNCHANGED <<pc, count, lease, result, updates, completed, total>>
@@ -72,7 +75,7 @@ Commit(d) ==
     /\ count' = [count EXCEPT ![d] = @ + Cardinality(merged[d])]
     /\ recorded' = IF Marker = "after-merge" THEN recorded \cup merged[d] ELSE recorded
     /\ merged' = [merged EXCEPT ![d] = {}]
-    /\ UNCHANGED <<pc, next, lease, result, history, updates, completed, total>>
+    /\ UNCHANGED <<pc, next, lease, result, history, updates, completed, lateWrite, total>>
 
 \* The first result deletes the task and enters history. A later one is refused, but its writes stay.
 Return(d) ==
@@ -80,30 +83,30 @@ Return(d) ==
     /\ next[d] = N + 1 \/ (~WriteBeforeResult /\ next[d] = N)
     /\ pc' = [pc EXCEPT ![d] = "done"]
     /\ IF result = 0 THEN result' = d /\ lease' = 0 ELSE UNCHANGED <<result, lease>>
-    /\ UNCHANGED <<next, merged, count, recorded, history, updates, completed, total>>
+    /\ UNCHANGED <<next, merged, count, recorded, history, updates, completed, lateWrite, total>>
 
 Crash(d) ==
     /\ pc[d] = "running"
     /\ pc' = [pc EXCEPT ![d] = "dead"]
-    /\ UNCHANGED <<next, merged, count, lease, result, recorded, history, updates, completed, total>>
+    /\ UNCHANGED <<next, merged, count, lease, result, recorded, history, updates, completed, lateWrite, total>>
 
 LeaseExpires ==
     /\ lease # 0
     /\ LiveLeaseCanExpire \/ pc[lease] = "dead"
     /\ lease' = 0
-    /\ UNCHANGED <<pc, next, merged, count, result, recorded, history, updates, completed, total>>
+    /\ UNCHANGED <<pc, next, merged, count, result, recorded, history, updates, completed, lateWrite, total>>
 
 ClientUpdate(i) ==
     /\ updates < MaxUpdates /\ history[i] # <<>>
     /\ updates' = updates + 1
     /\ history' = [history EXCEPT ![i] = Append(@, "client")]
-    /\ UNCHANGED <<pc, next, merged, count, lease, result, recorded, completed, total>>
+    /\ UNCHANGED <<pc, next, merged, count, lease, result, recorded, completed, lateWrite, total>>
 
 Complete ==
     /\ ~completed /\ result # 0
     /\ completed' = TRUE
     /\ total' = count[result]
-    /\ UNCHANGED <<pc, next, merged, count, lease, result, recorded, history, updates>>
+    /\ UNCHANGED <<pc, next, merged, count, lease, result, recorded, history, updates, lateWrite>>
 
 Next ==
     \/ \E d \in Deliveries :
@@ -127,5 +130,5 @@ CountIsLines == completed => total = N
 
 \* Reachability probes: each must be violated, or the cases above prove nothing.
 NeverCompletesAfterRedelivery == ~(completed /\ result = MaxDeliveries)
-NeverWritesAfterCompletion == ~(completed /\ \E d \in Deliveries : pc[d] = "running")
+NeverWritesAfterCompletion == ~lateWrite
 =============================================================================
