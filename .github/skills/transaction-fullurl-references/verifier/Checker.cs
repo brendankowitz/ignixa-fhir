@@ -47,7 +47,7 @@ internal sealed class Checker(Server server)
             return [Report(test, "TargetMisreported", $"the response names {expected}, which does not exist")];
         }
 
-        if (storedTarget["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
+        if (storedTarget["resourceType"]?.GetValue<string>() != "Patient" || storedTarget["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
         {
             return [Report(test, "TargetMisreported", $"the response names {expected}, which is not the target")];
         }

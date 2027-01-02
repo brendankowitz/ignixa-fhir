@@ -8,6 +8,7 @@ public sealed class Teardown : IDisposable
 {
     private static readonly Lock _gate = new();
     private static readonly List<Teardown> _pending = [];
+    private readonly Lock _running = new();
     private Action? _action;
 
     static Teardown()
@@ -32,7 +33,13 @@ public sealed class Teardown : IDisposable
             _pending.Remove(this);
         }
 
-        Interlocked.Exchange(ref _action, null)?.Invoke();
+        // A second caller, such as the using block after Ctrl+C started the cleanup, returns only once it has finished.
+        lock (_running)
+        {
+            Action? action = _action;
+            _action = null;
+            action?.Invoke();
+        }
     }
 
     private static void RunPending()

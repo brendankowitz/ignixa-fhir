@@ -71,13 +71,13 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         var search = Criteria(query, id);
         await PutAsync(fixture.Client, id, 1, HttpStatusCode.Created);
         using var stop = new CancellationTokenSource(TrafficTime);
-        var results = new ConcurrentBag<int>();
+        var results = new ConcurrentBag<string[]>();
         var (updates, rejected) = (0, 0);
         var searches = Enumerable.Range(0, 8).Select(_ => Task.Run(async () =>
         {
             while (!stop.IsCancellationRequested)
             {
-                results.Add((await SearchAsync(fixture.Client, search)).Count);
+                results.Add([.. (await SearchAsync(fixture.Client, search)).Select(IdOf)]);
             }
         })).ToArray();
         while (!stop.IsCancellationRequested)
@@ -91,9 +91,10 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
 
         await Task.WhenAll(searches);
         output.WriteLine($"{results.Count} searches during {updates} updates ({rejected} more refused with 412): " +
-            $"{results.Count(count => count == 0)} returned nothing, {results.Count(count => count > 1)} returned it twice.");
+            $"{results.Count(found => found.Length == 0)} returned nothing, {results.Count(found => found.Count(x => x == id) > 1)} returned it twice, " +
+            $"{results.Count(found => found.Any(x => x != id))} returned another patient.");
         Require(!results.IsEmpty && updates > 0, "No search or no update completed, so nothing overlapped.");
-        results.ShouldAllBe(count => count == 1);
+        results.Select(found => string.Join(", ", found)).ShouldAllBe(found => found == id);
     }
 
     /// <summary>Ordinary traffic with nothing held: each patient gets one update and one conditional update at once.</summary>
