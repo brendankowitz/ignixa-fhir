@@ -5,4 +5,8 @@ using Ignixa.Skills;
 // answer with the specification's.
 // Exit 0: no violation. Exit 1: exactly the violations in known-findings.txt. Exit 3: a new or changed violation.
 // Exit 2: something did not run: no answer.
-return Skill.Main(() => DotNet.Run(Path.Combine(Skill.Here, "verifier"), [Path.Combine(Skill.Here, "known-findings.txt")], 0, 1, 3));
+return Skill.Main(() =>
+{
+    Skill.NoArguments(args);
+    return DotNet.Run(Path.Combine(Skill.Here, "verifier"), [Path.Combine(Skill.Here, "known-findings.txt")], 0, 1, 3);
+});

@@ -68,6 +68,16 @@ public static class Skill
         }
     }
 
+    /// <summary>Stops a script that takes no arguments when it is given some, before it does anything else.</summary>
+    public static void NoArguments(IReadOnlyCollection<string> arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (arguments.Count > 0)
+        {
+            throw new NoAnswerException("This script takes no arguments.");
+        }
+    }
+
     /// <summary>Returns <paramref name="status"/> when it is one of <paramref name="answers"/>; otherwise reports it and returns 2.</summary>
     public static int Answer(int status, params int[] answers)
     {

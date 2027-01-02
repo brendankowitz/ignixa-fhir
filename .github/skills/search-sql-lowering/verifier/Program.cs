@@ -66,7 +66,7 @@ await Parallel.ForEachAsync(
             undecided.Add(query);
             return;
         }
-        catch (SqlException exception) when (exception.Class is >= 11 and <= 16 && exception.Number > 0)
+        catch (SqlException exception) when (exception.Class is >= 11 and <= 16 && exception.Number > 0 && !IsTransient(exception.Number))
         {
             violations.Add(new Violation(query, $"    SQL Server rejected the statement: {exception.Message}\n{compiled.Sql}"));
             return;
@@ -104,3 +104,7 @@ foreach (Violation violation in violations.OrderBy(v => v.Query.QueryString.Leng
 }
 
 return 1;
+
+// SQL Server was busy or unavailable, which says nothing about the statement. The numbers SqlExecutionService.IsTransient lists.
+static bool IsTransient(int number) => number is 1205 or 4060 or 4221 or 615 or 926 or 10928 or 10929 or 40197 or 40501 or 40613
+    or 49918 or 49919 or 49920 or 233 or 64 or 10053 or 10054 or 10060 or 258;

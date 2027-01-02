@@ -42,14 +42,24 @@ internal sealed class Checker(Server server)
 
         Accepted++;
         var expected = Written(body, test.TargetFirst ? 0 : 1);
-        if ((await ReadAsync(expected))["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
+        if (await ReadIfStoredAsync(expected) is not { } storedTarget)
+        {
+            return [Report(test, "TargetMisreported", $"the response names {expected}, which does not exist")];
+        }
+
+        if (storedTarget["identifier"]?[0]?["value"]?.GetValue<string>() != tag)
         {
             return [Report(test, "TargetMisreported", $"the response names {expected}, which is not the target")];
         }
 
         var referrerPosition = test.TargetFirst ? 1 : 0;
         var referrerReference = Written(body, referrerPosition);
-        var stored = Submission.LinkIn(await ReadAsync(referrerReference), test.Place);
+        if (await ReadIfStoredAsync(referrerReference) is not { } storedReferrer)
+        {
+            return [Report(test, "ReferrerMisreported", $"the response names {referrerReference}, which does not exist")];
+        }
+
+        var stored = Submission.LinkIn(storedReferrer, test.Place);
         List<Violation> violations = [.. Judge(test.Spelling, test.Place, test.ToString(), link, stored, expected)];
         if (body?["entry"]?[referrerPosition]?["resource"] is { } returned && Submission.LinkIn(returned, test.Place) != stored)
         {
@@ -83,6 +93,11 @@ internal sealed class Checker(Server server)
             return Submission.Entry("POST", "Observation", Submission.FullUrl(spelling, "Observation", keys[index]), resource);
         });
         var (status, body) = await server.SendAsync(HttpMethod.Post, "", Submission.Bundle([.. entries]));
+        if (status is not (200 or (>= 400 and < 500)))
+        {
+            throw new InvalidOperationException($"{name}: unexpected status {status} {body?.ToJsonString()}");
+        }
+
         if (status != 200)
         {
             return [new(spelling, "cycle", "Rejected", name, $"{status} {body?.ToJsonString()}")];
@@ -98,7 +113,13 @@ internal sealed class Checker(Server server)
         List<Violation> violations = [];
         for (var index = 0; index < 3; index++)
         {
-            var stored = Submission.LinkIn(await ReadAsync(written[index]), "cycle");
+            if (await ReadIfStoredAsync(written[index]) is not { } resource)
+            {
+                violations.Add(new(spelling, "cycle", "ReferrerMisreported", name, $"the response names {written[index]}, which does not exist"));
+                continue;
+            }
+
+            var stored = Submission.LinkIn(resource, "cycle");
             violations.AddRange(Judge(spelling, "cycle", name, links[(index + 1) % 3], stored, written[(index + 1) % 3]));
         }
 
@@ -186,12 +207,16 @@ internal sealed class Checker(Server server)
         }
     }
 
-    private async Task<JsonNode> ReadAsync(string reference)
+    // Null when the server says the resource does not exist; any other failure to read it is no answer.
+    private async Task<JsonNode?> ReadIfStoredAsync(string reference)
     {
         var (status, body) = await server.SendAsync(HttpMethod.Get, reference);
-        return status == 200 && body != null
-            ? body
-            : throw new InvalidOperationException($"GET {reference} returned {status}.");
+        return status switch
+        {
+            200 when body != null => body,
+            404 or 410 => null,
+            _ => throw new InvalidOperationException($"GET {reference} returned {status}."),
+        };
     }
 
     private async Task<IReadOnlyList<JsonNode?>> SearchAsync(string query)

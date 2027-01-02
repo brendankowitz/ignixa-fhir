@@ -5,7 +5,12 @@ using Ignixa.Skills;
 // Options: --probe prints single operations and what the server saves; --accept rewrites known-findings.txt.
 return Skill.Main(() => DotNet.Run(
     Path.Combine(Skill.Here, "verifier"),
-    args is ["--probe", ..] ? ["--probe"] : [Path.Combine(Skill.Here, "known-findings.txt"), .. args],
+    args switch
+    {
+        ["--probe"] => ["--probe"],
+        [] or ["--accept"] => [Path.Combine(Skill.Here, "known-findings.txt"), .. args],
+        _ => throw new NoAnswerException("The argument is --probe or --accept, or none."),
+    },
     0,
     1,
     3));

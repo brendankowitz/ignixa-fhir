@@ -8,6 +8,7 @@ using Ignixa.Skills;
 // Exit 0: they agree. Exit 1: they differ. Exit 2: something did not run.
 return Skill.Main(() =>
 {
+    Skill.NoArguments(args);
     string index = Path.Combine(Skill.Root, "test", "Ignixa.SqlOnFhir.Tests", "sql-on-fhir-tests", "sof-js", "src", "index.js");
     if (!File.Exists(index))
     {

@@ -63,7 +63,7 @@ internal sealed class Checker(SearchClient client)
                 url = page.Next;
             }
         }
-        catch (Exception exception) when (exception is not (OperationCanceledException or SqlException { Number: SqlTimeout } or SqlException { Class: > 16 }))
+        catch (Exception exception) when (exception is not (OperationCanceledException or SqlException { Class: > 16 }) && !IsUnavailable(exception))
         {
             Report(ViolationKind.Failed, exception.Message);
             return violations;
@@ -72,6 +72,14 @@ internal sealed class Checker(SearchClient client)
         Compare(world, query, pages, Report);
         return violations;
     }
+
+    // SQL Server timed out, was busy or could not be reached, so the search says nothing about paging. The numbers are
+    // those SqlExecutionService.IsTransient lists.
+    private static bool IsUnavailable(Exception exception) => exception is SqlException
+    {
+        Number: SqlTimeout or 1205 or 4060 or 4221 or 615 or 926 or 10928 or 10929 or 40197 or 40501 or 40613
+            or 49918 or 49919 or 49920 or 233 or 64 or 10053 or 10054 or 10060 or 258
+    };
 
     private void Compare(World world, Query query, List<(List<string> Matches, List<string> Includes)> pages, Action<ViolationKind, string> report)
     {

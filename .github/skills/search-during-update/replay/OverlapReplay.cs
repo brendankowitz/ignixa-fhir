@@ -111,7 +111,8 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
             var conditional = ConditionalPutAsync(fixture.Client, id);
             var plain = fixture.Client.PutAsJsonAsync($"/tenant/1/Patient/{id}", Patient(id, id, 2));
             await Task.WhenAll(conditional, plain);
-            (await plain).Dispose();
+            using var response = await plain;
+            await RequireAsync(response, HttpStatusCode.OK, HttpStatusCode.PreconditionFailed);
             duplicated += (await CurrentWithIdentifierAsync(fixture, id)).Count > 1 ? 1 : 0;
         }
 
@@ -199,11 +200,24 @@ public sealed class OverlapReplay(Servers servers, ITestOutputHelper output) : I
         response.StatusCode.ShouldBe(expected, await response.Content.ReadAsStringAsync());
     }
 
+    // 200 updates the patient, 201 creates another, and 412 refuses.
     private static async Task<HttpStatusCode> ConditionalPutAsync(HttpClient client, string identifier)
     {
         using var response = await client.PutAsJsonAsync(
             $"/tenant/1/Patient?{Criteria(TwoCriteria, identifier)}".Replace("|", "%7C", StringComparison.Ordinal), Patient(null, identifier, 3));
+        await RequireAsync(response, HttpStatusCode.OK, HttpStatusCode.Created, HttpStatusCode.PreconditionFailed);
         return response.StatusCode;
+    }
+
+    // Any other status means the server failed, which says nothing about the property: no answer rather than a failed assertion.
+    private static async Task RequireAsync(HttpResponseMessage response, params HttpStatusCode[] expected)
+    {
+        if (!expected.Contains(response.StatusCode))
+        {
+            throw new InvalidOperationException(
+                $"{response.RequestMessage?.Method} {response.RequestMessage?.RequestUri} returned {(int)response.StatusCode}: " +
+                await response.Content.ReadAsStringAsync());
+        }
     }
 
     private static async Task<IReadOnlyList<string>> SearchAsync(HttpClient client, string query)

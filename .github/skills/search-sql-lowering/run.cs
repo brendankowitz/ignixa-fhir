@@ -5,6 +5,7 @@ using Ignixa.Skills;
 // throwaway one. Exit 0: pass. Exit 1: property violated. Exit 2: did not run.
 return Skill.Main(() =>
 {
+    Skill.NoArguments(args);
     string program = DotNet.Build(Path.Combine(Skill.Here, "verifier"));
     return SqlContainer.Provide(
         "IGNIXA_LOWERING_SQL",

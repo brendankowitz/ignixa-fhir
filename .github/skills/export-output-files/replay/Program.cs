@@ -17,6 +17,12 @@ var master = connection.ConnectionString;
 connection.InitialCatalog = database;
 Server? first = null;
 Server? second = null;
+// A frozen server cannot react to Ctrl+C, so stop both here.
+Console.CancelKeyPress += (_, _) =>
+{
+    first?.Dispose();
+    second?.Dispose();
+};
 try
 {
     first = await Server.StartAsync("first", webDirectory, scratch, connection.ConnectionString);
@@ -172,12 +178,11 @@ bool Report(string scenario, JsonNode? manifest)
         foreach (var line in File.ReadLines(path))
         {
             inFile++;
-            try
+            if (IdOf(line) is { } id)
             {
-                var id = JsonNode.Parse(line)!["id"]!.GetValue<string>();
                 seen[id] = seen.GetValueOrDefault(id) + 1;
             }
-            catch (JsonException)
+            else
             {
                 malformed++;
             }
@@ -194,6 +199,19 @@ bool Report(string scenario, JsonNode? manifest)
         $"missing {missing}, repeated {repeated}, malformed lines {malformed}, files whose count is wrong {wrongCounts}, " +
         $"missing files {missingFiles}");
     return correct;
+}
+
+// The resource's id, or null for a line that is not a resource with a string id.
+static string? IdOf(string line)
+{
+    try
+    {
+        return JsonNode.Parse(line) is JsonObject resource && resource["id"] is JsonValue id && id.TryGetValue(out string? text) ? text : null;
+    }
+    catch (JsonException)
+    {
+        return null;
+    }
 }
 
 // "Patient-1-9.ndjson" and "Patient-1-9-<suffix>.ndjson" both belong to the task whose path holds "Patient-1-9".
